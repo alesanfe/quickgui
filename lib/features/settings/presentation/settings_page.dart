@@ -32,6 +32,7 @@ import 'package:quickgui/features/machines/presentation/shared/vm_input_messages
 import 'package:quickgui/features/settings/domain/settings_state.dart';
 import 'package:quickgui/features/settings/domain/ui_preferences.dart';
 import 'package:quickgui/features/settings/infrastructure/app_autostart.dart';
+import 'package:quickgui/features/settings/presentation/managed_networks_dialog.dart';
 import 'package:quickgui/features/settings/providers/settings_providers.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/features/settings/providers/update_check_providers.dart';
