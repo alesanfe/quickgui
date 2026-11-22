@@ -51,6 +51,8 @@ import 'package:quickgui/shared/components/atoms/section_header.dart';
 import 'package:quickgui/shared/widgets/shortcuts_dialog.dart';
 
 part 'settings_panels.dart';
+part 'settings_report.dart';
+part 'settings_updates.dart';
 
 /// Full settings section: appearance, language and application
 /// behaviour (refresh interval, preferred viewer, notifications,
