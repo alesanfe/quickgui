@@ -614,6 +614,15 @@ class AutomationController extends Notifier<AutomationUiState> {
     for (var i = 0; i < found.length; i++) {
       final s = found[i];
       if (s.opId.isEmpty || s.isTerminal) continue;
+      // AUT-DISC-003b: newer engines emit the journal verdict inline
+      // in `list` — a terminal one is authoritative (it IS the
+      // ops/<id>.json `status` would read) so it costs zero polls
+      // and seeds the cache for scans against older payloads too.
+      if (_journalTerminal(s.journalState)) {
+        _terminalJournalCache[_journalKey(s)] = s.journalState;
+        cachedHits++;
+        continue;
+      }
       final key = _journalKey(s);
       final cached = _terminalJournalCache[key];
       if (cached != null) {

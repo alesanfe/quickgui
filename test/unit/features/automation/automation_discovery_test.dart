@@ -208,6 +208,69 @@ void main() {
     expect(ctl().discoveryDelay.inSeconds, lessThan(40));
   });
 
+  test(
+    'engine-emitted terminal journalState costs zero status() calls',
+    () async {
+      await vmDirs(1);
+      // New-engine payloads carry the journal verdict inline — failed
+      // and cancelled runs no longer pay the extra poll the gap
+      // documented (AUT-DISC-003b).
+      backend.runs = [
+        summary(status: 'failed').copyWith(journalState: 'failed'),
+        summary(
+          runId: 'run-2',
+          status: 'cancelled',
+        ).copyWith(journalState: 'cancelled'),
+        summary(runId: 'run-3').copyWith(journalState: 'completed'),
+      ];
+      await ctl().discoverRuns(workDir.path);
+      expect(backend.statusCalls, 0);
+      expect(ui().externalRuns.map((s) => s.journalState), [
+        'failed',
+        'cancelled',
+        'completed',
+      ]);
+      // The verdicts seeded the cache: a follow-up scan whose payload
+      // dropped journalState (mixed engine fleet) still avoids polls.
+      backend.runs = [
+        summary(status: 'failed'),
+        summary(runId: 'run-2', status: 'cancelled'),
+        summary(runId: 'run-3'),
+      ];
+      await ctl().discoverRuns(workDir.path);
+      expect(backend.statusCalls, 0);
+      expect(ui().externalRuns.first.journalState, 'failed');
+    },
+  );
+
+  test('non-terminal journalState still polls status()', () async {
+    await vmDirs(1);
+    backend.runs = [summary().copyWith(journalState: 'running')];
+    backend.statusResult = const AutomationOpStatus(
+      id: 'op-1',
+      state: 'running',
+    );
+    await ctl().discoverRuns(workDir.path);
+    expect(backend.statusCalls, 1);
+    expect(ui().externalRuns.single.journalState, 'running');
+  });
+
+  test('failed status on an old engine polls once, then caches', () async {
+    await vmDirs(1);
+    // Pre-journalState payload: status='failed' isn't isTerminal, so
+    // the first scan pays one status() — the verdict then sticks.
+    backend.runs = [summary(status: 'failed')];
+    backend.statusResult = const AutomationOpStatus(
+      id: 'op-1',
+      state: 'failed',
+    );
+    await ctl().discoverRuns(workDir.path);
+    expect(backend.statusCalls, 1);
+    expect(ui().externalRuns.single.journalState, 'failed');
+    await ctl().discoverRuns(workDir.path);
+    expect(backend.statusCalls, 1);
+  });
+
   test('switching workdir drops cached journal verdicts', () async {
     await vmDirs(1);
     backend.runs = [summary()];
