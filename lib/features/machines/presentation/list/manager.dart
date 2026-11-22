@@ -105,6 +105,8 @@ part 'manager_clone.dart';
 part 'manager_chrome.dart';
 part 'manager_dialogs.dart';
 part 'manager_dialogs_guest.dart';
+part 'manager_guest_files_dialog.dart';
+part 'manager_offline_disk_dialog.dart';
 part 'manager_dialogs_ops.dart';
 part 'manager_disk.dart';
 part 'manager_disk_dialog.dart';
