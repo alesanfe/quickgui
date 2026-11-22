@@ -7261,3 +7261,9 @@ msgstr "No viewer"
 
 msgid "The selected image is currently unavailable: {0}"
 msgstr "The selected image is currently unavailable: {0}"
+
+msgid "Unavailable"
+msgstr "Unavailable"
+
+msgid "{0} only"
+msgstr "{0} only"

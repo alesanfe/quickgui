@@ -7265,3 +7265,9 @@ msgstr ""
 
 msgid "The selected image is currently unavailable: {0}"
 msgstr ""
+
+msgid "Unavailable"
+msgstr ""
+
+msgid "{0} only"
+msgstr ""

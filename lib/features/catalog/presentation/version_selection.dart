@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:tuple/tuple.dart';
 
+import 'package:quickgui/features/catalog/domain/artifact_variant.dart';
 import 'package:quickgui/features/catalog/domain/operating_system.dart';
 import 'package:quickgui/features/catalog/domain/option.dart';
+import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
+import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
 import 'package:quickgui/features/catalog/domain/version.dart';
 import 'package:quickgui/shared/layout/app_breakpoints.dart';
 import 'package:quickgui/features/catalog/presentation/option_selection.dart';
@@ -89,6 +92,15 @@ class _VersionSelectionState extends ConsumerState<VersionSelection> {
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
+    // Declared availability per release (quickget --variants); null
+    // until loaded or when the backend predates the contract — badges
+    // simply do not appear then, never guessed.
+    final variants = ref
+        .watch(osVariantsProvider(widget.operatingSystem.code))
+        .value;
+    _availability = variants == null
+        ? const {}
+        : availabilityByRelease(variants);
 
     return Scaffold(
       appBar: AppBar(
@@ -291,16 +303,49 @@ class _VersionSelectionState extends ConsumerState<VersionSelection> {
     );
   }
 
+  Map<String, ReleaseAvailability> _availability = const {};
+
   Widget _versionCard(
     BuildContext context,
     Version item, {
     required bool isDefault,
   }) {
+    final avail = _availability[item.version];
     return Card(
       child: ListTile(
         title: Row(
           children: [
             Text(item.version),
+            if (avail != null && avail.none) ...[
+              const SizedBox(width: 8),
+              // Every declared cell is gated — the release has no
+              // installable variant; the tooltip names the reason.
+              Tooltip(
+                message: avail.reasons.join('\n'),
+                child: Chip(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  label: Text(context.t('Unavailable')),
+                  labelStyle: Theme.of(context).textTheme.labelSmall,
+                  avatar: const Icon(Icons.block, size: 14),
+                ),
+              ),
+            ] else if (avail != null && avail.arches.length == 1) ...[
+              const SizedBox(width: 8),
+              // Arch-restricted release (e.g. editions only exist for
+              // one arch) — real catalog availability, not a tag.
+              Tooltip(
+                message: avail.reasons.join('\n'),
+                child: Chip(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  label: Text(
+                    context.t('{0} only', args: [avail.arches.first]),
+                  ),
+                  labelStyle: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+            ],
             if (item.declaresLts) ...[
               const SizedBox(width: 8),
               // Declared in the release name itself ("24.03-LTS") —

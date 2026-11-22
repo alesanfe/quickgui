@@ -7296,3 +7296,9 @@ msgstr "Sin visor"
 
 msgid "The selected image is currently unavailable: {0}"
 msgstr "La imagen seleccionada no está disponible ahora mismo: {0}"
+
+msgid "Unavailable"
+msgstr "No disponible"
+
+msgid "{0} only"
+msgstr "Solo {0}"
