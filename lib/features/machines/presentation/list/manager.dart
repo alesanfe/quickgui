@@ -22,6 +22,7 @@ import 'package:quickgui/features/machines/providers/tracked_backend_provider.da
 import 'package:path/path.dart' as path;
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/dialogs/message_dialog.dart';
+import 'package:quickgui/shared/dialogs/plain_text_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';

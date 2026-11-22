@@ -1002,37 +1002,16 @@ extension _VmNotes on _ManagerState {
   Future<void> _editVmNotes(String vm) async {
     final store = ref.read(vmConfigStoreProvider);
     final conf = _confOf(vm);
-    final ctrl = TextEditingController(text: store.read(conf, 'notes') ?? '');
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Notes — {0}', args: [vm])),
-        content: SizedBox(
-          width: 420,
-          child: TextField(
-            controller: ctrl,
-            maxLines: 6,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: context.t('Free-form notes for this machine'),
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Save')),
-          ),
-        ],
-      ),
+    final text = await showPlainTextDialog(
+      context,
+      title: context.t('Notes — {0}', args: [vm]),
+      hint: context.t('Free-form notes for this machine'),
+      initialValue: store.read(conf, 'notes') ?? '',
+      maxLines: 6,
+      outlined: true,
     );
-    if (saved == true && mounted) {
-      store.write(conf, 'notes', ctrl.text.trim());
+    if (text != null && mounted) {
+      store.write(conf, 'notes', text);
       _getVms();
     }
   }

@@ -114,30 +114,11 @@ class _PluginsSection extends ConsumerWidget {
     WidgetRef ref,
     String name,
   ) async {
-    final argsCtrl = TextEditingController();
-    final args = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Run {0}', args: [name])),
-        content: TextField(
-          controller: argsCtrl,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: context.t('Arguments (optional)'),
-            isDense: true,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, argsCtrl.text.trim()),
-            child: Text(context.t('Run')),
-          ),
-        ],
-      ),
+    final args = await showPlainTextDialog(
+      context,
+      title: context.t('Run {0}', args: [name]),
+      label: context.t('Arguments (optional)'),
+      confirmLabel: context.t('Run'),
     );
     if (args == null || !context.mounted) return;
     final result = await runVmAction(

@@ -8,6 +8,7 @@ import 'package:quickgui/features/machines/application/ports/virtualization_back
 import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+import 'package:quickgui/shared/dialogs/plain_text_dialog.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
@@ -398,32 +399,13 @@ class _VmSnapshotsViewState extends ConsumerState<VmSnapshotsView> {
   Future<void> _editDesc(SnapshotEntry s) async {
     final tag = s.name ?? s.tag ?? '';
     if (tag.isEmpty) return;
-    final ctrl = TextEditingController(text: s.desc ?? '');
-    final text = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Snapshot description')),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLines: 3,
-          decoration: InputDecoration(
-            hintText: context.t('What does this snapshot capture?'),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, ctrl.text.trim()),
-            child: Text(context.t('Save')),
-          ),
-        ],
-      ),
+    final text = await showPlainTextDialog(
+      context,
+      title: context.t('Snapshot description'),
+      hint: context.t('What does this snapshot capture?'),
+      initialValue: s.desc ?? '',
+      maxLines: 3,
     );
-    ctrl.dispose();
     if (text == null || !mounted || _busy) return;
     setState(() => _busy = true);
     try {

@@ -20,6 +20,7 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_xrandr.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_connection_view.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/shared/dialogs/plain_text_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/infrastructure/media/recording_rotation.dart';
 import 'package:quickgui/infrastructure/media/video_encoder.dart';
@@ -689,38 +690,16 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     setState(() => _dropping = false);
     final files = items.where((i) => File(i.path).existsSync()).toList();
     if (files.isEmpty || !mounted) return;
-    final dest = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        final ctrl = TextEditingController(text: '/tmp/');
-        return AlertDialog(
-          title: Text(
-            context.t(
-              'Send {0} file(s) to {1}',
-              args: ['${files.length}', widget.vm],
-            ),
-          ),
-          content: TextField(
-            controller: ctrl,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: context.t('Guest destination directory'),
-              helperText: context.t('Guest agent must be running in the VM.'),
-            ),
-            onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-              child: Text(context.t('Send')),
-            ),
-          ],
-        );
-      },
+    final dest = await showPlainTextDialog(
+      context,
+      title: context.t(
+        'Send {0} file(s) to {1}',
+        args: ['${files.length}', widget.vm],
+      ),
+      label: context.t('Guest destination directory'),
+      helper: context.t('Guest agent must be running in the VM.'),
+      initialValue: '/tmp/',
+      confirmLabel: context.t('Send'),
     );
     if (dest == null || dest.isEmpty || !mounted) return;
     final dir = dest.endsWith('/') ? dest : '$dest/';

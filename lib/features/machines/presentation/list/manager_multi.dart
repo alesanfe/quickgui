@@ -8,41 +8,20 @@ part of 'manager.dart';
 extension on _ManagerState {
   Future<void> _editTags(Iterable<String> machines) async {
     final targets = machines.toList();
-    final controller = TextEditingController(
-      text: targets.length == 1
-          ? ref
-                .read(vmTagsProvider.notifier)
-                .tagsFor(targets.single)
-                .where((tag) => tag != '_favorite')
-                .join(', ')
-          : '',
+    final initialTags = targets.length == 1
+        ? ref
+              .read(vmTagsProvider.notifier)
+              .tagsFor(targets.single)
+              .where((tag) => tag != '_favorite')
+              .join(', ')
+        : '';
+    final tags = await showPlainTextDialog(
+      context,
+      title: context.t('Edit tags'),
+      label: context.t('Comma-separated tags'),
+      helper: context.t('Use group:name to organise a collection'),
+      initialValue: initialTags,
     );
-    final tags = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Edit tags')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: context.t('Comma-separated tags'),
-            helperText: context.t('Use group:name to organise a collection'),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: Text(context.t('Save')),
-          ),
-        ],
-      ),
-    );
-    // Left undisposed on purpose: the pop animation still rebuilds
-    // the field and a disposed controller would throw.
     if (tags == null || !mounted) return;
     final notifier = ref.read(vmTagsProvider.notifier);
     for (final name in targets) {

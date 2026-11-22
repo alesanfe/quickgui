@@ -10,6 +10,7 @@ import 'package:quickgui/features/diagnostics/domain/capability_skew.dart';
 import 'package:quickgui/features/diagnostics/domain/diagnostics_report.dart';
 import 'package:quickgui/features/diagnostics/presentation/report_problem_dialog.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
+import 'package:quickgui/shared/dialogs/plain_text_dialog.dart';
 import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
