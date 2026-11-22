@@ -14,6 +14,7 @@ import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/ssh_connect_dialog.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
 
 class VmConnectionView extends ConsumerStatefulWidget {
   const VmConnectionView({required this.vm, required this.confPath, super.key});
@@ -281,7 +282,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
               context.t('The address query failed — refresh to retry.'),
             ),
             trailing: IconButton(
-              icon: const Icon(Icons.refresh),
+              icon: labeledIcon(
+                const Icon(Icons.refresh),
+                context.t('Refresh'),
+              ),
               tooltip: context.t('Refresh'),
               onPressed: () => ref.invalidate(guestIpProvider(widget.confPath)),
             ),
@@ -306,7 +310,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
                 ),
               ),
               trailing: IconButton(
-                icon: const Icon(Icons.refresh),
+                icon: labeledIcon(
+                  const Icon(Icons.refresh),
+                  context.t('Refresh'),
+                ),
                 tooltip: context.t('Refresh'),
                 onPressed: () =>
                     ref.invalidate(guestIpProvider(widget.confPath)),
@@ -320,7 +327,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
                   title: Text(context.t('Guest addresses')),
                   subtitle: info.iface.isEmpty ? null : Text(info.iface),
                   trailing: IconButton(
-                    icon: const Icon(Icons.refresh),
+                    icon: labeledIcon(
+                      const Icon(Icons.refresh),
+                      context.t('Refresh'),
+                    ),
                     tooltip: context.t('Refresh'),
                     onPressed: () =>
                         ref.invalidate(guestIpProvider(widget.confPath)),
@@ -333,7 +343,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
                     title: SelectableText(a),
                     subtitle: Text(context.t('IPv4')),
                     trailing: IconButton(
-                      icon: const Icon(Icons.copy, size: 18),
+                      icon: labeledIcon(
+                        const Icon(Icons.copy, size: 18),
+                        context.t('Copy'),
+                      ),
                       tooltip: context.t('Copy'),
                       onPressed: () => copy(a),
                     ),
@@ -345,7 +358,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
                     title: SelectableText(a),
                     subtitle: Text(context.t('IPv6')),
                     trailing: IconButton(
-                      icon: const Icon(Icons.copy, size: 18),
+                      icon: labeledIcon(
+                        const Icon(Icons.copy, size: 18),
+                        context.t('Copy'),
+                      ),
                       tooltip: context.t('Copy'),
                       onPressed: () => copy(a),
                     ),

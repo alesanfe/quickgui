@@ -4,16 +4,49 @@ import 'package:quickgui/features/machines/domain/guest_ip.dart';
 /// presentation layer; the domain stays widget-free (QG-041).
 enum HealthLevel { ok, info, warn, bad }
 
+/// What a health row measures. Presentation owns the label msgid —
+/// the domain emits the kind, never display strings (MNT-002).
+enum HealthCheckKind {
+  machineState,
+  guestAgent,
+  forwardedPorts,
+  hostDiskSpace,
+  recentIssues,
+}
+
+/// Which message a row shows. Presentation maps each value to its
+/// msgid through an exhaustive switch — a new variant cannot ship
+/// untranslated the way a free-form string could.
+enum HealthDetail {
+  stateStale,
+  stateRunning,
+  statePaused,
+  stateStopped,
+  agentReady,
+  agentNoAddress,
+  agentMissing,
+  agentUnsupported,
+  portsRegistered,
+  portsMissing,
+  diskUnknown,
+
+  /// `{0} GiB free.` — [HealthCheck.detailArgs] carries the value.
+  diskFree,
+  issuesNone,
+
+  /// `{0} journal event(s) need attention (24 h).` — args carry the
+  /// count.
+  issuesAttention,
+}
+
 class HealthCheck {
-  const HealthCheck(this.label, this.level, this.detail, [this.detailArgs]);
+  const HealthCheck(this.kind, this.level, this.detail, [this.detailArgs]);
 
-  /// English label — presentation translates via context.t.
-  final String label;
+  final HealthCheckKind kind;
   final HealthLevel level;
+  final HealthDetail detail;
 
-  /// English detail — may contain `{0}`… placeholders filled by
-  /// [detailArgs] so the msgid stays translatable.
-  final String detail;
+  /// Positional args for `{0}`… placeholders in the detail msgid.
   final List<String>? detailArgs;
 }
 
@@ -37,24 +70,24 @@ class VmHealthReport {
     final running = state == 'running' || state == 'paused';
     final checks = <HealthCheck>[
       HealthCheck(
-        'Machine state',
+        HealthCheckKind.machineState,
         switch (state) {
           'stale' => HealthLevel.bad,
           'running' => HealthLevel.ok,
           _ => HealthLevel.info,
         },
         switch (state) {
-          'stale' => 'Stale — the process exited unexpectedly.',
-          'running' => 'Running',
-          'paused' => 'Paused',
-          _ => 'Stopped',
+          'stale' => HealthDetail.stateStale,
+          'running' => HealthDetail.stateRunning,
+          'paused' => HealthDetail.statePaused,
+          _ => HealthDetail.stateStopped,
         },
       ),
     ];
     if (running) {
       checks.addAll([
         HealthCheck(
-          'Guest agent',
+          HealthCheckKind.guestAgent,
           switch (agent) {
             GuestIpStatus.ready => HealthLevel.ok,
             GuestIpStatus.noAddress ||
@@ -62,32 +95,31 @@ class VmHealthReport {
             GuestIpStatus.unsupported => HealthLevel.info,
           },
           switch (agent) {
-            GuestIpStatus.ready => 'Answering — network details available.',
-            GuestIpStatus.noAddress => 'Up, but no network address yet.',
-            GuestIpStatus.agentMissing =>
-              'Not answering — qemu-guest-agent missing or stopped.',
-            GuestIpStatus.unsupported => 'This backend cannot query the agent.',
+            GuestIpStatus.ready => HealthDetail.agentReady,
+            GuestIpStatus.noAddress => HealthDetail.agentNoAddress,
+            GuestIpStatus.agentMissing => HealthDetail.agentMissing,
+            GuestIpStatus.unsupported => HealthDetail.agentUnsupported,
           },
         ),
         HealthCheck(
-          'Forwarded ports',
+          HealthCheckKind.forwardedPorts,
           portsPresent ? HealthLevel.ok : HealthLevel.warn,
           portsPresent
-              ? 'SPICE/SSH port forwards registered.'
-              : 'No forwarded ports registered yet.',
+              ? HealthDetail.portsRegistered
+              : HealthDetail.portsMissing,
         ),
       ]);
     }
     checks.add(
       HealthCheck(
-        'Host disk space',
+        HealthCheckKind.hostDiskSpace,
         switch (freeBytes) {
           null => HealthLevel.info,
           < lowDiskBadBytes => HealthLevel.bad,
           < lowDiskWarnBytes => HealthLevel.warn,
           _ => HealthLevel.ok,
         },
-        freeBytes == null ? 'Free space unknown.' : '{0} GiB free.',
+        freeBytes == null ? HealthDetail.diskUnknown : HealthDetail.diskFree,
         freeBytes == null
             ? null
             : [(freeBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)],
@@ -95,11 +127,11 @@ class VmHealthReport {
     );
     checks.add(
       HealthCheck(
-        'Recent issues',
+        HealthCheckKind.recentIssues,
         recentIssues == 0 ? HealthLevel.ok : HealthLevel.warn,
         recentIssues == 0
-            ? 'No crashes or failed operations in the last 24 h.'
-            : '{0} journal event(s) need attention (24 h).',
+            ? HealthDetail.issuesNone
+            : HealthDetail.issuesAttention,
         recentIssues == 0 ? null : ['$recentIssues'],
       ),
     );

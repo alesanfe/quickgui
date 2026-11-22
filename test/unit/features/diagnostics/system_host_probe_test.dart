@@ -123,7 +123,9 @@ void main() {
 
   group(
     'missingMacosRequirements',
-    skip: Platform.isWindows ? 'reads /proc/cpuinfo (Linux only)' : null,
+    skip: Platform.isWindows
+        ? '[platform] reads /proc/cpuinfo (Linux only)'
+        : null,
     () {
       test('reports flags absent from the host cpu', () async {
         // /proc/cpuinfo is real here; pick a requirement the host lacks when
@@ -144,6 +146,104 @@ void main() {
       });
     },
   );
+
+  group('usbDevices', () {
+    const lsusbOut =
+        'Bus 001 Device 002: ID 046d:c52b Logitech, Inc. Unifying Receiver\n'
+        'Bus 003 Device 004: ID 0781:5567 SanDisk Corp. Cruzer Blade\n'
+        'garbage line without an id\n';
+    test('parses vendor:product pairs with their labels', () async {
+      final p = probe({'lsusb': ok(lsusbOut)});
+      expect(await p.usbDevices(), [
+        (
+          vendorId: '046d',
+          productId: 'c52b',
+          label: 'Logitech, Inc. Unifying Receiver',
+        ),
+        (
+          vendorId: '0781',
+          productId: '5567',
+          label: 'SanDisk Corp. Cruzer Blade',
+        ),
+      ]);
+    });
+    test('is empty when lsusb fails', () async {
+      final p = probe({'lsusb': fail()});
+      expect(await p.usbDevices(), isEmpty);
+    });
+  });
+
+  group('gpuDevices', () {
+    const lspciOut =
+        '00:02.0 VGA compatible controller [0300]: Intel Corporation UHD '
+        'Graphics [8086:9b41] (rev 02)\n'
+        '\tKernel driver in use: i915\n'
+        '01:00.0 3D controller [0302]: NVIDIA Corporation GA107 '
+        '[10de:25a9] (rev a1)\n'
+        '\tKernel driver in use: nvidia\n'
+        '02:00.0 Ethernet controller [0200]: Intel Corporation I350 '
+        'Gigabit [8086:1521] (rev 01)\n'
+        '\tKernel driver in use: igb\n'
+        '00:1f.0 ISA bridge [0601]: Intel Corporation HM570 [8086:a106]\n';
+    test('parses VGA/3D controllers with the PCI domain prefix', () async {
+      final p = probe({'lspci -nnk': ok(lspciOut)});
+      expect(await p.gpuDevices(), [
+        (
+          pciAddress: '0000:00:02.0',
+          label: 'Intel Corporation UHD Graphics [8086:9b41] (rev 02)',
+        ),
+        (
+          pciAddress: '0000:01:00.0',
+          label: 'NVIDIA Corporation GA107 [10de:25a9] (rev a1)',
+        ),
+        (
+          pciAddress: '0000:02:00.0',
+          label: '[NIC] Intel Corporation I350 Gigabit [8086:1521] (rev 01) · in use: igb',
+        ),
+      ]);
+    });
+    test('is empty when lspci fails', () async {
+      final p = probe({'lspci -nnk': fail()});
+      expect(await p.gpuDevices(), isEmpty);
+    });
+  });
+
+  group('iommuAvailable', () {
+    test('is true when iommu groups exist', () async {
+      final p = probe({
+        'sh -c ls -d /sys/kernel/iommu_groups/* >/dev/null 2>&1': ok(''),
+      });
+      expect(await p.iommuAvailable(), isTrue);
+    });
+    test('is false when no groups exist', () async {
+      final p = probe({
+        'sh -c ls -d /sys/kernel/iommu_groups/* >/dev/null 2>&1': fail(),
+      });
+      expect(await p.iommuAvailable(), isFalse);
+    });
+  });
+
+  group('diskImageUsageBytes', () {
+    test('parses actual-size from qemu-img json output', () async {
+      final p = probe({
+        'qemu-img info --output=json /vms/disk.qcow2': ok(
+          '{"virtual-size": 34359738368, "actual-size": 2147483648}',
+        ),
+      });
+      expect(await p.diskImageUsageBytes('/vms/disk.qcow2'), 2147483648);
+    });
+    test('falls back to the file length when qemu-img fails', () async {
+      final dir = Directory.systemTemp.createTempSync('qg-img-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final f = File('${dir.path}/disk.raw')..writeAsBytesSync([0, 0, 0]);
+      final p = probe({'qemu-img info --output=json ${f.path}': fail()});
+      expect(await p.diskImageUsageBytes(f.path), 3);
+    });
+    test('is null for a missing file with no qemu-img data', () async {
+      final p = probe({'qemu-img info --output=json /gone.img': fail()});
+      expect(await p.diskImageUsageBytes('/gone.img'), isNull);
+    });
+  });
 
   test('canWriteToDirectory defers to the platform probe', () async {
     final dir = Directory.systemTemp.createTempSync('qg-probe-');

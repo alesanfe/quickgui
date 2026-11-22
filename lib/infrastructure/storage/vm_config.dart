@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -40,15 +41,47 @@ class VmConfigFileStore implements VmConfigStore {
   static const _maxBackups = 3;
 
   @override
-  String? read(String confPath, String key) {
+  String? read(String confPath, String key) => readKeys(confPath, [key])[key];
+
+  /// `.conf` files are bash-sourced: they may legitimately contain
+  /// non-UTF-8 bytes (latin-1 comments, binary blobs). Read paths decode
+  /// lossily so a bad byte degrades to U+FFFD instead of crashing every
+  /// screen that touches the conf. Write paths deliberately stay strict
+  /// (`readAsLinesSync`): silently rewriting would mangle the raw bytes
+  /// of lines the edit never touched, so an undecodable conf fails the
+  /// save loudly rather than corrupting it.
+  static String _decodeLossy(List<int> bytes) =>
+      utf8.decode(bytes, allowMalformed: true);
+
+  /// Line splitter matching `readAsLinesSync` semantics (CRLF tolerated,
+  /// no phantom element after a trailing newline) over a lossy decode.
+  static List<String> _lossyLines(File file) {
+    final lines = _decodeLossy(file.readAsBytesSync())
+        .split('\n')
+        .map((l) => l.endsWith('\r') ? l.substring(0, l.length - 1) : l)
+        .toList();
+    if (lines.isNotEmpty && lines.last.isEmpty) lines.removeLast();
+    return lines;
+  }
+
+  @override
+  Map<String, String?> readKeys(String confPath, Iterable<String> keys) {
+    final wanted = keys.toSet();
+    final found = <String, String?>{for (final k in wanted) k: null};
+    if (wanted.isEmpty) return found;
     final file = File(_abs(confPath));
-    if (!file.existsSync()) return null;
-    final re = RegExp('^$key="(.*)"');
-    for (final line in file.readAsLinesSync()) {
-      final m = re.firstMatch(line);
-      if (m != null) return decodeVmValue(m.group(1)!);
+    if (!file.existsSync()) return found;
+    final patterns = {
+      for (final k in wanted) k: RegExp('^${RegExp.escape(k)}="(.*)"'),
+    };
+    for (final line in _lossyLines(file)) {
+      for (final pattern in patterns.entries) {
+        if (found[pattern.key] != null) continue;
+        final m = pattern.value.firstMatch(line);
+        if (m != null) found[pattern.key] = decodeVmValue(m.group(1)!);
+      }
     }
-    return null;
+    return found;
   }
 
   /// Neutralises characters that would break out of the `key="value"`
@@ -62,7 +95,7 @@ class VmConfigFileStore implements VmConfigStore {
   static String fingerprint(String confPath) {
     final file = File(confPath);
     if (!file.existsSync()) return 'missing';
-    return fingerprintOf(file.readAsStringSync());
+    return fingerprintOf(_decodeLossy(file.readAsBytesSync()));
   }
 
   /// Fingerprint for an in-memory conf payload.
@@ -110,7 +143,7 @@ class VmConfigFileStore implements VmConfigStore {
   /// synchronous pipeline — confs are small so sync IO is appropriate and
   /// keeps the save path usable inside `testWidgets` fake-async zones).
   static Future<void> writeAtomic(String confPath, String content) async =>
-      unawaitedWrite(confPath, content);
+      _mutate(confPath, () => unawaitedWrite(confPath, content));
 
   /// Existing backups for [confPath], newest first — `.bak`, then
   /// `.bak.1` … `.bak.N` after rotation.
@@ -128,43 +161,148 @@ class VmConfigFileStore implements VmConfigStore {
   /// content is backed up first (normal rotation), so the restore can
   /// itself be undone from the fresh `.bak`.
   static void restoreBackup(String confPath, String backupPath) =>
-      unawaitedWrite(confPath, File(backupPath).readAsStringSync());
+      _mutate(confPath, () {
+        unawaitedWrite(confPath, File(backupPath).readAsStringSync());
+      });
 
-  @override
-  void write(String confPath, String key, String value) {
-    final file = File(_abs(confPath));
-    final lines = file.existsSync() ? file.readAsLinesSync() : <String>[];
-    final re = RegExp('^$key=');
-    final safe = _sanitize(value);
-    var replaced = false;
-    for (var i = 0; i < lines.length; i++) {
-      if (re.hasMatch(lines[i])) {
-        lines[i] = '$key="$safe"';
-        replaced = true;
-        break;
+  /// Serializes read-modify-write mutations across processes (the app
+  /// vs quickgui-cli): an exclusive flock on the sibling `<conf>.lock`
+  /// wraps each whole mutation so concurrent writes can't lose keys.
+  /// The lock is advisory/best-effort — a filesystem without flock
+  /// support degrades to the previous unserialized behaviour rather
+  /// than failing the write.
+  static void _mutate(String confPath, void Function() fn) {
+    final lockPath = '${_resolve(File(confPath)).path}.lock';
+    final raf = File(lockPath).openSync(mode: FileMode.write);
+    var locked = false;
+    // Dart's lockSync is a non-blocking fcntl: contention throws
+    // FileSystemException(EAGAIN) instead of waiting. Retry on a
+    // bounded deadline — conf writes are sub-millisecond, so 5s is
+    // far beyond real contention; a timeout or a filesystem without
+    // locking degrades to the previous unserialized behaviour.
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!locked) {
+      try {
+        raf.lockSync();
+        locked = true;
+      } on FileSystemException {
+        if (DateTime.now().isAfter(deadline)) break;
+        sleep(const Duration(milliseconds: 10));
       }
     }
-    if (!replaced) lines.add('$key="$safe"');
-    unawaitedWrite(confPath, '${lines.join('\n')}\n');
+    try {
+      fn();
+    } finally {
+      if (locked) raf.unlockSync();
+      raf.closeSync();
+    }
   }
+
+  @override
+  void write(String confPath, String key, String value) =>
+      _mutate(_abs(confPath), () {
+        final file = File(_abs(confPath));
+        final lines = file.existsSync() ? file.readAsLinesSync() : <String>[];
+        final re = RegExp('^${RegExp.escape(key)}="(.*)"');
+        final safe = _sanitize(value);
+        String? old;
+        var replaced = false;
+        for (var i = 0; i < lines.length; i++) {
+          if (re.hasMatch(lines[i])) {
+            old = decodeVmValue(re.firstMatch(lines[i])!.group(1)!);
+            lines[i] = '$key="$safe"';
+            replaced = true;
+            break;
+          }
+        }
+        if (!replaced) lines.add('$key="$safe"');
+        unawaitedWrite(confPath, '${lines.join('\n')}\n');
+        _audit(file.path, [(key, old, value)]);
+      });
 
   @override
   void writeAll(String confPath, Map<String, String> entries) {
     if (entries.isEmpty) return;
+    _mutate(_abs(confPath), () {
+      final file = File(_abs(confPath));
+      final lines = file.existsSync() ? file.readAsLinesSync() : <String>[];
+      final remaining = Map<String, String>.of(entries);
+      final changes = <(String, String?, String)>[];
+      for (var i = 0; i < lines.length; i++) {
+        final m = RegExp(r'^([a-zA-Z_][\w-]*)\s*=\s*"(.*)"')
+            .firstMatch(lines[i]);
+        final key = m?.group(1);
+        if (key != null && remaining.containsKey(key)) {
+          final next = remaining.remove(key)!;
+          changes.add((
+            key,
+            m?.group(2) != null ? decodeVmValue(m!.group(2)!) : null,
+            next,
+          ));
+          lines[i] = '$key="${_sanitize(next)}"';
+        }
+      }
+      for (final e in remaining.entries) {
+        changes.add((e.key, null, e.value));
+        lines.add('${e.key}="${_sanitize(e.value)}"');
+      }
+      unawaitedWrite(confPath, '${lines.join('\n')}\n');
+      _audit(file.path, changes);
+    });
+  }
+
+  @override
+  void delete(String confPath, String key) => _mutate(_abs(confPath), () {
     final file = File(_abs(confPath));
-    final lines = file.existsSync() ? file.readAsLinesSync() : <String>[];
-    final remaining = Map<String, String>.of(entries);
-    for (var i = 0; i < lines.length; i++) {
-      final m = RegExp(r'^([a-zA-Z_][\w-]*)\s*=').firstMatch(lines[i]);
-      final key = m?.group(1);
-      if (key != null && remaining.containsKey(key)) {
-        lines[i] = '$key="${_sanitize(remaining.remove(key)!)}"';
+    if (!file.existsSync()) return;
+    final re = RegExp('^${RegExp.escape(key)}="(.*)"');
+    String? old;
+    final kept = <String>[];
+    for (final line in file.readAsLinesSync()) {
+      final m = re.firstMatch(line);
+      if (m != null) {
+        old ??= decodeVmValue(m.group(1)!);
+      } else {
+        kept.add(line);
       }
     }
-    for (final e in remaining.entries) {
-      lines.add('${e.key}="${_sanitize(e.value)}"');
+    if (old == null) return; // absent key — nothing to commit
+    unawaitedWrite(confPath, '${kept.join('\n')}\n');
+    _audit(file.path, [(key, old, '(deleted)')]);
+  });
+
+  /// SEC-05: append-only audit trail of conf changes —
+  /// `<conf>.audit.log` with `iso-ts<TAB>key<TAB>old -> new` lines.
+  /// Capped at 2000 lines (oldest dropped) and best-effort: an
+  /// unwritable log must never block a conf write.
+  static void _audit(String confPath, List<(String, String?, String)> changes) {
+    if (changes.isEmpty) return;
+    try {
+      final log = File('$confPath.audit.log');
+      final ts = DateTime.now().toUtc().toIso8601String();
+      final buf = StringBuffer();
+      for (final (key, oldV, newV) in changes) {
+        buf.writeln(
+          '$ts\t$key\t${oldV == null ? '(unset)' : '"$oldV"'} -> "$newV"',
+        );
+      }
+      if (log.existsSync()) {
+        var lines = _lossyLines(log);
+        if (lines.length > 1950) lines = lines.sublist(lines.length - 1500);
+        lines.addAll(buf.toString().trimRight().split('\n'));
+        log.writeAsStringSync('${lines.join('\n')}\n', flush: true);
+      } else {
+        log.writeAsStringSync(buf.toString(), flush: true);
+      }
+    } catch (_) {
+      /* audit must never break a conf write */
     }
-    unawaitedWrite(confPath, '${lines.join('\n')}\n');
+  }
+
+  /// Audit entries for [confPath], oldest first — empty when none.
+  static List<String> auditLines(String confPath) {
+    final log = File('$confPath.audit.log');
+    return log.existsSync() ? log.readAsLinesSync() : const [];
   }
 
   /// Synchronous wrapper used by [write] and `key="value"` editing paths.
@@ -201,10 +339,32 @@ class VmConfigFileStore implements VmConfigStore {
   @override
   Future<String> loadRaw(String confPath) async {
     final file = File(_abs(confPath));
-    return file.existsSync() ? await file.readAsString() : '';
+    return file.existsSync() ? _decodeLossy(await file.readAsBytes()) : '';
   }
 
+  /// `.conf` files are bash-sourced assignments: a non-empty, non-comment
+  /// line that is not `name=value` would be a command invocation, never a
+  /// config entry — refusing it protects the file from corruption and
+  /// from persisting accidental shell fragments.
   @override
-  Future<void> saveRaw(String confPath, String content) =>
-      writeAtomic(_abs(confPath), content);
+  Future<void> saveRaw(String confPath, String content) async {
+    final bad = <int>[];
+    final lines = content.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final t = lines[i].trim();
+      if (t.isEmpty || t.startsWith('#')) continue;
+      if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*\s*=').hasMatch(t)) {
+        bad.add(i + 1);
+      }
+    }
+    if (bad.isNotEmpty) {
+      throw VmConfigWriteException(
+        _abs(confPath),
+        'lines ${bad.join(', ')} are not key=value assignments',
+      );
+    }
+    _mutate(_abs(confPath), () {
+      unawaitedWrite(_abs(confPath), content);
+    });
+  }
 }

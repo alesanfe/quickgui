@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/domain/guest_ip.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/infrastructure/quickemu/api/quickemu_api_client.dart';
 
@@ -91,16 +93,15 @@ class ApiRoutingBackend implements VirtualizationBackend {
   }
 
   @override
-  Future<Map<String, dynamic>> inspectVirtualMachine(String vm) =>
-      _preferApi(() async {
-        final data = await _api.vmState(vm);
-        final runtime = data['runtime'];
-        return <String, dynamic>{
-          'name': vm,
-          'state': data['state'] ?? 'stopped',
-          if (runtime is Map<String, dynamic>) ...runtime,
-        };
-      }, () => _cli.inspectVirtualMachine(vm));
+  Future<VmInspection> inspectVirtualMachine(String vm) => _preferApi(() async {
+    final data = await _api.vmState(vm);
+    final runtime = data['runtime'];
+    return VmInspection(<String, dynamic>{
+      'name': vm,
+      'state': data['state'] ?? 'stopped',
+      if (runtime is Map<String, dynamic>) ...runtime,
+    });
+  }, () => _cli.inspectVirtualMachine(vm));
 
   @override
   Future<List<String>> listVirtualMachines() => _preferApi(() async {
@@ -116,12 +117,12 @@ class ApiRoutingBackend implements VirtualizationBackend {
   }, _cli.listVirtualMachines);
 
   @override
-  Future<List<Map<String, dynamic>>> listOperations(String target) =>
+  Future<List<OperationEntry>> listOperations(String target) =>
       _preferApi(() async {
         final ops = await _api.vmOperations(target);
         return [
           for (final op in ops)
-            if (op is Map<String, dynamic>) op,
+            if (op is Map<String, dynamic>) OperationEntry(op),
         ];
       }, () => _cli.listOperations(target));
 
@@ -130,12 +131,12 @@ class ApiRoutingBackend implements VirtualizationBackend {
   @override
   Future<String> version() => _cli.version();
   @override
-  Future<Map<String, dynamic>?> getCapabilities() => _cli.getCapabilities();
+  Future<BackendCapabilities?> getCapabilities() => _cli.getCapabilities();
   @override
   Future<List<List<String>>> listOperatingSystems() =>
       _cli.listOperatingSystems();
   @override
-  Future<List<Map<String, dynamic>>> listSnapshots(String confPath) =>
+  Future<List<SnapshotEntry>> listSnapshots(String confPath) =>
       _cli.listSnapshots(confPath);
   @override
   Future<RunningProc> startDownloadImage(
@@ -143,12 +144,19 @@ class ApiRoutingBackend implements VirtualizationBackend {
     String release,
     String option, {
     List<String> flags = const [],
-  }) => _cli.startDownloadImage(os, release, option, flags: flags);
+    String? workingDirectory,
+  }) => _cli.startDownloadImage(
+    os,
+    release,
+    option,
+    flags: flags,
+    workingDirectory: workingDirectory,
+  );
   @override
   Future<ProcResult> runAction(List<String> arguments) =>
       _cli.runAction(arguments);
   @override
-  Future<Map<String, dynamic>> runVmJson(
+  Future<VmJsonReply> runVmJson(
     String command,
     List<String> arguments, {
     Future<void>? cancelSignal,
@@ -169,7 +177,10 @@ class ApiRoutingBackend implements VirtualizationBackend {
     // after an API transport failure cannot double-execute anything
     // destructive, so the fallback is safe here.
     return _preferApi(
-      () => _api.vmCommand(vm, verb),
+      () async => VmJsonReply(<String, dynamic>{
+        'ok': true,
+        'data': await _api.vmCommand(vm, verb),
+      }),
       () => _cli.runVmJson(
         command,
         arguments,
@@ -180,18 +191,16 @@ class ApiRoutingBackend implements VirtualizationBackend {
   }
 
   @override
-  Future<Map<String, dynamic>?> operationStatus(
-    String target,
-    String operationId,
-  ) => _cli.operationStatus(target, operationId);
+  Future<BackendOpStatus?> operationStatus(String target, String operationId) =>
+      _cli.operationStatus(target, operationId);
   @override
-  Future<List<Map<String, dynamic>>> listTrash() => _cli.listTrash();
+  Future<List<TrashEntry>> listTrash() => _cli.listTrash();
   @override
   Future<void> restoreFromTrash(String vm) => _cli.restoreFromTrash(vm);
   @override
   Future<void> emptyTrash() => _cli.emptyTrash();
   @override
-  Future<List<Map<String, dynamic>>> listBackups(String target) =>
+  Future<List<BackupEntry>> listBackups(String target) =>
       _cli.listBackups(target);
   @override
   Future<void> createBackup(String target) => _cli.createBackup(target);
@@ -205,7 +214,7 @@ class ApiRoutingBackend implements VirtualizationBackend {
   Future<void> verifyBackup(String target, String backupFile) =>
       _cli.verifyBackup(target, backupFile);
   @override
-  Future<List<Map<String, dynamic>>> snapshotTree(String confPath) =>
+  Future<List<SnapshotEntry>> snapshotTree(String confPath) =>
       _cli.snapshotTree(confPath);
   @override
   Future<void> verifySnapshots(String confPath) =>
@@ -228,7 +237,7 @@ class ApiRoutingBackend implements VirtualizationBackend {
   @override
   Future<void> diskCompact(String confPath) => _cli.diskCompact(confPath);
   @override
-  Future<List<Map<String, dynamic>>> vfioScan() => _cli.vfioScan();
+  Future<List<VfioDevice>> vfioScan() => _cli.vfioScan();
   @override
   Future<void> moveVm(String confPath, String destination) =>
       _cli.moveVm(confPath, destination);
@@ -236,21 +245,21 @@ class ApiRoutingBackend implements VirtualizationBackend {
   Future<void> renameVm(String confPath, String newName) =>
       _cli.renameVm(confPath, newName);
   @override
-  Future<Map<String, dynamic>> migrateConfToToml(String confPath) =>
+  Future<TomlMigration> migrateConfToToml(String confPath) =>
       _cli.migrateConfToToml(confPath);
   @override
-  Future<Map<String, dynamic>?> hostInfo() => _cli.hostInfo();
+  Future<HostInfo?> hostInfo() => _cli.hostInfo();
   @override
   Future<void> cancelOperation(String target, String operationId) =>
       _cli.cancelOperation(target, operationId);
   @override
-  Future<List<Map<String, dynamic>>> readEvents(
-    String target, {
-    int cursor = 0,
-  }) => _cli.readEvents(target, cursor: cursor);
+  Future<List<JournalEvent>> readEvents(String target, {int cursor = 0}) =>
+      _cli.readEvents(target, cursor: cursor);
   @override
-  Future<ProcResult> runQuickget(List<String> arguments) =>
-      _cli.runQuickget(arguments);
+  Future<ProcResult> runQuickget(
+    List<String> arguments, {
+    String? workingDirectory,
+  }) => _cli.runQuickget(arguments, workingDirectory: workingDirectory);
   @override
   Future<ProcResult> exportVm(String vmName) => _cli.exportVm(vmName);
   @override
@@ -275,11 +284,15 @@ class ApiRoutingBackend implements VirtualizationBackend {
     required String user,
     required String sshPort,
     String? host,
+    String? identityFile,
+    String? askpassScript,
   }) => _cli.connectSsh(
     terminalEmulator: terminalEmulator,
     user: user,
     sshPort: sshPort,
     host: host,
+    identityFile: identityFile,
+    askpassScript: askpassScript,
   );
   @override
   Future<ProcResult> diagnosticsReport() => _cli.diagnosticsReport();
@@ -287,32 +300,33 @@ class ApiRoutingBackend implements VirtualizationBackend {
   Future<ProcResult> convertDiskImage(String inputPath, String outputPath) =>
       _cli.convertDiskImage(inputPath, outputPath);
   @override
-  Stream<Map<String, dynamic>> watchOperations(String target) =>
+  Stream<OperationEntry> watchOperations(String target) =>
       _cli.watchOperations(target);
   @override
   Future<ProcResult> monitorCommand(String target, String command) =>
       _cli.monitorCommand(target, command);
   @override
-  Future<Map<String, dynamic>?> vmStats(String target) => _cli.vmStats(target);
+  Future<VmStats?> vmStats(String target) => _cli.vmStats(target);
 
   @override
-  Future<Map<String, dynamic>?> guestIpInfo(String confPath) =>
+  Future<GuestIpInfo?> guestIpInfo(String confPath) =>
       _cli.guestIpInfo(confPath);
 
   @override
-  Future<Map<String, dynamic>?> guestPing(String confPath) =>
-      _cli.guestPing(confPath);
+  Future<GuestPing?> guestPing(String confPath) => _cli.guestPing(confPath);
 
   @override
-  Future<Map<String, dynamic>?> guestInfo(String confPath) =>
-      _cli.guestInfo(confPath);
+  Future<GuestInfo?> guestInfo(String confPath) => _cli.guestInfo(confPath);
 
   @override
-  Future<Map<String, dynamic>?> guestExec(String confPath, List<String> argv) =>
-      _cli.guestExec(confPath, argv);
+  Future<GuestExecResult?> guestExec(
+    String confPath,
+    List<String> argv, {
+    bool shell = true,
+  }) => _cli.guestExec(confPath, argv, shell: shell);
 
   @override
-  Future<Map<String, dynamic>?> guestTransfer(
+  Future<GuestTransferResult?> guestTransfer(
     String confPath, {
     required bool push,
     required String localPath,
@@ -331,7 +345,7 @@ class ApiRoutingBackend implements VirtualizationBackend {
       _cli.guestPower(confPath, action);
 
   @override
-  Future<Map<String, dynamic>?> guestFsFreeze(String confPath, String sub) =>
+  Future<GuestFsFreezeResult?> guestFsFreeze(String confPath, String sub) =>
       _cli.guestFsFreeze(confPath, sub);
 
   @override
@@ -346,8 +360,8 @@ class ApiRoutingBackend implements VirtualizationBackend {
   @override
   // The daemon's `/v1/vms` is the same `vms.json` registry the CLI
   // reads — one HTTP call replaces a process spawn.
-  Future<Map<String, dynamic>> listInventory() =>
-      _preferApi(_api.vms, _cli.listInventory);
+  Future<VmInventory> listInventory() =>
+      _preferApi(() async => VmInventory(await _api.vms()), _cli.listInventory);
   @override
   Future<void> linkedClone(String target, String destination) =>
       _cli.linkedClone(target, destination);
@@ -356,4 +370,42 @@ class ApiRoutingBackend implements VirtualizationBackend {
       _cli.startWithProfile(target, profile);
   @override
   Future<List<String>> listPlugins() => _cli.listPlugins();
+  @override
+  Future<ProcResult> probeSsh({
+    required String user,
+    required String sshPort,
+    String? host,
+    String? identityFile,
+    String? askpassScript,
+  }) => _cli.probeSsh(
+    user: user,
+    sshPort: sshPort,
+    host: host,
+    identityFile: identityFile,
+    askpassScript: askpassScript,
+  );
+  @override
+  Future<ProcResult> reconcilePortForwards(String target, List<String> rules) =>
+      _cli.reconcilePortForwards(target, rules);
+  @override
+  Future<ProcResult> reconnectDisks(String target) =>
+      _cli.reconnectDisks(target);
+  @override
+  Future<bool> offlineDiskToolsAvailable() => _cli.offlineDiskToolsAvailable();
+  @override
+  Future<ProcResult> offlineDiskPartitions(String diskPath) =>
+      _cli.offlineDiskPartitions(diskPath);
+  @override
+  Future<ProcResult> offlineDiskList(
+    String diskPath,
+    String dir, {
+    String? device,
+  }) => _cli.offlineDiskList(diskPath, dir, device: device);
+  @override
+  Future<ProcResult> offlineDiskPull(
+    String diskPath,
+    String guestPath,
+    String destDir, {
+    String? device,
+  }) => _cli.offlineDiskPull(diskPath, guestPath, destDir, device: device);
 }

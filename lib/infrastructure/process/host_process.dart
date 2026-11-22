@@ -11,20 +11,46 @@ Future<ProcessResult> runHost(
   List<String> args, {
   String? workingDirectory,
 }) {
-  return HostPlatform.isFlatpak
-      ? Process.run('flatpak-spawn', [
-          if (workingDirectory != null) '--directory=$workingDirectory',
-          '--host',
-          exe,
-          ...args,
-        ], workingDirectory: workingDirectory)
-      : Process.run(exe, args, workingDirectory: workingDirectory);
+  final argv = hostArgv(
+    exe,
+    args,
+    workingDirectory: workingDirectory,
+    sandboxed: HostPlatform.isFlatpak,
+  );
+  return Process.run(
+    argv.first,
+    argv.sublist(1),
+    workingDirectory: workingDirectory,
+  );
+}
+
+/// Builds the argv for [exe]+[args]. When [sandboxed] the command is
+/// routed through `flatpak-spawn --host` (with `--directory` carrying
+/// the host-side cwd); otherwise it runs the binary directly. Pure —
+/// the sandbox decision is injected so tests cover both branches.
+List<String> hostArgv(
+  String exe,
+  List<String> args, {
+  required bool sandboxed,
+  String? workingDirectory,
+}) {
+  if (!sandboxed) return [exe, ...args];
+  return [
+    'flatpak-spawn',
+    if (workingDirectory != null) '--directory=$workingDirectory',
+    '--host',
+    exe,
+    ...args,
+  ];
 }
 
 /// Prefix a shell command so it runs on the host when sandboxed.
-String hostWrap(String command) {
-  return HostPlatform.isFlatpak ? 'flatpak-spawn --host $command' : command;
-}
+String hostWrap(String command) =>
+    hostWrapFor(command, sandboxed: HostPlatform.isFlatpak);
+
+/// Pure variant of [hostWrap] — injects the sandbox decision for tests.
+String hostWrapFor(String command, {required bool sandboxed}) =>
+    sandboxed ? 'flatpak-spawn --host $command' : command;
 
 /// True if [binary] is found on PATH.
 Future<bool> commandAvailable(String binary) async {

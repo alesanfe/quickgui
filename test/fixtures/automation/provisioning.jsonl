@@ -1,0 +1,22 @@
+{"seq":0,"ts":"2026-02-05T09:00:00Z","event":"protocol","run":"","vm":"","data":{"name":"quickprovision-jsonl","version":1,"producerVersion":"5.1.0"}}
+{"seq":1,"ts":"2026-02-05T09:00:01Z","event":"run.started","run":"run-prov","vm":"provvm","data":{"profile":"provvm","os":"debian","release":"13","provider":"preseed","steps":["acquire-image","launch","install","provision","verify","seal"],"reuse":false,"profileHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","origin":"gui"}}
+{"seq":2,"ts":"2026-02-05T09:00:02Z","event":"plan.resolved","run":"run-prov","vm":"provvm","data":{"conf":"/tmp/wd/provvm/provvm.conf","sshPort":2223,"steps":["acquire-image","launch","install","provision","verify","seal"]}}
+{"seq":3,"ts":"2026-02-05T09:00:03Z","event":"step.started","run":"run-prov","vm":"provvm","data":{"step":"acquire-image","index":1,"total":6}}
+{"seq":4,"ts":"2026-02-05T09:00:06Z","event":"step.completed","run":"run-prov","vm":"provvm","data":{"step":"acquire-image","index":1,"total":6,"progress":0.1667}}
+{"seq":5,"ts":"2026-02-05T09:00:06Z","event":"step.started","run":"run-prov","vm":"provvm","data":{"step":"launch","index":2,"total":6}}
+{"seq":6,"ts":"2026-02-05T09:00:09Z","event":"step.completed","run":"run-prov","vm":"provvm","data":{"step":"launch","index":2,"total":6,"progress":0.3333}}
+{"seq":7,"ts":"2026-02-05T09:00:09Z","event":"step.started","run":"run-prov","vm":"provvm","data":{"step":"install","index":3,"total":6}}
+{"seq":8,"ts":"2026-02-05T09:04:00Z","event":"step.completed","run":"run-prov","vm":"provvm","data":{"step":"install","index":3,"total":6,"progress":0.5}}
+{"seq":9,"ts":"2026-02-05T09:04:00Z","event":"step.started","run":"run-prov","vm":"provvm","data":{"step":"provision","index":4,"total":6}}
+{"seq":10,"ts":"2026-02-05T09:04:10Z","event":"provision.file","run":"run-prov","vm":"provvm","data":{"destination":"/etc/motd","index":1,"total":1,"status":"started"}}
+{"seq":11,"ts":"2026-02-05T09:04:11Z","event":"provision.file","run":"run-prov","vm":"provvm","data":{"destination":"/etc/motd","status":"completed","bytes":42,"sha256":"abcd1234","mode":"0644","owner":"root"}}
+{"seq":12,"ts":"2026-02-05T09:04:12Z","event":"provision.command","run":"run-prov","vm":"provvm","data":{"name":"enable-qa","rc":0,"as":"root","index":1,"total":1,"durationMs":310,"output":"ok","truncated":false}}
+{"seq":13,"ts":"2026-02-05T09:04:20Z","event":"step.completed","run":"run-prov","vm":"provvm","data":{"step":"provision","index":4,"total":6,"progress":0.6667}}
+{"seq":14,"ts":"2026-02-05T09:04:20Z","event":"step.started","run":"run-prov","vm":"provvm","data":{"step":"verify","index":5,"total":6}}
+{"seq":15,"ts":"2026-02-05T09:04:30Z","event":"verify.result","run":"run-prov","vm":"provvm","data":{"name":"hostname","pass":true,"rc":0,"expected":"provvm","matched":true,"index":1,"total":2,"output":"provvm"}}
+{"seq":16,"ts":"2026-02-05T09:04:31Z","event":"verify.result","run":"run-prov","vm":"provvm","data":{"name":"tools-present","pass":false,"rc":0,"expected":"git version","matched":false,"index":2,"total":2,"output":"no git here"}}
+{"seq":17,"ts":"2026-02-05T09:04:32Z","event":"step.completed","run":"run-prov","vm":"provvm","data":{"step":"verify","index":5,"total":6,"progress":0.8333}}
+{"seq":18,"ts":"2026-02-05T09:04:32Z","event":"step.started","run":"run-prov","vm":"provvm","data":{"step":"seal","index":6,"total":6}}
+{"seq":19,"ts":"2026-02-05T09:04:40Z","event":"artifacts","run":"run-prov","vm":"provvm","data":{"directory":"/tmp/wd/provvm/.quickprovision/run-prov/artifacts","sealed":true,"files":[{"path":"events.jsonl","type":"event-log","size":5200,"sha256":"aa11"},{"path":"serial.log","type":"serial-log","size":15000,"sha256":"bb22"},{"path":"SHA256SUMS","type":"checksums","size":300},{"path":"summary.txt","type":"summary","size":600,"sha256":"dd44"}]}}
+{"seq":20,"ts":"2026-02-05T09:04:45Z","event":"step.completed","run":"run-prov","vm":"provvm","data":{"step":"seal","index":6,"total":6,"progress":1.0}}
+{"seq":21,"ts":"2026-02-05T09:04:45Z","event":"run.completed","run":"run-prov","vm":"provvm","data":{"vm":"provvm","dir":"/tmp/wd/provvm","artifacts":"/tmp/wd/provvm/.quickprovision/run-prov/artifacts"}}

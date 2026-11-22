@@ -16,6 +16,7 @@ class SizeField extends StatefulWidget {
     this.errorText,
     this.units = const ['G', 'M'],
     this.allowEmpty = true,
+    this.autofocus = false,
     this.onChanged,
     super.key,
   });
@@ -26,6 +27,7 @@ class SizeField extends StatefulWidget {
   final String? errorText;
   final List<String> units;
   final bool allowEmpty;
+  final bool autofocus;
 
   /// Called after every edit so parents (e.g. dialog builders) can
   /// rebuild confirm-button state even though the field writes into
@@ -101,6 +103,7 @@ class _SizeFieldState extends State<SizeField> {
         Expanded(
           child: TextFormField(
             controller: _amountCtrl,
+            autofocus: widget.autofocus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: widget.label,

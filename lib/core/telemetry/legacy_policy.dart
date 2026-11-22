@@ -52,4 +52,11 @@ class LegacyPolicy {
     'status',
     'vm-status',
   };
+
+  /// Whether [command] may degrade to the legacy text protocol when the
+  /// backend cannot produce the v1 envelope: only whitelisted commands
+  /// with a real legacy equivalent. Anything else propagates the typed
+  /// failure instead of producing a confusing raw-text error.
+  static bool mayFallback(String command) =>
+      allowedCommands.contains(command) && !neverFallback.contains(command);
 }

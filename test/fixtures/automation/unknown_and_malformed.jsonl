@@ -1,0 +1,10 @@
+not json at all
+{"seq":1,"event":"run.started","run":"r","vm":"v","data":{"steps":["a","b"]}}
+{"seq":2,"event":"future.event.v9","run":"r","vm":"v","data":{"x":1}}
+{"seq":3,"event":"step.progress","run":"r","vm":"v","data":{"step":"a","message":"50%"}}
+{"seq":4,"event":"run.diagnostics","run":"r","vm":"v","data":{"reason":"x","serial":{"tail":"t"},"seed":{"tail":"s"},"screenshots":[],"errors":[]}}
+{"seq":5,"event":"artifacts","run":"r","vm":"v","data":{"directory":"/tmp/a","sealed":true,"files":[]}}
+{"seq":6,"event":"run.failed","run":"r","vm":"v","data":{"code":"X","error":"m","recoverable":true,"resumable":true}}
+{"seq":7,"event":"step.completed","run":"r","vm":"v","data":{"step":"late","index":9}}
+{"seq":8,"event":"run.completed","run":"r","vm":"v","data":{}}
+{"seq":9,"event":"run.failed","run":"r","vm":"v","data":{"code":"LATE","error":"must not resurrect"}}

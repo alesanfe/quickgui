@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
@@ -34,9 +35,7 @@ final backendVersionProvider = FutureProvider<String>(
 );
 
 /// Backend capabilities map (schema v1), null on older releases.
-final backendCapabilitiesProvider = FutureProvider<Map<String, dynamic>?>((
-  ref,
-) {
+final backendCapabilitiesProvider = FutureProvider<BackendCapabilities?>((ref) {
   return ref.watch(backendProvider).getCapabilities();
 });
 
@@ -47,8 +46,8 @@ final vmConfigStoreProvider = Provider<VmConfigStore>(
 
 /// Global VM inventory (`--inventory` -> vms.json): the local DB of
 /// every VM the backend knows about, keyed by instanceId.
-final FutureProvider<Map<String, dynamic>> backendInventoryProvider =
-    FutureProvider<Map<String, dynamic>>(
+final FutureProvider<VmInventory> backendInventoryProvider =
+    FutureProvider<VmInventory>(
       (ref) => ref.watch(backendProvider).listInventory(),
     );
 
@@ -60,7 +59,7 @@ final FutureProvider<List<String>> backendPluginsProvider =
 
 /// Per-VM QMP metrics (`--stats`). Null when the VM isn't running.
 // ignore: specify_nonobvious_property_types
-final vmStatsProvider = FutureProvider.family<Map<String, dynamic>?, String>(
+final vmStatsProvider = FutureProvider.family<VmStats?, String>(
   (ref, vm) => ref.watch(backendProvider).vmStats(vm),
 );
 
@@ -91,7 +90,11 @@ final apiServiceProvider = FutureProvider<ApiDiscovery>((ref) async {
   final prefs = ref.read(preferencesRepositoryProvider);
   final dataDir = await prefs.getAs<String>(prefWorkingDirectory);
   final token = await prefs.getAs<String>(prefQuickemuApiToken);
-  for (final transport in ApiEndpointDiscovery().candidates(dataDir: dataDir)) {
+  final remote = await prefs.getAs<String>(prefQuickemuApiEndpoint);
+  for (final transport in ApiEndpointDiscovery().candidates(
+    dataDir: dataDir,
+    remote: remote,
+  )) {
     if (transport is UnixSocketApiTransport) {
       final stat = FileStat.statSync(transport.path);
       if (stat.type == FileSystemEntityType.notFound) continue;

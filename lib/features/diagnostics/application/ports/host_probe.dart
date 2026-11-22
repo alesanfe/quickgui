@@ -30,4 +30,41 @@ abstract class HostProbe {
   /// Whether an SSH banner is served on localhost:[port] — used to tell a
   /// running VM's forwarded ssh port from an unresponsive one.
   Future<bool> isSshAlive(int port);
+
+  /// Host RAM in bytes (null when undeterminable) and logical CPU
+  /// count — used to contextualise VM resource allocation (RES-03).
+  Future<({int? ramBytes, int cpuCount})> hostResources();
+
+  /// USB devices visible on the host, parsed from `lsusb` — feeds the
+  /// USB passthrough picker so users do not have to memorise
+  /// vendor:product pairs.
+  Future<List<({String vendorId, String productId, String label})>>
+  usbDevices();
+
+  /// `vendor:product` ids already claimed by running QEMU processes —
+  /// a device passed to one VM cannot be attached to another until it
+  /// is released. Parsed from `/proc/*/cmdline` usb-host arguments.
+  Future<Set<String>> usbBusyIds();
+
+  /// GPU/3D/display controllers on the host parsed from `lspci -nn` —
+  /// feeds the GPU passthrough picker.
+  Future<List<({String pciAddress, String label})>> gpuDevices();
+
+  /// Whether IOMMU groups are configured on the host — GPU passthrough
+  /// requires VT-d/AMD-Vi; the picker warns when this is absent.
+  Future<bool> iommuAvailable();
+
+  /// Actual bytes used by the disk image at [path], via
+  /// `qemu-img info --output=json`; falls back to the file length when
+  /// the tool or the image metadata is unavailable.
+  Future<int?> diskImageUsageBytes(String path);
+
+  /// Display-server session type ('wayland' | 'x11' | '' when
+  /// headless) — reported in diagnostics so bug reports capture
+  /// whether the app runs native Wayland or through XWayland (PLAT-09).
+  String get sessionType;
+
+  /// Raw session environment markers for diagnostics
+  /// (`wayland_display`, `x11_display`, `gdk_backend`, `flatpak`).
+  Map<String, dynamic> sessionEnvironment();
 }

@@ -19,14 +19,36 @@ import '../support/harness/test_app.dart';
 
 /// Same driver as manager_workflows_test — duplicated locally so this
 /// file stays self-contained.
-Future<void> chooseAction(WidgetTester tester, String label) async {
+///
+/// [bounded] swaps pumpAndSettle for fixed 2 s windows: a VM occupied
+/// by another op shows a perpetual busy spinner in its row, so the tree
+/// never settles and pumpAndSettle would time out before the menu opens.
+Future<void> chooseAction(
+  WidgetTester tester,
+  String label, {
+  bool bounded = false,
+}) async {
+  Future<void> settle() async {
+    if (!bounded) {
+      await tester.pumpAndSettle();
+      return;
+    }
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   await tester.tap(find.byTooltip('More actions').first);
-  await tester.pumpAndSettle();
+  await settle();
   var item = find.widgetWithText(MenuItemButton, label);
-  for (final sub in find.byType(SubmenuButton).evaluate().toList()) {
-    if (item.evaluate().isNotEmpty) break;
-    await tester.tap(find.byWidget(sub.widget));
-    await tester.pumpAndSettle();
+  // Re-resolve SubmenuButton finders every round instead of snapshotting
+  // Elements: opening one cascade rebuilds siblings, leaving the captured
+  // Elements defunct (their .widget getter throws on access).
+  for (var i = 0; item.evaluate().isEmpty; i++) {
+    final subs = find.byType(SubmenuButton);
+    if (i >= subs.evaluate().length) break;
+    await tester.tap(subs.at(i));
+    await settle();
     item = find.widgetWithText(MenuItemButton, label);
   }
   // Invoke the button's own callback — a geometric tap near the menu's
@@ -198,7 +220,7 @@ void main() {
         .start(OperationKind.download, 'linux-test');
     backend.jsonCalls.clear();
     backend.actionCalls.clear();
-    await chooseAction(tester, 'Start');
+    await chooseAction(tester, 'Start', bounded: true);
     expect(backend.jsonCalls, isEmpty);
     expect(backend.actionCalls, isEmpty);
     expect(

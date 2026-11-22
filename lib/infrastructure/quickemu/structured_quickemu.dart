@@ -59,6 +59,7 @@ class StructuredQuickemu {
       'snapshot-create',
       'snapshot-apply',
       'snapshot-delete',
+      'snapshot-rename',
       'shutdown',
     };
     if (short.contains(command)) return const Duration(seconds: 30);
@@ -102,10 +103,16 @@ class StructuredQuickemu {
       );
     }
     final ProcessResult result;
+    final effective = timeout ?? this.timeout ?? timeoutFor(command);
     try {
+      // The bound is passed INTO the process layer so expiry also kills
+      // the child — a bare .timeout() would abandon the Future while
+      // the quickemu process kept running orphaned on the host. The
+      // outer .timeout() stays as belt&braces for runners that ignore
+      // the bound (fakes, custom runners).
       result = await _process
-          .quickemu([...arguments, ...formatJsonArgs])
-          .timeout(timeout ?? this.timeout ?? timeoutFor(command));
+          .quickemu([...arguments, ...formatJsonArgs], timeout: effective)
+          .timeout(effective);
     } on TimeoutException {
       throw AppFailure(
         AppFailureKind.timeout,
@@ -233,8 +240,7 @@ class StructuredQuickemu {
   }
 
   /// Parses and validates a completed process result. Exposed so callers
-  /// that already ran the process (legacy paths, tests) reuse the same
-  /// coherence rules.
+  /// that already ran the process (tests) reuse the same coherence rules.
   QuickemuResponse resolve(
     String command,
     ProcessResult result, {
@@ -286,33 +292,12 @@ class StructuredQuickemu {
       rethrow;
     }
 
-    if (!_commandMatches(command, response.command)) {
-      throw AppFailure(
-        AppFailureKind.backendContract,
-        'COMMAND_MISMATCH',
-        'The backend answered a different command than requested.',
-        technical: 'expected=$command got=${response.command} exit=$exitCode',
-        vm: vm,
-        operation: operation,
-      );
-    }
-
-    // Coherence: a successful envelope with a failing exit code is
-    // contradictory — distrust both and report a contract failure.
-    if (response.success && exitCode != 0) {
-      throw AppFailure(
-        AppFailureKind.backendContract,
-        'INCOHERENT_RESPONSE',
-        'The backend reported success but exited with an error code.',
-        technical: 'command=$command exit=$exitCode stderr=${_clip(stderr)}',
-        vm: vm,
-        operation: operation,
-        exitCode: exitCode,
-      );
-    }
+    // Envelope failure wins over the command label and the exit-code
+    // shape: cross-cutting failures carry their own command name —
+    // `vm.lock` reports lock contention, not the requested action —
+    // and success:false with exit 0 is still a failure. The structured
+    // errors are the authoritative payload either way.
     if (!response.success) {
-      // Envelope failure wins over exit-code shape; success:false with
-      // exit 0 is still a failure with structured errors attached.
       final failure = response.toFailure(vm: vm, operation: operation);
       throw AppFailure(
         failure.kind,
@@ -329,6 +314,32 @@ class StructuredQuickemu {
         cause: failure.cause,
       );
     }
+
+    if (!_commandMatches(command, response.command)) {
+      throw AppFailure(
+        AppFailureKind.backendContract,
+        'COMMAND_MISMATCH',
+        'The backend answered a different command than requested.',
+        technical: 'expected=$command got=${response.command} exit=$exitCode',
+        vm: vm,
+        operation: operation,
+      );
+    }
+
+    // Coherence: success is guaranteed at this point — a successful
+    // envelope with a failing exit code is contradictory, so distrust
+    // both and report a contract failure.
+    if (exitCode != 0) {
+      throw AppFailure(
+        AppFailureKind.backendContract,
+        'INCOHERENT_RESPONSE',
+        'The backend reported success but exited with an error code.',
+        technical: 'command=$command exit=$exitCode stderr=${_clip(stderr)}',
+        vm: vm,
+        operation: operation,
+        exitCode: exitCode,
+      );
+    }
     if (response.warnings.isNotEmpty) {
       AppLog.backendContract.info(
         'command=$command warnings='
@@ -338,13 +349,10 @@ class StructuredQuickemu {
     return response;
   }
 
-  /// True when the failure means the backend does not speak the
-  /// structured envelope at all — callers may fall back to legacy
-  /// parsing without masking real contract defects.
   /// The real backend emits namespaced command names (`vm.status`,
   /// `vm.snapshot.list`) and past-tense names for lifecycle verbs
   /// (`vm.started`, `vm.paused`). Both spellings denote the same command —
-  /// normalize before comparing so a pre-contract caller name like
+  /// normalize before comparing so a caller-side name like
   /// `status` still validates against `vm.status`.
   static bool _commandMatches(String expected, String actual) {
     if (expected == actual) return true;
@@ -381,6 +389,8 @@ class StructuredQuickemu {
       'snapshot-create': {'snapshot.created', 'snapshot-created'},
       'snapshot-apply': {'snapshot.applied', 'snapshot-applied', 'restored'},
       'snapshot-delete': {'snapshot.deleted', 'snapshot-deleted'},
+      'snapshot-rename': {'snapshot.rename', 'snapshot-renamed'},
+      'snapshot-desc': {'snapshot.desc', 'snapshot-desc'},
       'list-vms': {'list'},
       'profile': {'started', 'profile'},
       'suspend': {'suspend', 'suspended'},
@@ -389,6 +399,8 @@ class StructuredQuickemu {
       'monitor-console': {'monitor_console', 'monitor'},
       'host-info': {'info'},
       'disk-compact': {'compact'},
+      'disk-check': {'disk-check', 'disk.check'},
+      'disk-repair': {'disk-check', 'disk.check'},
       'hotplug': {'execute'},
       'hotunplug': {'execute'},
       'op-status': {'status'},
@@ -397,15 +409,6 @@ class StructuredQuickemu {
     };
     return aliases[e]?.contains(a) ?? false;
   }
-
-  static bool isLegacyBackend(AppFailure failure) =>
-      failure.kind == AppFailureKind.backendContract &&
-      {
-        'EMPTY_RESPONSE',
-        'MALFORMED_JSON',
-        'UNEXPECTED_SHAPE',
-        'MISSING_SCHEMA_VERSION',
-      }.contains(failure.code);
 
   static String _clip(String s) =>
       s.length > 2000 ? '${s.substring(0, 2000)}…' : s;

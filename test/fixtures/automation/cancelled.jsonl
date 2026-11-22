@@ -1,0 +1,8 @@
+{"seq":0,"ts":"2026-02-06T11:00:00Z","event":"protocol","run":"","vm":"","data":{"name":"quickprovision-jsonl","version":1,"producerVersion":"5.1.0"}}
+{"seq":1,"ts":"2026-02-06T11:00:01Z","event":"run.started","run":"run-can","vm":"canvm","data":{"profile":"canvm","os":"alpine","release":"3.21","provider":"serial","steps":["acquire-image","launch","install","provision","verify","seal"],"reuse":false,"profileHash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","origin":"batch"}}
+{"seq":2,"ts":"2026-02-06T11:00:02Z","event":"plan.resolved","run":"run-can","vm":"canvm","data":{"conf":"/tmp/wd/canvm/canvm.conf","sshPort":2224,"steps":["acquire-image","launch","install","provision","verify","seal"]}}
+{"seq":3,"ts":"2026-02-06T11:00:03Z","event":"step.started","run":"run-can","vm":"canvm","data":{"step":"acquire-image","index":1,"total":6}}
+{"seq":4,"ts":"2026-02-06T11:00:06Z","event":"step.completed","run":"run-can","vm":"canvm","data":{"step":"acquire-image","index":1,"total":6,"progress":0.1667}}
+{"seq":5,"ts":"2026-02-06T11:00:06Z","event":"step.started","run":"run-can","vm":"canvm","data":{"step":"launch","index":2,"total":6}}
+{"seq":6,"ts":"2026-02-06T11:00:20Z","event":"run.failed","run":"run-can","vm":"canvm","data":{"code":"CANCELLED","phase":"launch","error":"run cancelled","recoverable":true,"resumable":false,"diagnosticsAvailable":false}}
+{"seq":7,"ts":"2026-02-06T11:00:21Z","event":"artifacts","run":"run-can","vm":"canvm","data":{"directory":"/tmp/wd/canvm/.quickprovision/run-can/artifacts","sealed":false,"files":[{"path":"events.jsonl","type":"event-log","size":1400},{"path":"serial.log","type":"serial-log","size":3000,"sha256":"cc33"}]}}

@@ -1,9 +1,8 @@
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/core/errors/failure.dart';
 import 'package:quickgui/core/result/result.dart';
-import 'package:quickgui/core/telemetry/legacy_telemetry.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
-import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
+import 'package:quickgui/features/machines/application/structured_action.dart';
 
 /// Result of `--delete-plan`: the files that would be removed plus the
 /// `planId` the backend expects to verify the follow-up `--delete-vm`.
@@ -26,40 +25,18 @@ class DeleteVm {
         '$vm.conf',
         '--delete-plan',
       ]);
-      final files = data['delete'] ?? data['plan'] ?? data['files'];
+      final files = data.raw['delete'] ?? data.raw['plan'] ?? data.raw['files'];
       if (files is List) {
         return Ok((
           files: [for (final f in files) '$f'],
-          planId: data['planId'] as String?,
+          planId: data.raw['planId'] as String?,
         ));
       }
       return const Err(
         Failure('vm.delete_plan_failed', 'Unexpected delete-plan payload'),
       );
     } on AppFailure catch (e) {
-      // A pre-contract quickemu cannot answer the envelope at all —
-      // fall back to the line-oriented plan output; real contract
-      // defects still surface as typed failures.
-      if (!isBackendEnvelopeMissing(e)) {
-        return Err(Failure('vm.delete_plan_failed', e.userMessage));
-      }
-      LegacyTelemetry.record('delete-plan', e.code);
-      final r = await _backend.runAction([
-        '--vm',
-        '$vm.conf',
-        '--delete-plan',
-        '--format',
-        'json',
-      ]);
-      if (r.exitCode != 0) {
-        return Err(
-          Failure('vm.delete_plan_failed', '${r.stderr}${r.stdout}'.trim()),
-        );
-      }
-      return Ok((
-        files: [...'${r.stdout}'.split('\n')..removeWhere((f) => f.isEmpty)],
-        planId: null,
-      ));
+      return Err(Failure('vm.delete_plan_failed', e.userMessage));
     }
   }
 
@@ -82,7 +59,7 @@ class DeleteVm {
       if (planId != null && planId.isNotEmpty) ...['--plan-id', planId],
     ];
     try {
-      final r = await runVmActionOrLegacy(
+      final r = await runVmAction(
         _backend,
         diskOnly ? 'delete-disk' : 'delete-vm',
         args,

@@ -4,15 +4,23 @@ import 'dart:io';
 /// tested with fakes and so all quickemu invocations honour the Flatpak
 /// sandbox escape.
 abstract class ProcessRunner {
+  /// [timeout] bounds the call: implementations that spawn real
+  /// processes kill the child on expiry; fakes may ignore it.
+  /// [environment] layers extra variables onto the child env —
+  /// GUEST-06 passes secrets this way so they never land on argv
+  /// (visible in `ps`) or on disk.
   Future<ProcessResult> run(
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Duration? timeout,
+    Map<String, String>? environment,
   });
   Future<Process> start(
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Map<String, String>? environment,
   });
 }
 
@@ -32,10 +40,14 @@ class WorkingDirectoryRunner implements ProcessRunner {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Duration? timeout,
+    Map<String, String>? environment,
   }) => _inner.run(
     executable,
     arguments,
     workingDirectory: workingDirectory ?? _workingDirectory?.call(),
+    timeout: timeout,
+    environment: environment,
   );
 
   @override
@@ -43,9 +55,11 @@ class WorkingDirectoryRunner implements ProcessRunner {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Map<String, String>? environment,
   }) => _inner.start(
     executable,
     arguments,
     workingDirectory: workingDirectory ?? _workingDirectory?.call(),
+    environment: environment,
   );
 }

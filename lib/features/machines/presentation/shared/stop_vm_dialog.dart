@@ -32,7 +32,7 @@ Future<VmStopChoice> showStopVmDialog(
         title: Text(context.t('Stop {0}', args: [vm])),
         content: Text(
           context.t(
-            'Shut down {0} gracefully, or force it to stop? Forcing discards unsaved changes in the guest.',
+            'Shut down {0} gracefully, or force it to stop? A graceful shutdown lets the guest save its state and usually takes a few seconds. Forcing discards unsaved changes in the guest.',
             args: [vm],
           ),
         ),

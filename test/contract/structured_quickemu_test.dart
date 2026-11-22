@@ -17,6 +17,8 @@ class _FakeRunner implements ProcessRunner {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Duration? timeout,
+    Map<String, String>? environment,
   }) {
     lastArgs = arguments;
     final d = delay;
@@ -28,6 +30,7 @@ class _FakeRunner implements ProcessRunner {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Map<String, String>? environment,
   }) => throw UnimplementedError();
 }
 
@@ -142,6 +145,34 @@ void main() {
       );
     });
 
+    test(
+      'failure envelope surfaces its error over the command label',
+      () async {
+        // Cross-cutting failures carry their own command name — `vm.lock`
+        // reports lock contention, not the requested action's result.
+        try {
+          await _exec(
+            ProcessResult(
+              1,
+              1,
+              _envelope(
+                success: false,
+                command: 'vm.lock',
+                errors:
+                    '[{"code":"VM_LOCKED","message":"x is locked by another '
+                    'operation.","severity":"error","retryable":false}]',
+              ),
+              '',
+            ),
+          ).run('status', []);
+          fail('expected AppFailure');
+        } on AppFailure catch (e) {
+          expect(e.code, 'VM_LOCKED');
+          expect(e.kind, AppFailureKind.stateIncompatible);
+        }
+      },
+    );
+
     test('namespaced vm.<command> envelopes are accepted', () async {
       // Real quickemu emits vm.status, not status — see schemas/v1/*.json.
       final response = await _exec(
@@ -188,35 +219,6 @@ void main() {
         throwsA(
           isA<AppFailure>().having((e) => e.code, 'code', 'EMPTY_RESPONSE'),
         ),
-      );
-    });
-
-    test('isLegacyBackend only for envelope-absence failures', () {
-      expect(
-        StructuredQuickemu.isLegacyBackend(
-          const AppFailure(
-            AppFailureKind.backendContract,
-            'MALFORMED_JSON',
-            'x',
-          ),
-        ),
-        isTrue,
-      );
-      expect(
-        StructuredQuickemu.isLegacyBackend(
-          const AppFailure(
-            AppFailureKind.backendContract,
-            'INCOHERENT_RESPONSE',
-            'x',
-          ),
-        ),
-        isFalse,
-      );
-      expect(
-        StructuredQuickemu.isLegacyBackend(
-          const AppFailure(AppFailureKind.internal, 'COMMAND_FAILED', 'x'),
-        ),
-        isFalse,
       );
     });
 

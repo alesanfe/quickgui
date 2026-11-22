@@ -1,6 +1,7 @@
 import 'package:logging/logging.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
+import 'package:quickgui/core/telemetry/legacy_policy.dart';
 import 'package:quickgui/core/telemetry/legacy_telemetry.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
@@ -32,7 +33,7 @@ Future<ProcResult> runVmActionOrLegacy(
     );
     return const ProcResult(0, '', '');
   } on AppFailure catch (e) {
-    if (!isBackendEnvelopeMissing(e)) {
+    if (!isBackendEnvelopeMissing(e) || !LegacyPolicy.mayFallback(command)) {
       AppLog.event(
         AppLog.backendContract,
         Level.WARNING,

@@ -1,21 +1,20 @@
 // Real-backend GUI<->CLI tests: drive the same CLI sequence the app
 // issues and verify the backend parses the v1 envelopes correctly.
-// Skipped where `quickemu` isn't on PATH (Linux CI / dev only).
+// Skipped unless a v1-contract quickemu is resolvable (dev tree or
+// PATH — see test/support/real_backend_probe.dart).
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:quickgui/infrastructure/process/system_process_runner.dart';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_backend.dart';
-import 'package:quickgui/infrastructure/process/process_runner.dart'
-    show ProcessRunner;
+
+import '../support/real_backend_probe.dart';
 
 void main() {
-  final hasQemu = Process.runSync('which', ['quickemu']).exitCode == 0;
-  final skipMsg = hasQemu ? null : 'quickemu not on PATH';
-  final ProcessRunner runner = SystemProcessRunner();
-  final backend = QuickemuBackend(runner);
+  final skipMsg = quickemuIntegrationSkip();
+  final hasQemu = skipMsg == null;
+  final qemuExe = quickemuExeForTests();
+  final backend = QuickemuBackend(quickemuTestRunner());
 
   late Directory tmp;
   late File conf;
@@ -37,16 +36,14 @@ void main() {
     final caps = await backend.getCapabilities();
     expect(caps, isNotNull);
     // the backend may return data.capabilities or the flat map
-    final c = (caps!.containsKey('capabilities')
-        ? caps['capabilities'] as Map<String, dynamic>
-        : caps);
+    final c = caps!.raw['capabilities'] as Map<String, dynamic>? ?? caps!.raw;
     expect(c['structuredStatus'], isTrue);
     expect(c['asyncOperations'], isTrue);
     expect(c['tomlConfig'], isTrue);
   }, skip: skipMsg);
 
   test('status returns a real state for a stopped VM', () async {
-    final r = await Process.run('quickemu', [
+    final r = await Process.run(qemuExe!, [
       '--vm',
       conf.path,
       '--status',
@@ -60,7 +57,7 @@ void main() {
   }, skip: skipMsg);
 
   test('delete-plan -> planId -> delete-vm (guarded, trashed)', () async {
-    final plan = await Process.run('quickemu', [
+    final plan = await Process.run(qemuExe!, [
       '--vm',
       conf.path,
       '--delete-plan',
@@ -72,7 +69,7 @@ void main() {
     expect(planId, startsWith('sha256:'));
 
     await File('${tmp.path}/e2e.qcow2').writeAsString('x');
-    final del = await Process.run('quickemu', [
+    final del = await Process.run(qemuExe, [
       '--vm',
       conf.path,
       '--delete-vm',
@@ -87,7 +84,7 @@ void main() {
   }, skip: skipMsg);
 
   test('op-status on a missing op yields a typed error', () async {
-    final r = await Process.run('quickemu', [
+    final r = await Process.run(qemuExe!, [
       '--vm',
       conf.path,
       '--op-status',
@@ -101,7 +98,7 @@ void main() {
   }, skip: skipMsg);
 
   test('inventory lists the registered VM (instanceId -> entry)', () async {
-    final r = await Process.run('quickemu', [
+    final r = await Process.run(qemuExe!, [
       '--vm',
       conf.path,
       '--inventory',

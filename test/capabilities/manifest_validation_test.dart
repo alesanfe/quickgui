@@ -63,6 +63,20 @@ void main() {
     }
   });
 
+  test('capability ids have a strict namespace shape', () {
+    // <ns>.<name...> — lowercase namespace, camelCase tail allowed
+    // (vm.linkedClone, vm.snapshot.live_options). Anything else is a
+    // typo that would silently fork the capability namespace.
+    final shape = RegExp(r'^[a-z][a-z0-9]*\.[a-zA-Z][a-zA-Z0-9._-]*$');
+    for (final c in manifest.capabilities) {
+      expect(
+        shape.hasMatch(c.id),
+        isTrue,
+        reason: '${c.id} does not match <ns>.<name> namespace shape',
+      );
+    }
+  });
+
   test('every capability has an explicit GUI status', () {
     final rawCaps = raw['capabilities'] as List;
     expect(rawCaps, hasLength(manifest.capabilities.length));
@@ -139,6 +153,23 @@ void main() {
     }
   });
 
+  test('declared test surfaces actually declare tests', () {
+    // A surface path that exists but contains no test declaration is
+    // metadata, not coverage — the capability would look tested while
+    // nothing exercises it.
+    final decl = RegExp(r'\b(test|testWidgets|testGoldens|goldenTest)\s*\(');
+    for (final c in manifest.capabilities) {
+      for (final surface in c.testingSurfaces) {
+        final src = File(surface).readAsStringSync();
+        expect(
+          decl.hasMatch(src),
+          isTrue,
+          reason: '${c.id} surface $surface exists but declares no tests',
+        );
+      }
+    }
+  });
+
   test('every adapter_method exists on the VirtualizationBackend port', () {
     final portSource = _portFile.readAsStringSync();
     for (final c in manifest.capabilities) {
@@ -149,6 +180,32 @@ void main() {
         contains(' $m('),
         reason:
             '${c.id} declares adapter_method $m which is not a VirtualizationBackend member',
+      );
+    }
+  });
+
+  test('every adapter_method is wired into the concrete backend', () {
+    // The port declaration alone doesn't prove the capability reaches
+    // the backend boundary — the concrete QuickemuBackend tree must
+    // reference the method too (it implements the port, so a missing
+    // definition wouldn't compile; this pins the manifest's claim
+    // against a renamed or bypassed wiring layer).
+    final implSource = StringBuffer()..writeln(_portFile.readAsStringSync());
+    for (final f in Directory(
+      'lib/infrastructure/quickemu',
+    ).listSync().whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      implSource.writeln(f.readAsStringSync());
+    }
+    final src = implSource.toString();
+    for (final c in manifest.capabilities) {
+      final m = c.architecture.adapterMethod;
+      if (m == null) continue;
+      expect(
+        RegExp('\\b${RegExp.escape(m)}\\s*\\(').hasMatch(src),
+        isTrue,
+        reason:
+            '${c.id} adapter_method $m is not referenced by the '
+            'concrete backend implementation',
       );
     }
   });
@@ -182,5 +239,83 @@ void main() {
           'docs/capability_matrix.md is stale — regenerate it with '
           'dart run tool/generate_capability_matrix.dart',
     );
+  });
+
+  test('manifest semantics are independent of entry order and formatting', () {
+    // Reorder the capabilities array and re-encode with different
+    // whitespace/key order — the parsed model must produce identical
+    // coverage results. Guards against accidental order-dependence in
+    // fromJson or the aggregations.
+    final decoded =
+        jsonDecode(_manifestFile.readAsStringSync()) as Map<String, dynamic>;
+    final caps = (decoded['capabilities'] as List).reversed.toList();
+    decoded['capabilities'] = caps;
+    final reordered = CapabilityManifest.parse(jsonEncode(decoded));
+
+    expect(
+      reordered.capabilities.map((c) => c.id).toSet(),
+      manifest.capabilities.map((c) => c.id).toSet(),
+    );
+    expect(reordered.coveredFlags, manifest.coveredFlags);
+    expect(reordered.weightedScore, manifest.weightedScore);
+    for (final c in manifest.capabilities) {
+      expect(reordered.byId(c.id)?.gui.status, c.gui.status);
+    }
+  });
+
+  test('missing and unsupported capabilities are reported', () {
+    // The gap report is the actionable output of the manifest — print
+    // it so CI logs always carry the current coverage picture.
+    final byStatus = manifest.byStatus;
+    final buffer = StringBuffer('capability gap report:\n');
+    for (final status in GuiCapabilityStatus.values) {
+      final list = byStatus[status] ?? const [];
+      buffer.writeln('  ${status.name}: ${list.length}');
+      for (final c in list) {
+        if (status == GuiCapabilityStatus.implemented ||
+            status == GuiCapabilityStatus.notApplicable) {
+          continue;
+        }
+        buffer.writeln(
+          '    - ${c.id} (${c.domain}): '
+          '${c.gui.justification ?? 'no justification'}',
+        );
+      }
+    }
+    // ignore: avoid_print
+    print(buffer);
+    // Sanity: the report must at least enumerate every capability.
+    var enumerated = 0;
+    for (final status in GuiCapabilityStatus.values) {
+      enumerated += (byStatus[status] ?? const []).length;
+    }
+    expect(enumerated, manifest.capabilities.length);
+  });
+
+  group('parser rejects malformed input loudly', () {
+    test('non-JSON source throws', () {
+      expect(() => CapabilityManifest.parse('not json {'), throwsA(anything));
+    });
+
+    test('capability without id throws', () {
+      expect(
+        () => Capability.fromJson(const {'domain': 'x'}),
+        throwsA(anything),
+      );
+    });
+
+    test('unknown gui status throws instead of defaulting', () {
+      expect(
+        () => CapabilityGui.fromJson(const {'status': 'bogus-status'}),
+        throwsA(anything),
+      );
+    });
+
+    test('unknown criticality throws instead of defaulting', () {
+      expect(
+        () => Capability.fromJson(const {'id': 'x.y', 'criticality': 'bogus'}),
+        throwsA(anything),
+      );
+    });
   });
 }

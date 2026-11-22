@@ -85,44 +85,15 @@ void main() {
     });
   });
 
-  group('runAction kind inference', () {
-    test('maps flags to OperationKind', () async {
+  group('read-only commands bypass tracking', () {
+    test('delete-plan/status/vm-status never open an activity op', () async {
       final c = container();
       addTearDown(c.dispose);
       final b = tracked(c);
-      Future<OperationKind> k(List<String> args) async {
-        await b.runAction(args);
-        return kindOf(c);
+      for (final cmd in ['delete-plan', 'status', 'vm-status']) {
+        backend.jsonResponses[cmd] = {'ok': true};
+        await b.runVmJson(cmd, ['--vm', 'v.conf']);
       }
-
-      expect(
-        await k(['--vm', 'v.conf', '--snapshot', 'x']),
-        OperationKind.snapshot,
-      );
-      expect(await k(['--vm', 'v.conf', '--clone', 'n']), OperationKind.clone);
-      expect(
-        await k(['--vm', 'v.conf', '--disk-resize', '10G']),
-        OperationKind.resize,
-      );
-      expect(await k(['--vm', 'v.conf', '--delete-vm']), OperationKind.delete);
-      expect(await k(['--vm', 'v.conf', '--kill']), OperationKind.stop);
-      expect(await k(['--vm', 'v.conf', '--stop']), OperationKind.stop);
-      expect(
-        await k(['--vm', 'v.conf', '--display', 'sdl']),
-        OperationKind.start,
-      );
-      expect(
-        await k(['--vm', 'v.conf', '--unknown-flag']),
-        OperationKind.command,
-      );
-    });
-
-    test('--delete-plan and --status bypass tracking', () async {
-      final c = container();
-      addTearDown(c.dispose);
-      final b = tracked(c);
-      await b.runAction(['--vm', 'v.conf', '--delete-plan']);
-      await b.runAction(['--vm', 'v.conf', '--status']);
       expect(c.read(activityProvider).active, isEmpty);
     });
   });

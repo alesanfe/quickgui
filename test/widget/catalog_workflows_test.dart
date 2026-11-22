@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/features/catalog/domain/operating_system.dart';
 import 'package:quickgui/features/catalog/domain/option.dart';
 import 'package:quickgui/features/catalog/domain/version.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:quickgui/features/catalog/presentation/operating_system_selection.dart';
+import 'package:quickgui/features/catalog/presentation/os_icon.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/create/presentation/download_controls.dart';
@@ -103,7 +105,13 @@ void main() {
     expect(find.text('UBUNTU'), findsNothing);
     await tester.enterText(find.byType(TextField), 'nonexistent');
     await tester.pump();
-    expect(find.byType(ListTile), findsNothing);
+    for (final name in ['UBUNTU', 'WINDOWS', 'MACOS']) {
+      expect(find.text(name), findsNothing);
+    }
+    expect(
+      find.text('No operating systems match "nonexistent"'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('multiple versions and editions return the selected pair', (
@@ -211,8 +219,8 @@ void main() {
       await tester.pump();
       expect(
         tester
-            .widget<TextButton>(
-              find.widgetWithText(TextButton, 'Download').last,
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Download').last,
             )
             .onPressed,
         isNull,
@@ -248,5 +256,38 @@ void main() {
     completer.complete([]);
     await tester.pumpAndSettle();
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  group('OsIcon', () {
+    const icons = {
+      'ubuntu': 'assets/icons/quickemu/ubuntu.svg',
+      'windows': 'assets/icons/quickemu/windows.svg',
+    };
+
+    Widget iconFor(String code) => testApp(
+      home: Scaffold(
+        body: OsIcon(code: code, icons: icons),
+      ),
+    );
+
+    testWidgets('renders the bundled SVG for a known code', (tester) async {
+      await tester.pumpWidget(iconFor('ubuntu'));
+      expect(find.byType(SvgPicture), findsOneWidget);
+      expect(find.byType(CircleAvatar), findsNothing);
+    });
+
+    testWidgets('resolves -variant codes to the family icon', (tester) async {
+      await tester.pumpWidget(iconFor('windows-server'));
+      expect(find.byType(SvgPicture), findsOneWidget);
+    });
+
+    testWidgets('falls back to a letter avatar for unknown codes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(iconFor('qubes'));
+      expect(find.byType(CircleAvatar), findsOneWidget);
+      expect(find.text('Q'), findsOneWidget);
+      expect(find.byType(SvgPicture), findsNothing);
+    });
   });
 }

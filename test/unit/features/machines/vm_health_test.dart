@@ -19,8 +19,8 @@ List<HealthCheck> report({
 );
 
 void main() {
-  HealthCheck check(List<HealthCheck> checks, String label) =>
-      checks.singleWhere((c) => c.label == label);
+  HealthCheck check(List<HealthCheck> checks, HealthCheckKind kind) =>
+      checks.singleWhere((c) => c.kind == kind);
 
   test('healthy running VM is all ok/info', () {
     final checks = report();
@@ -30,66 +30,91 @@ void main() {
       ),
       isTrue,
     );
-    expect(check(checks, 'Machine state').level, HealthLevel.ok);
-    expect(check(checks, 'Guest agent').level, HealthLevel.ok);
+    expect(check(checks, HealthCheckKind.machineState).level, HealthLevel.ok);
+    expect(check(checks, HealthCheckKind.guestAgent).level, HealthLevel.ok);
   });
 
   test('stopped VM skips agent/port checks entirely', () {
     final checks = report(state: 'stopped');
-    expect(check(checks, 'Machine state').level, HealthLevel.info);
-    expect(checks.any((c) => c.label == 'Guest agent'), isFalse);
-    expect(checks.any((c) => c.label == 'Forwarded ports'), isFalse);
+    expect(check(checks, HealthCheckKind.machineState).level, HealthLevel.info);
+    expect(checks.any((c) => c.kind == HealthCheckKind.guestAgent), isFalse);
+    expect(
+      checks.any((c) => c.kind == HealthCheckKind.forwardedPorts),
+      isFalse,
+    );
   });
 
   test('stale state is bad — it means an unexpected exit', () {
-    expect(
-      check(report(state: 'stale'), 'Machine state').level,
-      HealthLevel.bad,
-    );
+    final c = check(report(state: 'stale'), HealthCheckKind.machineState);
+    expect(c.level, HealthLevel.bad);
+    expect(c.detail, HealthDetail.stateStale);
   });
 
   test('paused keeps agent checks but shows info state', () {
     final checks = report(state: 'paused', agent: GuestIpStatus.noAddress);
-    expect(check(checks, 'Machine state').level, HealthLevel.info);
-    expect(check(checks, 'Guest agent').level, HealthLevel.warn);
+    expect(check(checks, HealthCheckKind.machineState).level, HealthLevel.info);
+    expect(check(checks, HealthCheckKind.guestAgent).level, HealthLevel.warn);
+    expect(
+      check(checks, HealthCheckKind.machineState).detail,
+      HealthDetail.statePaused,
+    );
   });
 
   test('missing agent warns, unsupported only informs', () {
     expect(
-      check(report(agent: GuestIpStatus.agentMissing), 'Guest agent').level,
+      check(
+        report(agent: GuestIpStatus.agentMissing),
+        HealthCheckKind.guestAgent,
+      ).level,
       HealthLevel.warn,
     );
-    expect(
-      check(report(agent: GuestIpStatus.unsupported), 'Guest agent').level,
-      HealthLevel.info,
+    final unsupported = check(
+      report(agent: GuestIpStatus.unsupported),
+      HealthCheckKind.guestAgent,
     );
+    expect(unsupported.level, HealthLevel.info);
+    expect(unsupported.detail, HealthDetail.agentUnsupported);
   });
 
   test('absent ports file warns while running', () {
     expect(
-      check(report(ports: false), 'Forwarded ports').level,
+      check(report(ports: false), HealthCheckKind.forwardedPorts).level,
       HealthLevel.warn,
     );
   });
 
   test('disk space: <5 GiB bad, <20 GiB warn, else ok, null informs', () {
     expect(
-      check(report(free: 4 * 1024 * 1024 * 1024), 'Host disk space').level,
+      check(
+        report(free: 4 * 1024 * 1024 * 1024),
+        HealthCheckKind.hostDiskSpace,
+      ).level,
       HealthLevel.bad,
     );
     expect(
-      check(report(free: 10 * 1024 * 1024 * 1024), 'Host disk space').level,
+      check(
+        report(free: 10 * 1024 * 1024 * 1024),
+        HealthCheckKind.hostDiskSpace,
+      ).level,
       HealthLevel.warn,
     );
-    expect(check(report(), 'Host disk space').level, HealthLevel.ok);
-    expect(
-      check(report(free: null), 'Host disk space').level,
-      HealthLevel.info,
-    );
+    final ok = check(report(), HealthCheckKind.hostDiskSpace);
+    expect(ok.level, HealthLevel.ok);
+    expect(ok.detail, HealthDetail.diskFree);
+    expect(ok.detailArgs, ['40.0']);
+    final unknown = check(report(free: null), HealthCheckKind.hostDiskSpace);
+    expect(unknown.level, HealthLevel.info);
+    expect(unknown.detail, HealthDetail.diskUnknown);
   });
 
   test('recent journal issues warn, none is ok', () {
-    expect(check(report(issues: 3), 'Recent issues').level, HealthLevel.warn);
-    expect(check(report(), 'Recent issues').detail, contains('24 h'));
+    final issues = check(report(issues: 3), HealthCheckKind.recentIssues);
+    expect(issues.level, HealthLevel.warn);
+    expect(issues.detail, HealthDetail.issuesAttention);
+    expect(issues.detailArgs, ['3']);
+    expect(
+      check(report(), HealthCheckKind.recentIssues).detail,
+      HealthDetail.issuesNone,
+    );
   });
 }

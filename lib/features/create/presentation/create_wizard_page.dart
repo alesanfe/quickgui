@@ -13,11 +13,14 @@ import 'package:quickgui/features/catalog/domain/operating_system.dart';
 import 'package:quickgui/features/catalog/domain/option.dart';
 import 'package:quickgui/features/catalog/domain/version.dart';
 import 'package:quickgui/features/catalog/presentation/operating_system_selection.dart';
+import 'package:quickgui/features/catalog/presentation/os_icon.dart';
+import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
 import 'package:quickgui/features/create/application/import_image.dart';
 import 'package:quickgui/features/downloads/providers/download_tasks_provider.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_input_messages.dart';
@@ -41,6 +44,28 @@ class CreateWizardPage extends ConsumerStatefulWidget {
 
 class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
   int _step = 0;
+
+  /// ACC-02: the Back control disappears on step 0 — after any step
+  /// transition the focus must land on a control that survives, or it
+  /// is stranded on a removed widget (same failure the report wizard
+  /// had). A dedicated node on Continue can't work — the Stepper keeps
+  /// every step's controls mounted in collapsed cross-fades — so the
+  /// transition targets this container; Tab then walks in naturally.
+  final _stepFocus = FocusNode(debugLabel: 'create-wizard-step');
+
+  @override
+  void dispose() {
+    _stepFocus.dispose();
+    super.dispose();
+  }
+
+  void _goToStep(int step) {
+    setState(() => _step = step);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _stepFocus.requestFocus();
+    });
+  }
+
   bool _import = false;
   bool _importDone = false;
   bool _checking = false;
@@ -49,6 +74,10 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
   Version? _version;
   Option? _option;
   late VmProfile _profile = vmProfiles.first;
+  // ONB-04: while the profile came from recommendedProfileFor (not the
+  // user's dropdown choice) it may be re-derived once the release is
+  // known — e.g. Windows 7 must not keep the TPM/Secure Boot profile.
+  var _profileAuto = true;
   var _ram = const SizeInput.pure('4G', true);
   var _cores = const CpuCoresInput.pure('4');
   var _disk = const SizeInput.pure('64G', true);
@@ -73,6 +102,37 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     ..._profile.extraConf,
   };
 
+  /// S-09 precedence: profile recommendation > global default >
+  /// hardcoded. Prefills the resource inputs from [p].
+  void _applyProfileDefaults(VmProfile p) {
+    final d = ref.read(uiPreferencesProvider);
+    _ram = SizeInput.pure(
+      p.ram.isNotEmpty
+          ? p.ram
+          : (d.vmDefaultRam.isNotEmpty ? d.vmDefaultRam : '4G'),
+      true,
+    );
+    _cores = CpuCoresInput.pure(
+      p.cpuCores.isNotEmpty ? p.cpuCores : d.vmDefaultCpuCores,
+    );
+    _disk = SizeInput.pure(
+      p.diskSize.isNotEmpty
+          ? p.diskSize
+          : (d.vmDefaultDiskSize.isNotEmpty ? d.vmDefaultDiskSize : '64G'),
+      true,
+    );
+  }
+
+  /// Re-derives the recommended profile now that the release is known
+  /// — only while the user hasn't picked a profile manually.
+  void _refreshRecommendedProfile() {
+    if (!_profileAuto || _os == null) return;
+    final p = recommendedProfileFor(_os!.code, release: _version?.version);
+    if (p.id == _profile.id) return;
+    _profile = p;
+    _applyProfileDefaults(p);
+  }
+
   Future<void> _pickOs() async {
     final selection = await Navigator.of(context).push<OperatingSystem>(
       MaterialPageRoute(
@@ -83,15 +143,16 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     if (selection == null) return;
     setState(() {
       _os = selection;
-      _profile = recommendedProfileFor(selection.code);
-      _ram = SizeInput.pure(_profile.ram.isEmpty ? '4G' : _profile.ram, true);
-      _cores = CpuCoresInput.pure(_profile.cpuCores);
-      _disk = SizeInput.pure(
-        _profile.diskSize.isEmpty ? '64G' : _profile.diskSize,
-        true,
+      _profileAuto = true;
+      final single =
+          selection.versions.length == 1 &&
+          selection.versions.firstOrNull?.options.length == 1;
+      _profile = recommendedProfileFor(
+        selection.code,
+        release: single ? selection.versions.first.version : null,
       );
-      if (selection.versions.length == 1 &&
-          selection.versions.firstOrNull?.options.length == 1) {
+      _applyProfileDefaults(_profile);
+      if (single) {
         _version = selection.versions.first;
         _option = selection.versions.first.options.first;
       } else {
@@ -114,6 +175,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     setState(() {
       _version = selection.item1;
       _option = selection.item2;
+      _refreshRecommendedProfile();
     });
   }
 
@@ -223,40 +285,43 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     ];
     return Scaffold(
       appBar: AppBar(title: Text(context.t('Create a virtual machine'))),
-      body: Stepper(
-        currentStep: _step,
-        onStepContinue: () {
-          if (_step == steps.length - 1) {
-            _finish();
-          } else if (_stepValid(_step)) {
-            setState(() => _step++);
-          }
-        },
-        onStepCancel: _step == 0 ? null : () => setState(() => _step--),
-        controlsBuilder: (context, details) => Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: Row(
-            children: [
-              FilledButton(
-                onPressed: _checking || !_stepValid(_step)
-                    ? null
-                    : details.onStepContinue,
-                child: Text(
-                  _step == steps.length - 1
-                      ? context.t('Create')
-                      : context.t('Continue'),
+      body: Focus(
+        focusNode: _stepFocus,
+        child: Stepper(
+          currentStep: _step,
+          onStepContinue: () {
+            if (_step == steps.length - 1) {
+              _finish();
+            } else if (_stepValid(_step)) {
+              _goToStep(_step + 1);
+            }
+          },
+          onStepCancel: _step == 0 ? null : () => _goToStep(_step - 1),
+          controlsBuilder: (context, details) => Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Row(
+              children: [
+                FilledButton(
+                  onPressed: _checking || !_stepValid(_step)
+                      ? null
+                      : details.onStepContinue,
+                  child: Text(
+                    _step == steps.length - 1
+                        ? context.t('Create')
+                        : context.t('Continue'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              if (details.onStepCancel != null)
-                TextButton(
-                  onPressed: details.onStepCancel,
-                  child: Text(context.t('Back')),
-                ),
-            ],
+                const SizedBox(width: 8),
+                if (details.onStepCancel != null)
+                  TextButton(
+                    onPressed: details.onStepCancel,
+                    child: Text(context.t('Back')),
+                  ),
+              ],
+            ),
           ),
+          steps: steps,
         ),
-        steps: steps,
       ),
     );
   }
@@ -295,7 +360,13 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ListTile(
-                leading: const Icon(Icons.computer),
+                leading: _os == null
+                    ? const Icon(Icons.computer)
+                    : OsIcon(
+                        code: _os!.code,
+                        icons: ref.watch(osIconsProvider),
+                        size: 24,
+                      ),
                 title: Text(context.t('Operating system')),
                 subtitle: Text(_os?.name ?? context.t('Select...')),
                 onTap: _pickOs,
@@ -335,6 +406,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
             );
             setState(() {
               _profile = p;
+              _profileAuto = false;
               if (p.id != 'custom') {
                 _ram = SizeInput.pure(p.ram.isEmpty ? '4G' : p.ram, true);
                 _cores = CpuCoresInput.pure(p.cpuCores);
@@ -393,12 +465,18 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
             value: _viewer,
             items: [
               DropdownMenuItem(value: '', child: Text(context.t('Automatic'))),
-              const DropdownMenuItem(value: 'spicy', child: Text('spicy')),
+              const DropdownMenuItem(
+                value: 'spicy',
+                child: Text('SPICE (spicy)'),
+              ),
               const DropdownMenuItem(
                 value: 'remote-viewer',
-                child: Text('remote-viewer'),
+                child: Text('Remote Viewer (remote-viewer)'),
               ),
-              const DropdownMenuItem(value: 'none', child: Text('none')),
+              DropdownMenuItem(
+                value: 'none',
+                child: Text(context.t('No viewer')),
+              ),
             ],
             onChanged: (v) => setState(() => _viewer = v ?? ''),
           ),
@@ -426,8 +504,35 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
             ),
             subtitle: Text(_profile.name),
           ),
+          // Typed recap rows for the known overrides; anything else the
+          // profile injects (tpm, secureboot…) is listed verbatim so raw
+          // keys stay honest instead of pretending to be labels.
+          for (final (label, key) in [
+            (context.t('Memory'), 'ram'),
+            (context.t('CPU cores'), 'cpu_cores'),
+            (context.t('Disk size'), 'disk_size'),
+            (context.t('Display viewer'), 'viewer'),
+          ])
+            if (_confOverrides[key] case final v?)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(label),
+                trailing: Text(v),
+              ),
           for (final e in _confOverrides.entries)
-            Text('  ${e.key} = ${e.value}'),
+            if (!const {
+              'ram',
+              'cpu_cores',
+              'disk_size',
+              'viewer',
+            }.contains(e.key))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(e.key),
+                trailing: Text(e.value),
+              ),
         ],
       ],
     ),

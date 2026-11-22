@@ -1,7 +1,9 @@
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
 
 /// Maps well-known failure patterns in backend output to a short,
 /// actionable hint shown under the raw command output.
@@ -42,8 +44,11 @@ String? actionableErrorHint(BuildContext context, String output) {
   return null;
 }
 
-/// Shows the merged stdout/stderr of backend invocations, plus an
-/// actionable hint when the output matches a known failure pattern.
+/// Shows the stdout/stderr of backend invocations: stderr renders in
+/// the error colour so failures stand out from normal output, long
+/// lines can be unwrapped for easier reading, and the whole output can
+/// be copied in one tap. An actionable hint appears on top when the
+/// output matches a known failure pattern.
 void showProcessOutputDialog(BuildContext context, List<ProcResult> results) {
   final output = results
       .map((r) => '${r.stdout}${r.stderr}')
@@ -54,46 +59,119 @@ void showProcessOutputDialog(BuildContext context, List<ProcResult> results) {
     return;
   }
   final hint = actionableErrorHint(context, output);
+  final errorColor = Theme.of(context).colorScheme.error;
+  // stderr keeps its own colour inside the shared selectable text, so
+  // failures are visually distinct even when stdout surrounds them.
+  final spans = <InlineSpan>[
+    for (final r in results) ...[
+      if (r.exitCode != 0)
+        TextSpan(
+          text: 'Exit code: ${r.exitCode}\n',
+          style: TextStyle(color: errorColor, fontWeight: FontWeight.bold),
+        ),
+      if ('${r.stdout}'.trim().isNotEmpty) TextSpan(text: '${r.stdout}'),
+      if ('${r.stderr}'.trim().isNotEmpty)
+        TextSpan(
+          text: '${r.stderr}',
+          style: TextStyle(color: errorColor),
+        ),
+    ],
+  ];
+  var wrapLines = true;
   showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(context.t('Command output')),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (hint != null) ...[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.lightbulb_outline,
-                      size: 18,
-                      color: Theme.of(context).colorScheme.tertiary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(hint)),
-                  ],
+    builder: (context) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: Row(
+          children: [
+            Expanded(child: Text(context.t('Command output'))),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: context.t('Toggle line wrap'),
+              icon: labeledIcon(
+                Icon(
+                  wrapLines ? Icons.wrap_text : Icons.format_align_left,
+                  size: 20,
                 ),
-                const SizedBox(height: 12),
-              ],
-              SelectableText(
-                output,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                context.t('Toggle line wrap'),
               ),
-            ],
+              onPressed: () => setDialogState(() => wrapLines = !wrapLines),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: context.t('Copy output'),
+              icon: labeledIcon(
+                const Icon(Icons.copy, size: 20),
+                context.t('Copy output'),
+              ),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: output));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(context.t('Output copied to clipboard')),
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hint != null) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.lightbulb_outline,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.tertiary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(hint)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (wrapLines)
+                  SelectableText.rich(
+                    TextSpan(
+                      children: spans,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SelectableText.rich(
+                      TextSpan(
+                        children: spans,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.t('Dismiss')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.t('Dismiss')),
-        ),
-      ],
     ),
   );
 }

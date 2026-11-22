@@ -9,19 +9,46 @@ class QuickemuProcess {
 
   final ProcessRunner _runner;
 
-  Future<ProcessResult> quickemu(List<String> arguments) =>
-      _runner.run(quickemuBinary, arguments);
+  /// Backstop applied by the real runner when no explicit bound is
+  /// given: nothing may pend forever — a wedged tool must not freeze
+  /// the UI or leak a process the caller already gave up on.
+  static const defaultTimeout = Duration(minutes: 15);
 
-  Future<ProcessResult> quickget(List<String> arguments) =>
-      _runner.run(quickgetBinary, arguments);
+  Future<ProcessResult> quickemu(List<String> arguments, {Duration? timeout}) =>
+      _runner.run(
+        quickemuBinary,
+        arguments,
+        timeout: timeout ?? defaultTimeout,
+      );
 
-  Future<ProcessResult> quickreport() => _runner.run(quickreportBinary, []);
+  Future<ProcessResult> quickget(
+    List<String> arguments, {
+    String? workingDirectory,
+    Duration? timeout,
+  }) => _runner.run(
+    quickgetBinary,
+    arguments,
+    workingDirectory: workingDirectory,
+    timeout: timeout ?? defaultTimeout,
+  );
 
-  Future<ProcessResult> chunkcheck(String isoPath) =>
-      _runner.run(quickgetBinary, [...chunkcheckSubcommand, isoPath]);
+  Future<ProcessResult> quickreport() =>
+      _runner.run(quickreportBinary, [], timeout: defaultTimeout);
 
-  Future<Process> startQuickget(List<String> arguments) =>
-      _runner.start(quickgetBinary, arguments);
+  Future<ProcessResult> chunkcheck(String isoPath) => _runner.run(
+    quickgetBinary,
+    [...chunkcheckSubcommand, isoPath],
+    timeout: defaultTimeout,
+  );
+
+  Future<Process> startQuickget(
+    List<String> arguments, {
+    String? workingDirectory,
+  }) => _runner.start(
+    quickgetBinary,
+    arguments,
+    workingDirectory: workingDirectory,
+  );
 
   /// Starts a live quickemu process — needed for cancellable and
   /// progress-reporting structured operations.

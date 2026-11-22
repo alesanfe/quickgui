@@ -26,3 +26,14 @@ bool validPortForward(String value) {
     return port != null && port > 0 && port <= 65535;
   });
 }
+
+/// `catalog_tags="desktop,gnome"` — backend-declared classification
+/// stamped into the conf by quickget/quickgetc (catalog
+/// `metadata.artifacts[].tags`). Comma-separated tokens, already
+/// sanitized upstream; missing/empty → empty set. Distinct from the
+/// user-managed `tags=` key: this one is read-only metadata.
+Set<String> parseCatalogTags(String? raw) => {
+  if (raw != null)
+    for (final tag in raw.split(','))
+      if (tag.trim().isNotEmpty) tag.trim(),
+};

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 
+import '../../domain/vm_config_value.dart';
+
 /// Edits one or more `key="value"` entries of a VM .conf file.
 /// [title] names the purpose of the dialog (e.g. 'Resources') so the
 /// user sees a semantic heading instead of the raw .conf filename.
@@ -23,13 +25,13 @@ Future<void> showConfEditDialog(
   final lines = file.existsSync() ? await file.readAsLines() : <String>[];
   final controllers = <String, TextEditingController>{};
   for (final key in keys.keys) {
-    final re = RegExp('^$key="(.*)"');
+    final re = RegExp('^${RegExp.escape(key)}="(.*)"');
     var current = '';
     for (final l in lines) {
       final m = re.firstMatch(l);
       if (m != null) current = m.group(1)!;
     }
-    controllers[key] = TextEditingController(text: current);
+    controllers[key] = TextEditingController(text: decodeVmValue(current));
   }
   if (!context.mounted) return;
   final result = await QDialog.show<bool>(
@@ -45,9 +47,11 @@ Future<void> showConfEditDialog(
           child: opts == null
               ? TextField(
                   controller: controllers[e.key],
+                  autofocus: e.key == keys.entries.first.key,
                   decoration: InputDecoration(labelText: e.value),
                 )
               : DropdownButtonFormField<String>(
+                  autofocus: e.key == keys.entries.first.key,
                   // Keep the current value as an extra item when it
                   // is not one of the known options — picking
                   // opts.first would silently rewrite the .conf on OK.
@@ -74,8 +78,8 @@ Future<void> showConfEditDialog(
   );
   if (result != true) return;
   for (final key in keys.keys) {
-    final value = controllers[key]!.text;
-    final re = RegExp('^$key="');
+    final value = encodeVmValue(controllers[key]!.text);
+    final re = RegExp('^${RegExp.escape(key)}="');
     var replaced = false;
     for (var i = 0; i < lines.length; i++) {
       if (re.hasMatch(lines[i])) {

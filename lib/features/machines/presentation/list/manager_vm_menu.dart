@@ -12,12 +12,16 @@ extension on _ManagerState {
     'pause',
     'resume',
     'suspend',
+    'suspend-ram',
+    'wake',
     'reset',
     'send-keys',
     'screenshot',
     'start-offline',
     'start-profile',
     'guest-agent',
+    'guest-files',
+    'guest-disk',
     'serial-console',
     'monitor-console',
     'verify',
@@ -40,46 +44,70 @@ extension on _ManagerState {
         !mounted) {
       return;
     }
+    // SEC-04: app-level PIN gate — lock/unlock manage their own
+    // verification, every other action requires an unlocked VM.
+    if (choice != 'lock' && choice != 'unlock') {
+      final unlocked = await _ensureUnlocked(currentVm);
+      if (!unlocked || !mounted) return;
+    }
     switch (choice) {
       case 'migrate-toml':
         _migrateToToml(currentVm);
       case 'move':
-        showDialog<void>(
-          context: context,
-          builder: (dialogContext) => _MoveRenameDialog(
+        final pools = await ref.read(libraryPoolsProvider.future);
+        if (!context.mounted) return;
+        _vmDialog(
+          (dialogContext) => _MoveRenameDialog(
             backend: _backend,
             vm: currentVm,
-            confPath: _vmConfFiles[currentVm]!,
+            confPath: _confOf(currentVm),
             onChanged: _getVms,
+            pools: pools,
           ),
         );
       case 'hotplug':
-        showDialog<void>(
-          context: context,
-          builder: (dialogContext) => _HotplugDialog(
+        _vmDialog(
+          (dialogContext) => _HotplugDialog(
             backend: _backend,
             vm: currentVm,
-            confPath: _vmConfFiles[currentVm]!,
+            confPath: _confOf(currentVm),
+            detectUsbDevices: _probe.usbDevices,
+            usbBusyIds: _probe.usbBusyIds,
           ),
         );
       case 'backup':
-        showDialog<void>(
-          context: context,
-          builder: (dialogContext) => _BackupsDialog(
+        _vmDialog(
+          (dialogContext) => _BackupsDialog(
             backend: _backend,
             vm: currentVm,
-            confPath: _vmConfFiles[currentVm] ?? '$currentVm.conf',
+            confPath: _confOf(currentVm),
             onChanged: _getVms,
           ),
         );
       case 'config':
-        showDialog<void>(
-          context: context,
-          builder: (context) => VmConfigEditorDialog(
+        _vmDialog(
+          (context) => VmConfigEditorDialog(
             vmName: currentVm,
-            confPath: _vmConfFiles[currentVm]!,
+            confPath: _confOf(currentVm),
           ),
         );
+      case 'conf-history':
+        _showConfHistory(currentVm);
+      case 'security':
+        // SEC-01/02: status panel (effective SB/TPM, swtpm probe); the
+        // editable toggles live in the boot&firmware settings section
+        // reachable from inside the panel.
+        _vmDialog(
+          (context) => VmSecurityView(
+            vmName: currentVm,
+            confPath: _confOf(currentVm),
+            onEdit: () => _openVmSettings(currentVm, 'boot'),
+          ),
+        );
+      case 'lock':
+        await _lockVm(currentVm);
+      case 'unlock':
+        await _unlockVm(currentVm);
       case 'folder':
         unawaitedLogged(
           _backend.openVmFolder(currentVm),
@@ -93,304 +121,197 @@ extension on _ManagerState {
         showSnapshotsDialog(
           context,
           vm: currentVm,
-          confPath: _vmConfFiles[currentVm] ?? '$currentVm.conf',
+          confPath: _confOf(currentVm),
         );
       case 'shared':
         // Structured model (QGUI-SHARE-101/103): primary share via
         // public_dir, optional extra 9p shares (share_dirs/share_tags
         // pair) and guest→host inboxes, each with its own explanation.
-        _editVmConfValues(
-          currentVm,
-          {
-            'public_dir': context.t('Host directory to share'),
-            'share_dirs': context.t('Extra shared directories'),
-            'share_tags': context.t('Mount tags'),
-            'share_in_dirs': context.t('Guest-to-host inbox directories'),
-          },
-          title: context.t('Shared folder'),
-          helpers: {
-            'public_dir': context.t(
-              'Exposed to the guest as a network/shared folder. The guest needs the matching driver or mount helper, and changes apply on the next start. Prefer read-only data — guests can modify these files. Avoid sharing your whole home directory or credential folders.',
-            ),
-            'share_dirs': context.t(
-              'Optional space-separated host paths shared via virtiofs (quickemu 5.0+).',
-            ),
-            'share_tags': context.t(
-              'Space-separated mount tags matching the extra directories, in the same order — the guest mounts them by tag.',
-            ),
-            'share_in_dirs': context.t(
-              'Space-separated directories the guest can write into (inboxes). Leave empty unless a workflow needs guest-to-host transfers.',
-            ),
-          },
-          fieldBuilders: {
-            'public_dir': (context, controller) => PathPickerField(
-              controller: controller,
-              label: context.t('Host directory to share'),
-            ),
-          },
-        );
+        _vmMenuShared(currentVm);
       case 'resources':
         _openVmSettings(currentVm, 'resources');
       case 'display':
-        // Viewer selector marks binaries the host probe did not find
-        // (QGUI-VIEW-002) and explains when the change takes effect.
-        // 'Automatic' is resolved against the real host probe so the
-        // user sees which concrete viewer it will pick (QGUI-VIEW-101).
-        final viewerLabel = context.t('Viewer');
-        // The dialog shell already appends the VM name to the title.
-        final viewerTitle = context.t('Display viewer');
-        final available = <String, bool>{};
-        for (final v in const ['spicy', 'remote-viewer']) {
-          available[v] = await _probe.hasTool(v);
-        }
-        if (!mounted) return;
-        final resolved = available.entries
-            .where((e) => e.value)
-            .map((e) => e.key)
-            .firstOrNull;
-        final viewerHelper = resolved == null
-            ? context.t(
-                'No supported viewer (spicy, remote-viewer) was found on this host — install one or pick a different display type. Tools marked "not installed" will fail at launch; check Diagnostics.',
-              )
-            : context.t(
-                'Automatic resolves to {0} on this host. The change applies on the next start; tools marked "not installed" will fail at launch — check Diagnostics.',
-                args: [resolved],
-              );
-        _editVmConfValues(
-          currentVm,
-          {'viewer': viewerLabel},
-          title: viewerTitle,
-          helpers: {'viewer': viewerHelper},
-          fieldBuilders: {
-            'viewer': (context, controller) => ViewerSelector(
-              controller: controller,
-              label: viewerLabel,
-              available: available,
-            ),
-          },
-        );
+        _vmMenuDisplay(currentVm);
       case 'bootnet':
         _openVmSettings(currentVm, 'boot,network');
       case 'devices':
         _openVmSettings(currentVm, 'devices');
       case 'pause':
-        await _runVmOp(OperationKind.command, currentVm, 'pause', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--pause',
-        ]);
+        await _vmConfOp(currentVm, 'pause', '--pause');
       case 'start':
         _startVm(currentVm);
       case 'resume':
-        await _runVmOp(OperationKind.command, currentVm, 'resume', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--resume',
-        ]);
+        await _vmConfOp(currentVm, 'resume', '--resume');
       case 'screenshot':
-        final r = await runVmActionOrLegacy(_backend, 'screenshot', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--screenshot',
-        ]);
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
+        await _vmShowCmd(currentVm, 'screenshot', ['--screenshot']);
       case 'send-keys':
-        final r = await runVmActionOrLegacy(_backend, 'send-keys', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
+        await _vmShowCmd(currentVm, 'send-keys', [
           '--send-keys',
           'ctrl-alt-delete',
         ]);
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
       case 'start-profile':
-        final profileId = await showDialog<String>(
-          context: context,
-          builder: (context) => SimpleDialog(
-            title: Text(context.t('Start with profile')),
-            children: [
-              for (final p in vmProfiles)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, p.id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(p.name),
-                        if (p.description.isNotEmpty)
-                          Text(
-                            p.description,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-        if (profileId == null || !context.mounted) return;
-        await _runVmOpRaw(
-          OperationKind.start,
-          currentVm,
-          () => _backend.startWithProfile(currentVm, profileId),
-        );
-        _getVms();
+        _vmMenuStartProfile(currentVm);
       case 'start-offline':
-        final r = await _runVmOp(OperationKind.start, currentVm, 'start', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
+        await _vmOpShowRefresh(
+          currentVm,
+          OperationKind.start,
+          'start',
           '--offline',
-        ]);
-        if (!context.mounted || r == null) return;
-        _showProcessOutput([r]);
-        _getVms();
+        );
       case 'suspend':
-        final r = await _runVmOp(OperationKind.command, currentVm, 'suspend', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
+        await _vmOpShowRefresh(
+          currentVm,
+          OperationKind.command,
+          'suspend',
           '--suspend',
+        );
+      case 'suspend-ram':
+      case 'wake':
+        // LIFE-09: guest S3 sleep via the QEMU monitor (RAM stays
+        // live, unlike --suspend which migrates state to disk).
+        final cmd = choice == 'wake' ? 'system_wakeup' : 'system_suspend';
+        final r = await _runVmOp(
+          OperationKind.command,
+          currentVm,
+          'monitor-cmd',
+          ['--vm', _confOf(currentVm), '--monitor-cmd', cmd],
+        );
+        if (!mounted || r == null) return;
+        _showProcessOutput([r], command: lastVmCommandLine);
+      case 'wol':
+        // NET-10: magic packet to the guest MAC — backend refuses
+        // non-bridge networks / missing macaddr and reports why.
+        final r = await _runVmOp(OperationKind.command, currentVm, 'wol', [
+          '--vm',
+          _confOf(currentVm),
         ]);
-        if (!context.mounted || r == null) return;
-        _showProcessOutput([r]);
-        _getVms();
+        if (!mounted || r == null) return;
+        _showProcessOutput([r], command: lastVmCommandLine);
+      case 'guest-schedule':
+        await _editGuestSchedules(currentVm);
       case 'guest-agent':
         await showDialog<void>(
           context: context,
           builder: (context) => _GuestAgentDialog(
             backend: _backend,
             vm: currentVm,
-            confPath: _vmConfFiles[currentVm] ?? '$currentVm.conf',
+            confPath: _confOf(currentVm),
+            // GUEST-08: the metrics verbs branch on the guest OS —
+            // Windows guests get PowerShell/CSV queries instead of
+            // the Linux procps commands.
+            guestOs:
+                ref
+                    .read(vmConfigStoreProvider)
+                    .read(_confOf(currentVm), 'guest_os') ??
+                '',
           ),
         );
         _getVms();
-      case 'serial-console':
-      case 'monitor-console':
-        // Interactive telnet attach — needs a real TTY, so
-        // it launches inside the configured terminal
-        // emulator rather than a captive pipe.
-        final r = await _backend.launchVmToolInTerminal(
-          _terminalEmulator ?? 'xterm',
-          choice,
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-        );
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
-      case 'shortcut':
-        final r = await runVmActionOrLegacy(_backend, 'shortcut', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--shortcut',
-        ]);
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
-      case 'remove-shortcut':
-        final r = await runVmActionOrLegacy(_backend, 'shortcut-delete', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--delete-shortcut',
-        ]);
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
-      case 'launch-plan':
-        // `--echo` resolves the conf and prints the assembled
-        // QEMU invocation (vm.plan envelope) without booting.
-        final r = await runVmActionOrLegacy(_backend, 'plan', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--echo',
-        ]);
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
-      case 'reset':
-        // QEMU monitor `system_reset` — equivalent to pressing
-        // the reset button: abrupt reboot, unsaved guest state
-        // may be lost, so confirm first.
-        final confirm = await showDialog<bool>(
+      case 'guest-files':
+        await showDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(context.t('Reset {0}?', args: [currentVm])),
-            content: Text(
-              context.t(
-                'The virtual machine reboots immediately. Unsaved guest state may be lost.',
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(context.t('Cancel')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(context.t('Reset')),
-              ),
-            ],
+          builder: (context) => _GuestFilesDialog(
+            backend: _backend,
+            vm: currentVm,
+            confPath: _confOf(currentVm),
           ),
         );
-        if (confirm != true) return;
-        final resetResult = await _runVmOp(
-          OperationKind.command,
-          currentVm,
-          'monitor-cmd',
-          [
-            '--vm',
-            _vmConfFiles[currentVm] ?? '$currentVm.conf',
-            '--monitor-cmd',
-            'system_reset',
-          ],
-        );
-        if (!context.mounted || resetResult == null) return;
-        _showProcessOutput([resetResult]);
-      case 'doctor':
-        final r = await runVmActionOrLegacy(_backend, 'doctor', [
-          '--vm',
-          _vmConfFiles[currentVm] ?? '$currentVm.conf',
-          '--doctor',
-        ]);
-        if (!context.mounted) return;
-        _showProcessOutput([r]);
-      case 'resize':
-        _resizeVmDisk(context, currentVm);
-      case 'clone':
-        _cloneVm(context, currentVm);
-      case 'export':
-        // Export writes <vm>.tar.gz in the working directory —
-        // confirm before overwriting an existing archive.
-        if (File(
-          path.join(ref.read(workingDirectoryProvider), '$currentVm.tar.gz'),
-        ).existsSync()) {
-          final overwrite = await showDialog<bool>(
+      case 'guest-disk':
+        // GUEST-03: browse a stopped VM's disk read-only through
+        // libguestfs — the entry degrades to an install hint when
+        // virt-ls/virt-copy-out are not on the host.
+        if (!await _backend.offlineDiskToolsAvailable()) {
+          if (!mounted) return;
+          await showDialog<void>(
             context: context,
             builder: (context) => AlertDialog(
-              title: Text(
-                context.t('Replace {0}?', args: ['$currentVm.tar.gz']),
-              ),
+              title: Text(context.t('Offline disk browsing')),
               content: Text(
-                context.t('The file already exists and will be overwritten.'),
+                context.t(
+                  'Needs the libguestfs tools (virt-ls, virt-copy-out) — '
+                  'install the libguestfs-tools package and try again.',
+                ),
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(context.t('Cancel')),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(context.t('Replace')),
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.t('Close')),
                 ),
               ],
             ),
           );
-          if (overwrite != true) return;
+          return;
         }
-        final r = await _runVmOpRaw(
-          OperationKind.export,
-          currentVm,
-          () => _backend.exportVm(currentVm),
+        // disk_img resolves against the VM dir like the launcher does
+        // (QGUI-M-005); the default name is disk.qcow2.
+        final diskKey =
+            ref
+                .read(vmConfigStoreProvider)
+                .read(_confOf(currentVm), 'disk_img') ??
+            'disk.qcow2';
+        final diskPath = path.isAbsolute(diskKey)
+            ? diskKey
+            : path.join(_vmDir(currentVm), diskKey);
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (context) => _OfflineDiskDialog(
+            backend: _backend,
+            vm: currentVm,
+            diskPath: diskPath,
+          ),
         );
-        if (!context.mounted || r == null) return;
-        _showProcessOutput([r]);
+      case 'serial-console':
+        // DISP-10: embedded console with persisted, searchable
+        // scrollback — needs serial="socket" (the launcher default).
+        await showSerialConsoleDialog(
+          context,
+          vmName: currentVm,
+          vmDir: _vmDir(currentVm),
+        );
+      case 'monitor-console':
+        await _vmConsole(currentVm, choice);
+      case 'shortcut':
+        await _vmShowCmd(currentVm, 'shortcut', ['--shortcut']);
+      case 'remove-shortcut':
+        await _vmShowCmd(currentVm, 'shortcut-delete', ['--delete-shortcut']);
+      case 'launch-plan':
+        // `--echo` resolves the conf and prints the assembled
+        // QEMU invocation (vm.plan envelope) without booting.
+        await _vmShowCmd(currentVm, 'plan', ['--echo']);
+      case 'apply-forwards':
+        await _vmApplyForwards(currentVm);
+      case 'reset':
+        _vmMenuReset(currentVm);
+      case 'doctor':
+        await _vmShowCmd(currentVm, 'doctor', ['--doctor']);
+      case 'resize':
+        _resizeVmDisk(context, currentVm);
+      case 'template':
+        final tags = ref.read(vmTagsProvider.notifier);
+        unawaitedLogged(
+          _isTemplate(currentVm)
+              ? tags.removeTag(currentVm, '_template')
+              : tags.addTag(currentVm, '_template'),
+          AppLog.preferences,
+          'toggle template $currentVm',
+        );
+      case 'from-template':
+        _cloneVm(context, currentVm);
+      case 'clone':
+        _cloneVm(context, currentVm);
+      case 'clone-lab':
+        await _cloneLab(currentVm);
+      case 'export':
+        _vmMenuExport(currentVm);
+      case 'ova-export':
+        _vmMenuOvaExport(currentVm);
+      case 'notes':
+        await _editVmNotes(currentVm);
+      case 'set-thumbnail':
+        await _setVmThumbnail(currentVm);
+      case 'clear-thumbnail':
+        await _clearVmThumbnail(currentVm);
       case 'settings':
         // Same surface as the details pane Configure button:
         // the sectioned settings page when a router exists,
@@ -401,21 +322,159 @@ extension on _ManagerState {
           _editVmSettings(currentVm);
         }
       case 'verify':
-        final iso = ref
-            .read(vmConfigStoreProvider)
-            .read(_vmConfFiles[currentVm] ?? '$currentVm.conf', 'iso');
-        if (iso != null) {
-          final r = await _runVmOpRaw(
-            OperationKind.verify,
-            currentVm,
-            () => _backend.verifyImage(iso),
-          );
-          if (!context.mounted || r == null) return;
-          _showProcessOutput([r]);
-        }
+        await _vmVerify(currentVm);
       case 'delete':
         _confirmDeleteVm(context, currentVm);
     }
+  }
+
+  /// Conf path for [vm] with the conventional fallback name.
+  String _confOf(String vm) => _vmConfFiles[vm] ?? '$vm.conf';
+
+  /// Absolute conf path — resolves the bare-name fallback against the
+  /// primary pool; scanned VMs already carry their pool's absolute
+  /// path (STO-04).
+  String _confAbsOf(String vm) {
+    final c = _confOf(vm);
+    return path.isAbsolute(c)
+        ? c
+        : path.join(ref.read(workingDirectoryProvider), c);
+  }
+
+  /// Absolute VM directory — the conf's pool dir + the VM name.
+  String _vmDir(String vm) => path.join(path.dirname(_confAbsOf(vm)), vm);
+
+  /// Runs a `quickemu-vm` subcommand with `--vm <conf> [args]` and
+  /// shows its process output.
+  Future<void> _vmShowCmd(String vm, String op, List<String> args) async {
+    final r = await _runCmd(op, ['--vm', _confOf(vm), ...args]);
+    if (!context.mounted) return;
+    _showProcessOutput([r], command: lastVmCommandLine);
+  }
+
+  /// Journal-wrapped VM command that takes a single flag.
+  Future<void> _vmConfOp(String vm, String op, String flag) =>
+      _runVmOp(OperationKind.command, vm, op, ['--vm', _confOf(vm), flag]);
+
+  /// NET-06: reconciles the conf's `port_forwards` with the running
+  /// VM's slirp netdev — adds missing tcp+udp rule pairs and removes
+  /// stale user rules (the launcher's SSH forward is preserved).
+  /// The report names what was applied, already active, removed or
+  /// failed; nothing is shown as live that isn't.
+  Future<void> _vmApplyForwards(String vm) async {
+    final raw =
+        ref.read(vmConfigStoreProvider).read(_confOf(vm), 'port_forwards') ??
+        '';
+    final rules = raw.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    // monitorCommand derives `<target>.conf` — stripping the suffix
+    // keeps pooled (absolute) conf paths working.
+    final target = _confOf(vm).replaceAll(RegExp(r'\.conf$'), '');
+    final pendingNote = context.t(
+      'Pending until restart — saved port_forwards apply at the next launch.',
+    );
+    final r = await _backend.reconcilePortForwards(target, rules);
+    if (!context.mounted) return;
+    // NET-06: a backend that cannot hot-reload (non-slirp netdev,
+    // dead monitor) is told plainly — the conf rules stay pending and
+    // take effect at the next launch.
+    final note = r.exitCode == 0
+        ? r
+        : ProcResult(r.exitCode, '${r.stdout}', '${r.stderr}\n$pendingNote');
+    _showProcessOutput([note], command: 'port forwards (live)');
+  }
+
+  /// Journal-wrapped op whose result is shown, then the VM list is
+  /// refreshed (start-offline, suspend).
+  Future<void> _vmOpShowRefresh(
+    String vm,
+    OperationKind kind,
+    String op,
+    String flag,
+  ) async {
+    final r = await _runVmOp(kind, vm, op, ['--vm', _confOf(vm), flag]);
+    if (!context.mounted || r == null) return;
+    _showProcessOutput([r], command: lastVmCommandLine);
+    _getVms();
+  }
+
+  /// Interactive telnet attach — needs a real TTY, so it launches
+  /// inside the configured terminal emulator rather than a captive
+  /// pipe.
+  Future<void> _vmConsole(String vm, String tool) async {
+    final r = await _backend.launchVmToolInTerminal(
+      _terminalEmulator ?? 'xterm',
+      tool,
+      _confOf(vm),
+    );
+    if (!context.mounted) return;
+    _showProcessOutput([r]);
+  }
+
+  /// ISO verification through the journal — reads the conf's `iso`
+  /// key, verifies the image and shows the result.
+  Future<void> _vmVerify(String vm) async {
+    final iso = ref.read(vmConfigStoreProvider).read(_confOf(vm), 'iso');
+    if (iso == null) return;
+    final r = await _runVmOpRaw(
+      OperationKind.verify,
+      vm,
+      () => _backend.verifyImage(iso),
+    );
+    if (!context.mounted || r == null) return;
+    _showProcessOutput([r]);
+  }
+
+  /// Shows a VM dialog with the page context.
+  void _vmDialog(Widget Function(BuildContext) builder) =>
+      showDialog<void>(context: context, builder: builder);
+
+  /// SEC-05: readable audit of .conf changes — the per-write
+  /// `<conf>.audit.log` trail plus the rotating .bak backups.
+  void _showConfHistory(String vm) {
+    final conf = _confAbsOf(vm);
+    final lines = VmConfigFileStore.auditLines(conf);
+    final backups = VmConfigFileStore.listBackups(conf);
+    _vmDialog(
+      (context) => QDialog(
+        title: context.t('Configuration history — {0}', args: [vm]),
+        width: 640,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.t('Close')),
+          ),
+        ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (lines.isEmpty)
+              Text(
+                context.t(
+                  'No recorded changes yet — every configuration write '
+                  'is logged here with its previous value.',
+                ),
+              )
+            else
+              for (final l in lines.reversed.take(200))
+                Text(
+                  l,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+            if (backups.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                context.t(
+                  '{0} backup(s) kept — restore from Edit configuration.',
+                  args: ['${backups.length}'],
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   /// PopupMenuEntry list for the row's VmActionsMenu.
@@ -433,6 +492,39 @@ extension on _ManagerState {
       child: ListTile(
         leading: const Icon(Icons.settings),
         title: Text(context.t('Edit configuration')),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+    ),
+    PopupMenuItem(
+      value: 'conf-history',
+      child: ListTile(
+        leading: const Icon(Icons.manage_history),
+        title: Text(context.t('Configuration history')),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+    ),
+    PopupMenuItem(
+      value: 'security',
+      child: ListTile(
+        leading: const Icon(Icons.shield_outlined),
+        title: Text(context.t('Security (Secure Boot · TPM)')),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+    ),
+    PopupMenuItem(
+      value: _lockedVms.contains(currentVm) ? 'unlock' : 'lock',
+      child: ListTile(
+        leading: Icon(
+          _lockedVms.contains(currentVm) ? Icons.lock_open : Icons.lock_outline,
+        ),
+        title: Text(
+          _lockedVms.contains(currentVm)
+              ? context.t('Unlock (PIN)')
+              : context.t('Lock with PIN'),
+        ),
         dense: true,
         contentPadding: EdgeInsets.zero,
       ),
@@ -564,6 +656,18 @@ extension on _ManagerState {
           contentPadding: EdgeInsets.zero,
         ),
       ),
+    // NET-06: push the conf's port_forwards into the live slirp
+    // netdev instead of restarting the VM.
+    if (active && _cap('monitorCommands'))
+      PopupMenuItem(
+        value: 'apply-forwards',
+        child: ListTile(
+          leading: const Icon(Icons.input),
+          title: Text(context.t('Apply port forwards')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
     if (active && _cap('monitorCommands'))
       PopupMenuItem(
         value: 'reset',
@@ -606,10 +710,70 @@ extension on _ManagerState {
       ),
     if (active)
       PopupMenuItem(
+        value: 'suspend-ram',
+        child: ListTile(
+          leading: const Icon(Icons.snooze),
+          title: Text(context.t('Suspend to RAM (guest sleep)')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (active)
+      PopupMenuItem(
+        value: 'wake',
+        child: ListTile(
+          leading: const Icon(Icons.alarm),
+          title: Text(context.t('Wake from guest sleep')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    // NET-10: WoL only makes sense stopped — the backend refuses
+    // non-bridge networks and missing macaddr with a clear message.
+    if (!active)
+      PopupMenuItem(
+        value: 'wol',
+        child: ListTile(
+          leading: const Icon(Icons.podcasts),
+          title: Text(context.t('Wake on LAN')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (active)
+      PopupMenuItem(
         value: 'guest-agent',
         child: ListTile(
           leading: const Icon(Icons.terminal),
           title: Text(context.t('Guest agent…')),
+        ),
+      ),
+    if (active)
+      PopupMenuItem(
+        value: 'guest-schedule',
+        child: ListTile(
+          leading: const Icon(Icons.schedule),
+          title: Text(context.t('Scheduled commands…')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (active)
+      PopupMenuItem(
+        value: 'guest-files',
+        child: ListTile(
+          leading: const Icon(Icons.folder_open),
+          title: Text(context.t('Guest files…')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (!active)
+      PopupMenuItem(
+        value: 'guest-disk',
+        child: ListTile(
+          leading: const Icon(Icons.folder_off),
+          title: Text(context.t('Browse disk (offline)…')),
           dense: true,
           contentPadding: EdgeInsets.zero,
         ),
@@ -681,6 +845,40 @@ extension on _ManagerState {
           contentPadding: EdgeInsets.zero,
         ),
       ),
+    if (!active)
+      PopupMenuItem(
+        value: 'template',
+        child: ListTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: Text(
+            _isTemplate(currentVm)
+                ? context.t('Unmark as template')
+                : context.t('Mark as template'),
+          ),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (_isTemplate(currentVm) && !active)
+      PopupMenuItem(
+        value: 'from-template',
+        child: ListTile(
+          leading: const Icon(Icons.file_copy_outlined),
+          title: Text(context.t('New VM from template')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (_cap('clone') && !active)
+      PopupMenuItem(
+        value: 'clone-lab',
+        child: ListTile(
+          leading: const Icon(Icons.copy_all),
+          title: Text(context.t('Clone lab…')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
     if (_cap('clone'))
       PopupMenuItem(
         value: 'clone',
@@ -697,6 +895,16 @@ extension on _ManagerState {
         child: ListTile(
           leading: const Icon(Icons.archive),
           title: Text(context.t('Export')),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    if (_cap('exportImport'))
+      PopupMenuItem(
+        value: 'ova-export',
+        child: ListTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: Text(context.t('Export as OVA')),
           dense: true,
           contentPadding: EdgeInsets.zero,
         ),
@@ -741,10 +949,37 @@ extension on _ManagerState {
         ),
       ),
     PopupMenuItem(
+      value: 'set-thumbnail',
+      child: ListTile(
+        leading: const Icon(Icons.image_outlined),
+        title: Text(context.t('Custom thumbnail…')),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+    ),
+    PopupMenuItem(
+      value: 'clear-thumbnail',
+      child: ListTile(
+        leading: const Icon(Icons.hide_image_outlined),
+        title: Text(context.t('Reset thumbnail')),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+    ),
+    PopupMenuItem(
+      value: 'notes',
+      child: ListTile(
+        leading: const Icon(Icons.sticky_note_2_outlined),
+        title: Text(context.t('Notes')),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+      ),
+    ),
+    PopupMenuItem(
       value: 'settings',
       child: ListTile(
         leading: const Icon(Icons.tune),
-        title: Text(context.t('Settings (all)')),
+        title: Text(context.t('All settings')),
         dense: true,
         contentPadding: EdgeInsets.zero,
       ),
@@ -767,4 +1002,205 @@ extension on _ManagerState {
         ),
       ),
   ];
+}
+
+extension _VmNotes on _ManagerState {
+  /// Per-VM free-text notes (ORG-04) — persisted as `notes=` in the
+  /// .conf; quickemu ignores unknown keys so no backend change is
+  /// needed. Multi-line dialog, writes only on Save.
+  Future<void> _editVmNotes(String vm) async {
+    final store = ref.read(vmConfigStoreProvider);
+    final conf = _confOf(vm);
+    final ctrl = TextEditingController(text: store.read(conf, 'notes') ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.t('Notes — {0}', args: [vm])),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: ctrl,
+            maxLines: 6,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: context.t('Free-form notes for this machine'),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.t('Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.t('Save')),
+          ),
+        ],
+      ),
+    );
+    if (saved == true && mounted) {
+      store.write(conf, 'notes', ctrl.text.trim());
+      _getVms();
+    }
+  }
+}
+
+extension _VmThumbnails on _ManagerState {
+  /// ORG-03: user-provided thumbnail — copies the picked image to
+  /// `.thumbnails/<vm>.custom.<ext>`; the provider prefers it over
+  /// the live PPM frame.
+  Future<void> _setVmThumbnail(String vm) async {
+    final picked = await FilePicker.pickFiles(
+      dialogTitle: context.t('Pick a thumbnail image'),
+      allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+    );
+    final src = picked.firstOrNull?.path;
+    if (src == null || !mounted) return;
+    final dir = Directory(path.join(path.dirname(_confOf(vm)), '.thumbnails'))
+      ..createSync(recursive: true);
+    // Drop any previous custom override regardless of extension.
+    for (final e in dir.listSync()) {
+      if (path.basename(e.path).startsWith('$vm.custom.')) e.deleteSync();
+    }
+    final ext = path.extension(src);
+    File(src).copySync(path.join(dir.path, '$vm.custom$ext'));
+    ref.invalidate(
+      vmThumbnailProvider((
+        vm: vm,
+        conf: _confOf(vm),
+        running: _activeVms.containsKey(vm),
+      )),
+    );
+  }
+
+  /// Remove the custom override — the row falls back to the live
+  /// screendump / OS icon.
+  Future<void> _clearVmThumbnail(String vm) async {
+    final dir = Directory(path.join(path.dirname(_confOf(vm)), '.thumbnails'));
+    if (dir.existsSync()) {
+      for (final e in dir.listSync()) {
+        if (path.basename(e.path).startsWith('$vm.custom.')) e.deleteSync();
+      }
+    }
+    ref.invalidate(
+      vmThumbnailProvider((
+        vm: vm,
+        conf: _confOf(vm),
+        running: _activeVms.containsKey(vm),
+      )),
+    );
+  }
+}
+
+extension _VmGuestSchedules on _ManagerState {
+  /// GUEST-04: manage the scheduled guest commands for [vm] — add a
+  /// shell command + interval, toggle entries, delete. Runs via the
+  /// QEMU Guest Agent while the VM is up.
+  Future<void> _editGuestSchedules(String vm) async {
+    final notifier = ref.read(guestSchedulerProvider.notifier);
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        final cmdCtrl = TextEditingController();
+        final minCtrl = TextEditingController(text: '60');
+        return StatefulBuilder(
+          builder: (context, setDialog) {
+            final list = ref.watch(guestSchedulerProvider)[vm] ?? const [];
+            return AlertDialog(
+              title: Text(context.t('Scheduled commands — {0}', args: [vm])),
+              content: SizedBox(
+                width: 460,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < list.length; i++)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Switch(
+                          value: list[i].enabled,
+                          onChanged: (v) => setDialog(() {
+                            final next = [...list];
+                            next[i] = GuestSchedule(
+                              command: next[i].command,
+                              intervalMin: next[i].intervalMin,
+                              enabled: v,
+                              lastRun: next[i].lastRun,
+                            );
+                            notifier.setSchedules(vm, next);
+                          }),
+                        ),
+                        title: Text(
+                          list[i].command,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          context.t(
+                            'Every {0} min',
+                            args: ['${list[i].intervalMin}'],
+                          ),
+                        ),
+                        trailing: IconButton(
+                          tooltip: context.t('Remove scheduled command'),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            semanticLabel: context.t(
+                              'Remove scheduled command',
+                            ),
+                          ),
+                          onPressed: () => setDialog(() {
+                            notifier.setSchedules(vm, [...list]..removeAt(i));
+                          }),
+                        ),
+                      ),
+                    const Divider(),
+                    TextField(
+                      controller: cmdCtrl,
+                      decoration: InputDecoration(
+                        labelText: context.t('Command (runs in the guest)'),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: minCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: context.t('Interval (minutes)'),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.t('Close')),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final cmd = cmdCtrl.text.trim();
+                    final min = int.tryParse(minCtrl.text.trim()) ?? 0;
+                    if (cmd.isEmpty || min < 1) return;
+                    setDialog(() {
+                      notifier.setSchedules(vm, [
+                        ...list,
+                        GuestSchedule(command: cmd, intervalMin: min),
+                      ]);
+                      cmdCtrl.clear();
+                    });
+                  },
+                  child: Text(context.t('Add')),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 }

@@ -70,7 +70,13 @@ Widget _app({required Widget home, required bool dark}) => ProviderScope(
 /// Fixed machines directory so `Directory.current.path` labels (Manager
 /// footer, Settings working-dir row) render identically on every host —
 /// the goldens are checkout-location independent.
-final Directory _goldVmDir = Directory('/tmp/qg_golden_vms');
+/// QUICKGUI_GOLDEN_DIR relocates the sandbox on hosts where /tmp is
+/// quota-constrained (tmpfs pressure) — regenerate goldens under the
+/// same override so the rendered label stays consistent, same contract
+/// as QUICKGUI_CAPTURE_DIR in test/capture/.
+final Directory _goldVmDir = Directory(
+  Platform.environment['QUICKGUI_GOLDEN_DIR'] ?? '/tmp/qg_golden_vms',
+);
 
 void _resetVmDir() {
   if (_goldVmDir.existsSync()) _goldVmDir.deleteSync(recursive: true);

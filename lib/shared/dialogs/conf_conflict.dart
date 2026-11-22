@@ -176,113 +176,115 @@ class _ConflictDialogState extends State<_ConflictDialog> {
             Flexible(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DataTable(
-                        columnSpacing: 24,
-                        columns: [
-                          DataColumn(label: Text(context.t('Key'))),
-                          DataColumn(label: Text(context.t('Original'))),
-                          DataColumn(label: Text(context.t('Your edit'))),
-                          DataColumn(label: Text(context.t('On disk'))),
-                        ],
-                        rows: [
-                          for (final key in _keys)
-                            DataRow(
-                              cells: [
-                                DataCell(Text(key)),
-                                DataCell(Text(_orig[key] ?? '—')),
-                                DataCell(
-                                  Text(
-                                    _local[key] ?? '—',
-                                    style: _local[key] != _orig[key]
-                                        ? TextStyle(color: scheme.primary)
-                                        : null,
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    _disk[key] ?? '—',
-                                    style: _disk[key] != _orig[key]
-                                        ? TextStyle(color: scheme.error)
-                                        : null,
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
-                      if (_keys.any(_isConflict)) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          context.t('Resolve conflicts'),
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        for (final key in _keys.where(_isConflict))
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Text('$key: '),
-                                _choiceCell(key, scheme),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
+                child: SingleChildScrollView(child: _diffTable(scheme)),
               ),
             ),
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(
-            context,
-            const ConfConflictResult(ConfConflictAction.saveCopy),
-          ),
-          child: Text(context.t('Save a copy')),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(
-            context,
-            const ConfConflictResult(ConfConflictAction.reload),
-          ),
-          child: Text(context.t('Reload from disk')),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(
-            context,
-            const ConfConflictResult(ConfConflictAction.overwrite),
-          ),
-          child: Text(context.t('Overwrite anyway')),
-        ),
-        FilledButton.tonal(
-          onPressed: () => Navigator.pop(
-            context,
-            const ConfConflictResult(ConfConflictAction.cancel),
-          ),
-          child: Text(context.t('Keep editing')),
-        ),
-        FilledButton(
-          onPressed: unresolved > 0
-              ? null
-              : () => Navigator.pop(
-                  context,
-                  ConfConflictResult(
-                    ConfConflictAction.merge,
-                    _mergedContent(),
+      actions: _actionButtons(unresolved),
+    );
+  }
+
+  /// Per-key diff table plus the per-key resolution rows for keys
+  /// that changed on both sides.
+  Widget _diffTable(ColorScheme scheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DataTable(
+          columnSpacing: 24,
+          columns: [
+            DataColumn(label: Text(context.t('Key'))),
+            DataColumn(label: Text(context.t('Original'))),
+            DataColumn(label: Text(context.t('Your edit'))),
+            DataColumn(label: Text(context.t('On disk'))),
+          ],
+          rows: [
+            for (final key in _keys)
+              DataRow(
+                cells: [
+                  DataCell(Text(key)),
+                  DataCell(Text(_orig[key] ?? '—')),
+                  DataCell(
+                    Text(
+                      _local[key] ?? '—',
+                      style: _local[key] != _orig[key]
+                          ? TextStyle(color: scheme.primary)
+                          : null,
+                    ),
                   ),
-                ),
-          child: Text(context.t('Merge and save')),
+                  DataCell(
+                    Text(
+                      _disk[key] ?? '—',
+                      style: _disk[key] != _orig[key]
+                          ? TextStyle(color: scheme.error)
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+          ],
         ),
+        if (_keys.any(_isConflict)) ...[
+          const SizedBox(height: 12),
+          Text(
+            context.t('Resolve conflicts'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 4),
+          for (final key in _keys.where(_isConflict))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [Text('$key: '), _choiceCell(key, scheme)]),
+            ),
+        ],
       ],
     );
+  }
+
+  /// Dialog actions — merge stays disabled while conflicts are
+  /// unresolved.
+  List<Widget> _actionButtons(int unresolved) {
+    return [
+      TextButton(
+        onPressed: () => Navigator.pop(
+          context,
+          const ConfConflictResult(ConfConflictAction.saveCopy),
+        ),
+        child: Text(context.t('Save a copy')),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(
+          context,
+          const ConfConflictResult(ConfConflictAction.reload),
+        ),
+        child: Text(context.t('Reload from disk')),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(
+          context,
+          const ConfConflictResult(ConfConflictAction.overwrite),
+        ),
+        child: Text(context.t('Overwrite anyway')),
+      ),
+      FilledButton.tonal(
+        onPressed: () => Navigator.pop(
+          context,
+          const ConfConflictResult(ConfConflictAction.cancel),
+        ),
+        child: Text(context.t('Keep editing')),
+      ),
+      FilledButton(
+        onPressed: unresolved > 0
+            ? null
+            : () => Navigator.pop(
+                context,
+                ConfConflictResult(ConfConflictAction.merge, _mergedContent()),
+              ),
+        child: Text(context.t('Merge and save')),
+      ),
+    ];
   }
 
   Widget _choiceCell(String key, ColorScheme scheme) {

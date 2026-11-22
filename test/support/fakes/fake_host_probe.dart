@@ -1,7 +1,7 @@
 import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
 
 class FakeHostProbe implements HostProbe {
-  Set<String> tools = {'quickemu', 'quickget', 'qemu-img'};
+  Set<String> tools = {'quickemu', 'quickget', 'quickreport', 'qemu-img'};
   bool kvm = true;
   String dir = '/home/tester/vms';
   int? free = 50 * 1024 * 1024 * 1024;
@@ -36,9 +36,43 @@ class FakeHostProbe implements HostProbe {
 
   Set<int> alivePids = const {};
   Set<int> sshPorts = const {};
+  int? memoryBytes = 16 * 1024 * 1024 * 1024;
+  int cpuCores = 8;
+
+  @override
+  Future<({int? ramBytes, int cpuCount})> hostResources() async =>
+      (ramBytes: memoryBytes, cpuCount: cpuCores);
 
   @override
   Future<bool> isPidAlive(int pid) async => alivePids.contains(pid);
   @override
   Future<bool> isSshAlive(int port) async => sshPorts.contains(port);
+
+  List<({String vendorId, String productId, String label})> usb = const [];
+  List<({String pciAddress, String label})> gpus = const [];
+  bool iommu = true;
+  Map<String, int> diskUsage = const {};
+
+  Set<String> busyUsb = const {};
+
+  @override
+  Future<List<({String vendorId, String productId, String label})>>
+  usbDevices() async => usb;
+  @override
+  Future<Set<String>> usbBusyIds() async => busyUsb;
+  @override
+  Future<List<({String pciAddress, String label})>> gpuDevices() async => gpus;
+  @override
+  Future<bool> iommuAvailable() async => iommu;
+  @override
+  Future<int?> diskImageUsageBytes(String path) async => diskUsage[path];
+
+  String session = 'x11';
+  Map<String, dynamic> sessionEnv = const {};
+
+  @override
+  String get sessionType => session;
+
+  @override
+  Map<String, dynamic> sessionEnvironment() => sessionEnv;
 }

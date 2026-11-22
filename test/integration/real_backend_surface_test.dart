@@ -5,9 +5,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/real_backend_probe.dart';
+
 void main() {
-  final hasQemu = Process.runSync('which', ['quickemu']).exitCode == 0;
-  final skipMsg = hasQemu ? null : 'quickemu not on PATH';
+  final skipMsg = quickemuIntegrationSkip();
+  final hasQemu = skipMsg == null;
+  final qemuExe = quickemuExeForTests();
 
   late Directory tmp;
   late String conf;
@@ -28,7 +31,7 @@ void main() {
 
   void env(String cmd, List<String> args, {String? expectCommand}) {
     test(cmd, () async {
-      final r = await Process.run('quickemu', [
+      final r = await Process.run(qemuExe!, [
         '--vm',
         conf,
         '--format',
@@ -49,7 +52,7 @@ void main() {
         } catch (_) {
           // commands like trash-list/inventory may print human text or
           // an ERROR banner — that's still valid CLI output, not an
-          // envelope, and the app handles it via the legacy path.
+          // envelope; the app surfaces it as a typed contract failure.
           expect(out.trim(), isNotEmpty);
         }
       }

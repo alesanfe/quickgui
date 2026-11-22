@@ -248,39 +248,5 @@ void main() {
       }
       expect('$f', 'AppFailure(PORT_BUSY): port taken');
     });
-
-    test('isBackendEnvelopeMissing whitelists only envelope absence', () {
-      for (final code in [
-        'EMPTY_RESPONSE',
-        'MALFORMED_JSON',
-        'UNEXPECTED_SHAPE',
-        'MISSING_SCHEMA_VERSION',
-      ]) {
-        expect(
-          isBackendEnvelopeMissing(
-            AppFailure(AppFailureKind.backendContract, code, 'x'),
-          ),
-          isTrue,
-          reason: code,
-        );
-      }
-      // Contract defects must NOT fall back.
-      for (final code in ['CONTRACT_TOO_NEW', 'WRONG_COMMAND', 'X']) {
-        expect(
-          isBackendEnvelopeMissing(
-            AppFailure(AppFailureKind.backendContract, code, 'x'),
-          ),
-          isFalse,
-          reason: code,
-        );
-      }
-      // Other kinds never qualify.
-      expect(
-        isBackendEnvelopeMissing(
-          const AppFailure(AppFailureKind.timeout, 'EMPTY_RESPONSE', 'x'),
-        ),
-        isFalse,
-      );
-    });
   });
 }

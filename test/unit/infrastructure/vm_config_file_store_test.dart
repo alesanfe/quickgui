@@ -69,6 +69,34 @@ void main() {
     expect(store.read(path, 'cpu_cores'), '2');
   });
 
+  group('readKeys', () {
+    test('returns every requested key in one pass', () {
+      File(path).writeAsStringSync('ram="4G"\ncpu_cores="2"\nboot="efi"\n');
+      expect(store.readKeys(path, ['ram', 'cpu_cores', 'boot', 'iso']), {
+        'ram': '4G',
+        'cpu_cores': '2',
+        'boot': 'efi',
+        'iso': null,
+      });
+    });
+
+    test('honours the first occurrence like read()', () {
+      File(path).writeAsStringSync('ram="1G"\nram="2G"\n');
+      expect(store.readKeys(path, ['ram']), {'ram': '1G'});
+    });
+
+    test('missing file maps every key to null', () {
+      expect(store.readKeys(path, ['ram', 'cpu_cores']), {
+        'ram': null,
+        'cpu_cores': null,
+      });
+    });
+
+    test('empty key set costs no file access', () {
+      expect(store.readKeys(path, const []), isEmpty);
+    });
+  });
+
   test('raw save and load preserve Unicode and line endings', () async {
     const content = '# configuración\r\nram="4G"\r\n';
     await store.saveRaw(path, content);
@@ -76,9 +104,9 @@ void main() {
   });
 
   test('raw save replaces old content', () async {
-    await store.saveRaw(path, 'old');
-    await store.saveRaw(path, 'new');
-    expect(await store.loadRaw(path), 'new');
+    await store.saveRaw(path, 'cpu="1"');
+    await store.saveRaw(path, 'cpu="2"');
+    expect(await store.loadRaw(path), 'cpu="2"');
   });
 
   test(
@@ -92,25 +120,25 @@ void main() {
   );
   group('backups', () {
     test('listBackups returns rotated backups newest first', () async {
-      await store.saveRaw(path, 'v1');
-      await store.saveRaw(path, 'v2');
-      await store.saveRaw(path, 'v3');
+      await store.saveRaw(path, 'cpu="1"');
+      await store.saveRaw(path, 'cpu="2"');
+      await store.saveRaw(path, 'cpu="3"');
       final backups = VmConfigFileStore.listBackups(path);
       expect(backups, isNotEmpty);
-      expect(backups.first.readAsStringSync(), 'v2');
+      expect(backups.first.readAsStringSync(), 'cpu="2"');
     });
 
     test(
       'restoreBackup restores content and keeps current as backup',
       () async {
-        await store.saveRaw(path, 'v1');
-        await store.saveRaw(path, 'v2');
+        await store.saveRaw(path, 'cpu="1"');
+        await store.saveRaw(path, 'cpu="2"');
         final backup = VmConfigFileStore.listBackups(path).first;
         VmConfigFileStore.restoreBackup(path, backup.path);
-        expect(await store.loadRaw(path), 'v1');
+        expect(await store.loadRaw(path), 'cpu="1"');
         // The restore itself backed up 'v2' first — undoable.
         final after = VmConfigFileStore.listBackups(path);
-        expect(after.first.readAsStringSync(), 'v2');
+        expect(after.first.readAsStringSync(), 'cpu="2"');
       },
     );
   });

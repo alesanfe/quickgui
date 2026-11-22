@@ -26,8 +26,13 @@ class DownloadTasks {
     String edition = '',
     Map<String, String> configuration = const {},
     List<String> flags = const [],
+    String? directory,
   }) {
-    final directory = ref.read(workingDirectoryProvider);
+    // STO-04: an explicit pool directory wins over the primary working
+    // directory — both the quickget cwd and the post-download conf
+    // discovery resolve inside it.
+    final String targetDirectory =
+        directory ?? ref.read(workingDirectoryProvider);
     final target = '$os-$release';
     RunningProc? process;
     var cancelled = false;
@@ -71,6 +76,7 @@ class DownloadTasks {
           release,
           edition,
           flags: flags,
+          workingDirectory: targetDirectory,
         );
         if (cancelled) process!.kill();
         final stdout = process!.stdout.transform(utf8.decoder).forEach(capture);
@@ -97,7 +103,7 @@ class DownloadTasks {
         // fall back to the newest .conf only when it is absent.
         final expected = '$target.conf';
         final confs =
-            Directory(directory)
+            Directory(targetDirectory)
                 .listSync()
                 .whereType<File>()
                 .where((f) => f.path.endsWith('.conf'))

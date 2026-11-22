@@ -200,6 +200,9 @@ class QuickemuResponse {
     // state violations, a missing op is an interrupted-operation gap.
     'LOCK_BUSY' => AppFailureKind.portBusy,
     'LOCK_TIMEOUT' => AppFailureKind.timeout,
+    // `vm.lock` contention — another op holds the VM exclusively;
+    // transient by nature, surfaced as a state conflict.
+    'VM_LOCKED' => AppFailureKind.stateIncompatible,
     'PLAN_EXPIRED' => AppFailureKind.stateIncompatible,
     'PLAN_MISMATCH' => AppFailureKind.backendContract,
     'OPERATION_NOT_FOUND' => AppFailureKind.internal,

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:quickgui/features/machines/presentation/details/vm_connection_vi
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/ssh_connect_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/stop_vm_dialog.dart';
+import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 
 import '../support/fakes/fake_preferences_repository.dart';
 import '../support/fakes/fake_virtualization_backend.dart';
@@ -115,6 +118,12 @@ void main() {
           confPath: 'vm1.conf',
           sshPort: '2222',
           terminalEmulator: 'xterm',
+          // Hermetic keyring: `which secret-tool` fails → the
+          // credential section collapses without real keyring I/O.
+          secrets: SecretStore(
+            runner: (exe, args, {workingDirectory}) async =>
+                ProcessResult(0, 1, '', ''),
+          ),
         ),
       ),
     );

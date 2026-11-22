@@ -121,8 +121,8 @@ void main() {
         'runtime': {'pid': 42},
       };
       final data = await routing().inspectVirtualMachine('vm1');
-      expect(data['state'], 'running');
-      expect(data['pid'], 42);
+      expect(data.state, 'running');
+      expect(data.pid, 42);
     });
 
     test('listOperations maps daemon ops', () async {
@@ -130,7 +130,7 @@ void main() {
         {'operationId': 'op-9', 'state': 'completed'},
       ];
       final ops = await routing().listOperations('vm1');
-      expect(ops.single['operationId'], 'op-9');
+      expect(ops.single.operationId, 'op-9');
     });
   });
 

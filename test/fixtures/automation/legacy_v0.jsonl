@@ -1,0 +1,10 @@
+{"seq":0,"ts":"2026-01-15T08:00:00Z","event":"run.started","run":"run-old","vm":"oldvm","data":{"profile":"oldvm","os":"ubuntu","release":"24.04","provider":"autoinstall","steps":["acquire-image","launch","install","provision","verify","seal"],"reuse":false}}
+{"seq":1,"ts":"2026-01-15T08:00:02Z","event":"step.started","run":"run-old","vm":"oldvm","data":{"step":"acquire-image","index":1,"total":6}}
+{"seq":2,"ts":"2026-01-15T08:00:05Z","event":"step.completed","run":"run-old","vm":"oldvm","data":{"step":"acquire-image","index":1,"total":6,"progress":0.1667}}
+{"seq":3,"ts":"2026-01-15T08:00:05Z","event":"step.started","run":"run-old","vm":"oldvm","data":{"step":"launch","index":2,"total":6}}
+{"seq":4,"ts":"2026-01-15T08:00:30Z","event":"provision.command","run":"run-old","vm":"oldvm","data":{"name":"apt-update","rc":0,"output":"ok"}}
+{"seq":5,"ts":"2026-01-15T08:00:31Z","event":"step.completed","run":"run-old","vm":"oldvm","data":{"step":"launch","index":2,"total":6,"progress":0.3333}}
+{"seq":6,"ts":"2026-01-15T08:00:31Z","event":"step.started","run":"run-old","vm":"oldvm","data":{"step":"verify","index":5,"total":6}}
+{"seq":7,"ts":"2026-01-15T08:00:40Z","event":"verify.result","run":"run-old","vm":"oldvm","data":{"name":"ssh-ping","pass":true,"rc":0,"output":"pong"}}
+{"seq":8,"ts":"2026-01-15T08:00:41Z","event":"step.completed","run":"run-old","vm":"oldvm","data":{"step":"verify","index":5,"total":6,"progress":0.8333}}
+{"seq":9,"ts":"2026-01-15T08:00:41Z","event":"run.completed","run":"run-old","vm":"oldvm","data":{"vm":"oldvm","dir":"/tmp/wd/oldvm"}}

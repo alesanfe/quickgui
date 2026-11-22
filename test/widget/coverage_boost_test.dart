@@ -8,6 +8,7 @@ import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/create/application/import_image.dart';
+import 'package:quickgui/features/create/domain/ovf_descriptor.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_connection_view.dart';
@@ -121,6 +122,103 @@ void main() {
       await tester.tap(find.text('Import').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('no such iso'), findsWidgets);
+    });
+
+    group('ova import', () {
+      const ovf =
+          '<Envelope><VirtualSystem ovf:id="appliance-vm"><Section><Item><rasd:ResourceType>3</rasd:ResourceType><rasd:VirtualQuantity>4</rasd:VirtualQuantity></Item><Item><rasd:ResourceType>4</rasd:ResourceType><rasd:AllocationUnits>byte * 2^20</rasd:AllocationUnits><rasd:VirtualQuantity>2048</rasd:VirtualQuantity></Item></Section><References><File ovf:href="a-disk1.vmdk" ovf:id="f1"/></References><DiskSection><Disk ovf:fileRef="f1" ovf:capacity="100"/></DiskSection><Item><rasd:Connection>Bridged</rasd:Connection></Item></VirtualSystem></Envelope>';
+
+      /// Drives confirmOvaImport with a parsed descriptor — no real
+      /// `tar` needed (readOvaDescriptor has its own coverage).
+      Future<void> launchOva(WidgetTester tester, String ova) async {
+        backend.jsonResponses['ova-import'] = {};
+        tester.view.physicalSize = const Size(1000, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final descriptor = OvfDescriptor.parse(ovf);
+        await tester.pumpWidget(
+          app(
+            Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () =>
+                      confirmOvaImport(context, ref, ova, descriptor),
+                  child: const Text('go'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('go'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('preview shows the OVF fields then runs the backend', (
+        tester,
+      ) async {
+        final ova = '${dir.path}/appliance.ova';
+        await launchOva(tester, ova);
+        // Preview dialog names the appliance and its hardware.
+        expect(find.text('Import appliance'), findsOneWidget);
+        expect(find.text('appliance-vm'), findsOneWidget);
+        expect(find.textContaining('CPUs: 4'), findsOneWidget);
+        expect(find.textContaining('Memory: 2048 MiB'), findsOneWidget);
+        expect(find.textContaining('Network: bridged'), findsOneWidget);
+        await tester.tap(find.text('Import').last);
+        await tester.pumpAndSettle();
+        expect(backend.actionCalls.single, [
+          '--ova-import',
+          ova,
+          '--into',
+          dir.path,
+        ]);
+      });
+
+      testWidgets('extra pool shows the pool picker and uses it', (
+        tester,
+      ) async {
+        final extra = Directory('${dir.path}/pool-b')..createSync();
+        prefs.store[prefExtraLibraryDirs] = '["${extra.path}"]';
+        await launchOva(tester, '${dir.path}/appliance.ova');
+        await tester.tap(find.text('Import').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Import into pool'), findsOneWidget);
+        await tester.tap(find.textContaining(extra.path));
+        await tester.pumpAndSettle();
+        expect(backend.actionCalls.single.last, extra.path);
+      });
+
+      testWidgets('cancel at preview skips the backend', (tester) async {
+        await launchOva(tester, '${dir.path}/appliance.ova');
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(backend.actionCalls, isEmpty);
+      });
+
+      test('readOvaDescriptor parses a real .ova member', () async {
+        File('${dir.path}/m.ovf').writeAsStringSync(ovf);
+        File('${dir.path}/d.vmdk').writeAsBytesSync(List.filled(64, 0));
+        final ova = '${dir.path}/appliance.ova';
+        final r = Process.runSync('tar', [
+          '-C',
+          dir.path,
+          '-cf',
+          ova,
+          'm.ovf',
+          'd.vmdk',
+        ]);
+        expect(r.exitCode, 0, reason: '${r.stderr}');
+        final d = await readOvaDescriptor(ova);
+        expect(d, isNotNull);
+        expect(d!.name, 'appliance-vm');
+        expect(d.cpuCount, 4);
+        expect(d.diskRefs, contains('a-disk1.vmdk'));
+      });
+
+      test('readOvaDescriptor returns null on a corrupt archive', () async {
+        File('${dir.path}/bad.ova').writeAsBytesSync(List.filled(128, 7));
+        expect(await readOvaDescriptor('${dir.path}/bad.ova'), isNull);
+      });
     });
   });
 
@@ -270,32 +368,79 @@ void main() {
       await openVmPage(tester);
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
-      expect(backend.actionCalls.single, ['--vm', 'vm1.conf']);
+      expect(backend.actionCalls.single, ['--vm', '${dir.path}/vm1.conf']);
     });
 
     testWidgets('Pause on a running VM sends --pause', (tester) async {
       await openVmPage(tester, state: 'running');
       await tester.tap(find.text('Pause'));
       await tester.pumpAndSettle();
-      expect(backend.actionCalls.single, ['--vm', 'vm1.conf', '--pause']);
+      expect(backend.actionCalls.single, [
+        '--vm',
+        '${dir.path}/vm1.conf',
+        '--pause',
+      ]);
     });
 
     testWidgets('Resume on a paused VM sends --resume', (tester) async {
       await openVmPage(tester, state: 'paused');
       await tester.tap(find.text('Resume'));
       await tester.pumpAndSettle();
-      expect(backend.actionCalls.single, ['--vm', 'vm1.conf', '--resume']);
+      expect(backend.actionCalls.single, [
+        '--vm',
+        '${dir.path}/vm1.conf',
+        '--resume',
+      ]);
+    });
+
+    testWidgets('Check disk sends --disk-check', (tester) async {
+      backend.jsonResponses['disk-check'] = {};
+      await openVmPage(tester);
+      await tester.tap(find.text('Disks'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Check disk'));
+      await tester.tap(find.text('Check disk'));
+      await tester.pumpAndSettle();
+      expect(backend.actionCalls, [
+        ['--vm', '${dir.path}/vm1.conf', '--disk-check'],
+      ]);
+    });
+
+    testWidgets('Repair disk confirms then sends --disk-repair', (
+      tester,
+    ) async {
+      backend.jsonResponses['disk-repair'] = {};
+      await openVmPage(tester);
+      await tester.tap(find.text('Disks'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Repair disk'));
+      await tester.tap(find.text('Repair disk'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(backend.actionCalls, [
+        ['--vm', '${dir.path}/vm1.conf', '--disk-repair'],
+      ]);
     });
 
     testWidgets('advanced menu trash runs after confirmation', (tester) async {
       await openVmPage(tester);
       await tester.tap(find.byTooltip('Advanced'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Move to trash'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.tap(find.text('Move to trash'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(backend.actionCalls.single, ['--vm', 'vm1.conf', '--trash']);
+      expect(backend.actionCalls.single, [
+        '--vm',
+        '${dir.path}/vm1.conf',
+        '--trash',
+      ]);
     });
 
     testWidgets('advanced menu kill cancelled runs nothing', (tester) async {

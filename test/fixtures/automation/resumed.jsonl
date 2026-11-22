@@ -1,0 +1,12 @@
+{"seq":12,"ts":"2026-02-03T08:00:00Z","event":"run.resumed","run":"run-res","vm":"resvm","data":{"profile":"resvm","fromStep":2,"steps":["acquire-image","launch","install","provision","verify","seal"]}}
+{"seq":13,"ts":"2026-02-03T08:00:02Z","event":"run.identity","run":"run-res","vm":"resvm","data":{"vmDir":"/tmp/wd/resvm","opId":"op-res9"}}
+{"seq":14,"ts":"2026-02-03T08:00:01Z","event":"step.started","run":"run-res","vm":"resvm","data":{"step":"install","index":3,"total":6}}
+{"seq":15,"ts":"2026-02-03T08:04:00Z","event":"step.completed","run":"run-res","vm":"resvm","data":{"step":"install","index":3,"total":6,"progress":0.5}}
+{"seq":16,"ts":"2026-02-03T08:04:00Z","event":"step.started","run":"run-res","vm":"resvm","data":{"step":"provision","index":4,"total":6}}
+{"seq":17,"ts":"2026-02-03T08:04:30Z","event":"step.completed","run":"run-res","vm":"resvm","data":{"step":"provision","index":4,"total":6,"progress":0.6667}}
+{"seq":18,"ts":"2026-02-03T08:04:30Z","event":"step.started","run":"run-res","vm":"resvm","data":{"step":"verify","index":5,"total":6}}
+{"seq":19,"ts":"2026-02-03T08:04:40Z","event":"step.completed","run":"run-res","vm":"resvm","data":{"step":"verify","index":5,"total":6,"progress":0.8333}}
+{"seq":20,"ts":"2026-02-03T08:04:40Z","event":"step.started","run":"run-res","vm":"resvm","data":{"step":"seal","index":6,"total":6}}
+{"seq":21,"ts":"2026-02-03T08:04:45Z","event":"artifacts","run":"run-res","vm":"resvm","data":{"directory":"/tmp/wd/resvm/.quickprovision/run-res/artifacts","sealed":true,"files":[{"path":"events.jsonl","type":"event-log","size":3100}]}}
+{"seq":22,"ts":"2026-02-03T08:04:50Z","event":"step.completed","run":"run-res","vm":"resvm","data":{"step":"seal","index":6,"total":6,"progress":1.0}}
+{"seq":23,"ts":"2026-02-03T08:04:50Z","event":"run.completed","run":"run-res","vm":"resvm","data":{"vm":"resvm","dir":"/tmp/wd/resvm","artifacts":"/tmp/wd/resvm/.quickprovision/run-res/artifacts"}}

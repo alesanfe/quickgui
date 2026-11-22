@@ -7,6 +7,7 @@ import 'package:quickgui/features/machines/presentation/details/vm_console_page.
 import 'package:quickgui/infrastructure/vnc/ppm.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_details_pane.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/shared/widgets/shortcuts_dialog.dart';
 
 import '../support/fakes/fake_virtualization_backend.dart';
@@ -76,7 +77,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Ctrl+1'), findsOneWidget);
       expect(find.textContaining('Ctrl+F'), findsOneWidget);
-      expect(find.textContaining('Esc'), findsOneWidget);
+      // 'Esc' binds twice — app-level cancel and console fullscreen exit.
+      expect(find.textContaining('Esc'), findsNWidgets(2));
       expect(find.textContaining('F1'), findsWidgets);
     });
   });
@@ -84,9 +86,14 @@ void main() {
   group('live regions', () {
     testWidgets('details pane state chip is a live region', (tester) async {
       await tester.pumpWidget(
-        testApp(
-          home: const Scaffold(
-            body: VmDetailsPane(name: 'vm1', state: 'running', conf: {}),
+        ProviderScope(
+          overrides: [
+            vmLastUsedProvider('vm1').overrideWith((ref) async => null),
+          ],
+          child: testApp(
+            home: const Scaffold(
+              body: VmDetailsPane(name: 'vm1', state: 'running', conf: {}),
+            ),
           ),
         ),
       );
@@ -162,9 +169,14 @@ void main() {
   group('AT-SPI contract', () {
     testWidgets('state chip exposes live region semantics', (tester) async {
       await tester.pumpWidget(
-        testApp(
-          home: const Scaffold(
-            body: VmDetailsPane(name: 'vm1', state: 'running', conf: {}),
+        ProviderScope(
+          overrides: [
+            vmLastUsedProvider('vm1').overrideWith((ref) async => null),
+          ],
+          child: testApp(
+            home: const Scaffold(
+              body: VmDetailsPane(name: 'vm1', state: 'running', conf: {}),
+            ),
           ),
         ),
       );

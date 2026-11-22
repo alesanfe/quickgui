@@ -10,7 +10,9 @@ import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/app/theme/app_theme.dart';
 import 'package:quickgui/features/catalog/domain/operating_system.dart';
@@ -19,14 +21,18 @@ import 'package:quickgui/features/catalog/domain/version.dart';
 import 'package:quickgui/features/catalog/presentation/operating_system_selection.dart';
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
+import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/activity_page.dart';
+import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/automation/presentation/automation_page.dart';
 import 'package:quickgui/features/automation/providers/automation_providers.dart';
 import 'package:quickgui/features/create/presentation/create_page.dart';
 import 'package:quickgui/features/diagnostics/presentation/diagnostics_page.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/home/presentation/dashboard_page.dart';
+import 'package:quickgui/features/catalog/infrastructure/os_icon_assets.dart';
 import 'package:quickgui/features/machines/presentation/list/manager.dart';
+import 'package:quickgui/features/machines/presentation/shared/vm_snapshots_view.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/settings/presentation/settings_page.dart';
 import 'package:quickgui/features/machines/application/ports/vm_config_store.dart';
@@ -34,7 +40,12 @@ import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/features/settings/domain/settings_state.dart';
 import 'package:quickgui/features/settings/providers/settings_providers.dart';
+import 'package:quickgui/features/settings/providers/update_check_providers.dart';
+import 'package:quickgui/infrastructure/networking/quickgui_releases.dart';
+import 'package:quickgui/infrastructure/networking/update_install.dart';
 
+import '../support/fakes/fake_automation_backend.dart';
+import '../support/fakes/fake_backend_preflight.dart';
 import '../support/fakes/fake_host_probe.dart';
 import '../support/fakes/fake_preferences_repository.dart';
 import '../support/fakes/fake_virtualization_backend.dart';
@@ -112,7 +123,17 @@ Future<void> _loadAllFonts() async {
 /// and the goldens stay stable across runs. Recreated in setUpAll with
 /// minimal valid .conf files so the Manager lists VMs (it scans
 /// Directory.current pointed to by the workingDirectory pref).
-final Directory _vmDir = Directory('/tmp/qg_capture_vms');
+/// QUICKGUI_CAPTURE_DIR relocates the sandbox on hosts where /tmp is
+/// quota-constrained — regenerate goldens under the same override so
+/// the rendered label stays consistent.
+final Directory _vmDir = Directory(
+  Platform.environment['QUICKGUI_CAPTURE_DIR'] ?? '/tmp/qg_capture_vms',
+);
+
+/// Bundled `icons/quickemu/*.svg` paths by OS code — populated in
+/// setUpAll via [loadOsIcons] so captures paint the same per-OS icons
+/// the shipped app does.
+late final Map<String, String> _osIcons;
 
 /// The Manager writes the workingDirectory pref into the process-global
 /// Directory.current — restore it per test so a deleted dir never
@@ -136,6 +157,10 @@ void _resetVmDir() {
       'display="spice"\n',
     );
     Directory('${_vmDir.path}/$name').createSync();
+    // A disk file gives the details pane a real mtime ("Last used:
+    // today") and a path the fake probe can report usage for.
+    File('${_vmDir.path}/$name/disk.qcow2')
+        .writeAsBytesSync(List.filled(128, 0));
   }
 }
 
@@ -153,20 +178,32 @@ final OperatingSystem _captureOs = OperatingSystem('Ubuntu', 'ubuntu')
 /// scrolling (VISTA-029 N-2). Icons resolve to the generic fallback so the
 /// render stays deterministic (SVG assets would race FakeAsync).
 final List<OperatingSystem> _captureOsList = [
-  _captureOs,
+  _captureOs
+    ..description =
+        'Debian-based Linux desktop — free, secure and easy to use.',
   OperatingSystem('Kubuntu', 'kubuntu'),
   OperatingSystem('Ubuntu MATE', 'ubuntu-mate'),
   OperatingSystem('Xubuntu', 'xubuntu'),
-  OperatingSystem('Debian', 'debian'),
-  OperatingSystem('Fedora', 'fedora'),
+  // Versions on these three let the Create "Quick start" row render its
+  // four one-tap cards instead of a lonely Ubuntu (VISTA-035).
+  OperatingSystem('Debian', 'debian')
+    ..versions = [Version('13')..options.add(Option('desktop', 'qemu'))],
+  OperatingSystem('Fedora', 'fedora')
+    ..versions = [Version('42')..options.add(Option('desktop', 'qemu'))],
   OperatingSystem('Linux Mint', 'linuxmint'),
   OperatingSystem('Arch Linux', 'archlinux'),
   OperatingSystem('openSUSE', 'opensuse'),
   OperatingSystem('Pop!_OS', 'popos'),
   OperatingSystem('Zorin OS', 'zorin'),
   OperatingSystem('NixOS', 'nixos'),
-  OperatingSystem('Windows 11', 'windows'),
+  OperatingSystem('Windows 11', 'windows')
+    ..versions = [Version('11')..options.add(Option('desktop', 'qemu'))],
   OperatingSystem('FreeDOS', 'freedos'),
+  // Icon-less entries exercise the OsIcon letter-avatar fallback —
+  // one resolved through the -variant rule, one plain avatar.
+  OperatingSystem('Windows Server', 'windows-server'),
+  OperatingSystem('Qubes OS', 'qubes')
+    ..description = 'Security-focused OS built on Xen isolation.',
 ];
 
 /// Fixed machine library for dashboard captures — mirrors the three VMs
@@ -219,6 +256,7 @@ Widget _app({
   required bool dark,
   bool backendAvailable = true,
   ProcResult? actionResult,
+  Map<String, Map<String, dynamic>>? jsonResponses,
   FakeHostProbe? probe,
   String? runningVm,
 }) => ProviderScope(
@@ -239,9 +277,22 @@ Widget _app({
           'applicationVersion': '4.9.9',
           'capabilities': {'snapshots': true, 'safeDeletePlan': false},
         }
-        ..lastActionResult = actionResult,
+        ..lastActionResult = actionResult
+        ..jsonResponses.addAll(jsonResponses ?? const {}),
     ),
-    hostProbeProvider.overrideWithValue(probe ?? FakeHostProbe()),
+    hostProbeProvider.overrideWithValue(
+      probe ??
+          (FakeHostProbe()
+            ..diskUsage = {
+              // Keys are the absolute paths the details pane resolves
+              // (`<workingDir>/<disk_img>`) since V-03 path resolution.
+              for (final name in ['ubuntu-24.04', 'windows-11', 'debian-12'])
+                '${_vmDir.path}/$name/disk.qcow2': 2 * 1024 * 1024 * 1024,
+            }),
+    ),
+    backendPreflightProbeProvider.overrideWithValue(
+      FakeBackendPreflightProbe(),
+    ),
     osCatalogueProvider.overrideWithValue(Future.value(_captureOsList)),
     // Reads/writes the real .conf files on disk, but stays synchronous so
     // captures don't depend on real file IO completing under FakeAsync.
@@ -258,9 +309,39 @@ Widget _app({
     // Pin the availability probe so the automation form renders
     // regardless of whether the capture host has quickprovision installed.
     automationAvailableProvider.overrideWith((ref) async => true),
+    // Fake automation backend: the page's discoverRuns() calls
+    // listRuns() per VM dir, which the real backend serves by spawning
+    // `quickprovision list` — a real Process.start inside FakeAsync
+    // leaves a pending timer and kills the capture.
+    automationBackendProvider.overrideWithValue(FakeAutomationBackend()),
     // The dashboard lists machines via a real directory scan — pin a
     // fixed library so captures are host-independent.
     vmLibraryProvider.overrideWith((ref) async => _captureMachines),
+    // Real bundled OS icons — the default provider is empty, which would
+    // paint generic laptop placeholders the shipped app never shows.
+    osIconsProvider.overrideWithValue(_osIcons),
+    // Pinned release check — the default fetcher hits api.github.com for
+    // real, so the updates dialog (and its golden) would depend on the
+    // capture host's network. '99.0.0' is newer than any appVersion the
+    // fixtures report, keeping the update-available branch deterministic.
+    latestReleaseProvider.overrideWithValue(
+      ({bool includePrerelease = false}) async => (
+        version: '99.0.0',
+        errorKind: null,
+        errorDetail: null,
+        notes: 'Capture fixture release notes.',
+        assets: const <ReleaseAsset>[],
+        prerelease: false,
+      ),
+    ),
+    // Fixed install channel — detectInstallChannel() probes the host
+    // (flatpak/AppImage/dpkg), which would change the dialog's action
+    // label between capture machines.
+    installChannelProvider.overrideWithValue(InstallChannel.portable),
+    // Same FakeAsync constraint as the preflight probe — the manifest
+    // asset never resolves inside the capture zone, and the report's
+    // timeout guard would leave a pending Timer at teardown.
+    capabilityManifestProvider.overrideWith((ref) async => null),
   ],
   // platform: linux — captures must match the shipped desktop app;
   // the default test platform (Android) paints mobile selection
@@ -337,6 +418,16 @@ Future<void> _capture(
       const AssetImage('assets/images/logo_pink.png'),
       t.element(find.byType(MaterialApp)),
     );
+    // Same trick for the OS SVG icons: flutter_svg caches decoded
+    // PictureInfo by cacheKey, so warming the cache here lets the
+    // FakeAsync-time paint hit synchronously instead of falling back.
+    for (final path in _osIcons.values) {
+      final loader = SvgAssetLoader(path, assetBundle: rootBundle);
+      await svg.cache.putIfAbsent(
+        loader.cacheKey(null),
+        () => loader.loadBytes(null),
+      );
+    }
   });
   await t.pump();
   // matchesGoldenFile rasterizes the whole window via captureImage; run with
@@ -363,6 +454,18 @@ void main() {
     _originalCwd = Directory.current;
     await _loadAllFonts();
     await TestLocalizationsDelegate.preload();
+    // Real bundled icon paths; the SVG bytes are precached per-capture in
+    // a real-async window so FakeAsync pumps paint the vector, not the
+    // generic fallback (same race the logo precache solves, VISTA-027).
+    _osIcons = await loadOsIcons();
+    // The snapshot tag hint embeds today's date — pin it or the
+    // golden drifts daily (same class of fix as the 'Last run'
+    // instant below).
+    VmSnapshotsView.todayOverride = () => DateTime(2026, 11, 3);
+  });
+
+  tearDownAll(() {
+    VmSnapshotsView.todayOverride = null;
   });
 
   setUp(_resetVmDir);
@@ -377,6 +480,31 @@ void main() {
     '07_automation': const AutomationPage(),
     '10_settings': const SettingsPage(),
     '11_activity': const ActivityPage(),
+  };
+
+  /// Pages that need state seeded before the frame — same `interact`
+  /// hook the dialog captures use, minus the menu navigation.
+  final pageActions = <String, Future<void> Function(WidgetTester t)>{
+    // A completed automation run in the history makes the "Last run"
+    // card visible instead of the page's former dead space (VISTA-035).
+    '07_automation': (t) async {
+      final container = ProviderScope.containerOf(
+        t.element(find.byType(AutomationPage)),
+      );
+      final op = container
+          .read(activityProvider.notifier)
+          .start(OperationKind.automation, 'ubuntu-24.04');
+      container
+          .read(activityProvider.notifier)
+          .update(
+            op,
+            const OperationState.succeeded(null),
+            // Fixed instant — the 'Last run' card renders the wall
+            // clock otherwise and the golden drifts every run.
+            at: DateTime(2026, 11, 3, 9, 15),
+          );
+      await t.pump();
+    },
   };
 
   /// Opens the VM row popup, scrolls the item into view (the menu is taller
@@ -511,14 +639,28 @@ void main() {
       await t.tap(find.byIcon(Icons.more_vert).first);
     },
     '19_vm_stop_confirm': (t) async {
-      await t.tap(find.byIcon(Icons.stop).first);
+      await t.tap(find.byIcon(Icons.stop_circle).first);
     },
     '20_vm_process_output': menuItem('Check VM'),
-    '21_vm_resize': menuItem('Resize disk'),
+    // RESIZE-03: grow past the fake host's 50 GiB free space so the
+    // "free after resize" warning margin renders in the capture.
+    '21_vm_resize': (t) async {
+      await menuItem('Resize disk')(t);
+      await t.enterText(find.byType(TextFormField).last, '90');
+      await t.pump();
+    },
     '22_vm_clone': menuItem('Clone'),
-    '23_vm_settings_all': menuItem('Settings (all)'),
+    '23_vm_settings_all': menuItem('All settings'),
     '24_vm_shared_folder': menuItem('Shared folder'),
     '25_vm_display_viewer': menuItem('Display viewer'),
+    // MACH-03: one VM running (status glyph + pause/stop) while another
+    // carries an in-flight clone (spinner + locked lifecycle actions).
+    '26_vm_row_busy': (t) async {
+      ProviderScope.containerOf(t.element(find.byType(Manager)))
+          .read(activityProvider.notifier)
+          .start(OperationKind.clone, 'ubuntu-24.04');
+      await t.pump();
+    },
   };
 
   final interactionHosts = <String, Widget>{
@@ -539,6 +681,7 @@ void main() {
     '23_vm_settings_all': const Manager(),
     '24_vm_shared_folder': const Manager(),
     '25_vm_display_viewer': const Manager(),
+    '26_vm_row_busy': const Manager(),
   };
 
   // Surfaces that only exist when a VM is running: the pid/ports files are
@@ -546,6 +689,7 @@ void main() {
   final interactionRunningVms = <String, String>{
     '18_vm_menu_running': 'debian-12',
     '19_vm_stop_confirm': 'debian-12',
+    '26_vm_row_busy': 'debian-12',
   };
 
   // The Settings(all) dialog stacks 16 fields in a fixed Column — it needs
@@ -580,11 +724,36 @@ VM is stopped.
 ''', ''),
   };
 
+  // Structured-contract replies for interactions whose action flows
+  // through runVmJson — 'Check VM' sends the `doctor` command and the
+  // output dialog projects `data.reply` as its body.
+  final interactionJsonResponses = <String, Map<String, Map<String, dynamic>>>{
+    '20_vm_process_output': {
+      'doctor': {
+        'reply': '''
+quickemu --vm debian-12.conf --status debian-12
+- guest_os=linux
+- disk_img=debian-12/disk.qcow2 (64G)
+- RAM: 4G, CPU cores: 4
+- Boot: efi, Network: nat
+- Display: spice (port 5930)
+- SSH port: 2222
+VM is stopped.
+''',
+      },
+    },
+  };
+
   for (final dark in [false, true]) {
     final theme = dark ? 'dark' : 'light';
     for (final e in pages.entries) {
       testWidgets('${e.key} ($theme)', (t) async {
-        await _capture(t, _app(home: e.value, dark: dark), '${e.key}_$theme');
+        await _capture(
+          t,
+          _app(home: e.value, dark: dark),
+          '${e.key}_$theme',
+          interact: pageActions[e.key],
+        );
       });
     }
     for (final e in interactions.entries) {
@@ -595,6 +764,7 @@ VM is stopped.
             home: interactionHosts[e.key]!,
             dark: dark,
             actionResult: interactionActionResults[e.key],
+            jsonResponses: interactionJsonResponses[e.key],
             probe: interactionRunningVms.containsKey(e.key)
                 ? (FakeHostProbe()
                     ..tools.add('spicy')

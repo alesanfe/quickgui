@@ -18,6 +18,11 @@ enum ConsoleScaleMode {
 
   /// Manual factor chosen by the user — scrolls when needed.
   manual,
+
+  /// 1 framebuffer pixel = 1 *physical* device pixel (DISP-06) — on
+  /// HiDPI screens this draws the guest pixel-exact (smaller, crisp)
+  /// instead of the compositor upscaling the logical-size image.
+  devicePixels,
 }
 
 /// Persisted/display name for settings and tooltips.
@@ -27,6 +32,7 @@ String consoleScaleModeName(ConsoleScaleMode mode) => switch (mode) {
   ConsoleScaleMode.native => 'native',
   ConsoleScaleMode.integer => 'integer',
   ConsoleScaleMode.manual => 'manual',
+  ConsoleScaleMode.devicePixels => 'devicePixels',
 };
 
 /// Parses a stored mode name back — unknown values fall back to fit.
@@ -39,12 +45,14 @@ ConsoleScaleMode consoleScaleModeParse(String? name) {
 
 /// Effective scale factor and destination rect for [fbSize] inside
 /// [viewport], honouring [mode] and the user [zoom] (manual mode only).
+/// [devicePixelRatio] only matters for [ConsoleScaleMode.devicePixels].
 /// Pure — unit-tested without a widget tree.
 ({double scale, Rect dst, bool scrollable}) consoleTransform({
   required Size fbSize,
   required Size viewport,
   required ConsoleScaleMode mode,
   double zoom = 1.0,
+  double devicePixelRatio = 1.0,
 }) {
   final fw = fbSize.width <= 0 ? 1.0 : fbSize.width;
   final fh = fbSize.height <= 0 ? 1.0 : fbSize.height;
@@ -74,6 +82,12 @@ ConsoleScaleMode consoleScaleModeParse(String? name) {
     case ConsoleScaleMode.manual:
       scale = zoom.clamp(0.1, 8.0);
       scrollable = true;
+    case ConsoleScaleMode.devicePixels:
+      // Logical scale = 1/dpr ⇒ every framebuffer pixel lands on
+      // exactly one physical pixel (crisp on HiDPI, smaller picture).
+      final dpr = devicePixelRatio.clamp(0.5, 4.0);
+      scale = 1.0 / dpr;
+      scrollable = true;
   }
   final dw = fw * scale;
   final dh = fh * scale;
@@ -94,6 +108,7 @@ Offset? consolePointToFb({
   required Size viewport,
   required ConsoleScaleMode mode,
   double zoom = 1.0,
+  double devicePixelRatio = 1.0,
   Offset scrollOffset = Offset.zero,
 }) {
   final t = consoleTransform(
@@ -101,6 +116,7 @@ Offset? consolePointToFb({
     viewport: viewport,
     mode: mode,
     zoom: zoom,
+    devicePixelRatio: devicePixelRatio,
   );
   // Scrolled modes place the scaled framebuffer at the origin of the
   // scrollable child; non-scrolled modes use the centred dst rect.

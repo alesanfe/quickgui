@@ -10,14 +10,19 @@ import 'package:go_router/go_router.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:quickgui/features/activity/application/download_notification_policy.dart';
+import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
+import 'package:quickgui/shared/layout/app_breakpoints.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/notifications/providers/notification_providers.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/infrastructure/quickemu/vm_event_log.dart';
 import 'package:quickgui/infrastructure/tray/app_tray.dart';
+import 'package:quickgui/shared/providers/window_visibility_provider.dart';
+import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/dependency_warning.dart';
 import 'package:quickgui/shared/widgets/shortcuts_dialog.dart';
 
@@ -32,7 +37,10 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+// WindowListener is a class, not a mixin — the package API requires
+// mixing it in anyway (documented pattern).
+// ignore: prefer_mixin
+class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   // desktop_notifications talks to a Linux session D-Bus; on other
   // platforms constructing the client throws (no UID).
   final NotificationsClient? _notificationsClient = Platform.isLinux
@@ -43,10 +51,138 @@ class _AppShellState extends ConsumerState<AppShell> {
   AppTray? _tray;
 
   @override
+  void initState() {
+    super.initState();
+    if (Platform.isLinux || Platform.isMacOS || Platform.isWindows) {
+      windowManager.addListener(this);
+      unawaited(_setPreventClose(true));
+    }
+  }
+
+  /// MissingPluginException in tests — the plugin is absent there.
+  /// A plain async method (not `Future(...)`) so no Timer is scheduled.
+  Future<void> _setPreventClose(bool value) async {
+    try {
+      await windowManager.setPreventClose(value);
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
+    if (Platform.isLinux || Platform.isMacOS || Platform.isWindows) {
+      windowManager.removeListener(this);
+      unawaited(_setPreventClose(false));
+    }
     unawaited(_tray?.dispose() ?? Future.value());
     _notificationsClient?.close();
     super.dispose();
+  }
+
+  /// QA-05 backpressure: minimized window → pollers (metrics
+  /// sampler) skip their work — a stats poll nobody can see only
+  /// costs QMP round-trips. (window_manager 0.2.x exposes no
+  /// hide/show events — minimize is the observable hidden state.)
+  @override
+  void onWindowMinimize() =>
+      ref.read(windowHiddenProvider.notifier).apply(hidden: true);
+
+  @override
+  void onWindowRestore() =>
+      ref.read(windowHiddenProvider.notifier).apply(hidden: false);
+
+  @override
+  void onWindowFocus() =>
+      ref.read(windowHiddenProvider.notifier).apply(hidden: false);
+
+  /// LIFE-04: intercept window close while VMs run — offer
+  /// "suspend to disk & quit" so no guest state is lost, plus the
+  /// honest quit/cancel alternatives.
+  @override
+  Future<void> onWindowClose() async {
+    final running = await _runningVms();
+    if (running.isEmpty || !mounted) {
+      await windowManager.destroy();
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text(
+          context.t(
+            '{0} machine(s) still running',
+            args: ['${running.length}'],
+          ),
+        ),
+        content: Text(
+          context.t(
+            'Suspend them to disk before quitting, or quit anyway? '
+            'Quitting leaves the guests running in the background.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'cancel'),
+            child: Text(context.t('Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'quit'),
+            child: Text(context.t('Quit anyway')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'suspend'),
+            child: Text(context.t('Suspend & quit')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == 'cancel' || choice == null) return;
+    if (choice == 'suspend') {
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            content: Row(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(width: 16),
+                Text(context.t('Saving VM state…')),
+              ],
+            ),
+          ),
+        ),
+      );
+      for (final vm in running) {
+        try {
+          await runVmAction(ref.read(backendProvider), 'suspend', [
+            '--vm',
+            '$vm.conf',
+            '--suspend',
+          ]);
+        } catch (_) {
+          /* best-effort — the journal records failures */
+        }
+      }
+    }
+    await windowManager.destroy();
+  }
+
+  /// VMs with a live pidfile under `workdir/name/name.pid`.
+  Future<List<String>> _runningVms() async {
+    final dir = ref.read(workingDirectoryProvider);
+    if (dir.isEmpty) return const [];
+    final probe = ref.read(hostProbeProvider);
+    final out = <String>[];
+    for (final e in Directory(dir).listSync()) {
+      if (e is! Directory) continue;
+      final name = e.path.split('/').last;
+      final pidFile = File('${e.path}/$name.pid');
+      if (!pidFile.existsSync()) continue;
+      final pid = int.tryParse(pidFile.readAsStringSync().trim());
+      if (pid != null && await probe.isPidAlive(pid)) out.add(name);
+    }
+    return out;
   }
 
   /// Fires a desktop notification when a download reaches a terminal
@@ -97,6 +233,43 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   /// Fires a desktop notification for backend journal events (QG-080):
   /// VM started/stopped/crashed, operation outcomes, snapshot/backup
+  /// Notification title msgid → localized text. Literal `context.t()`
+  /// arms keep every msgid visible to the i18n extractor — the policy
+  /// produces msgids, it cannot translate them itself.
+  static String _notifyTitle(BuildContext context, String msgid) =>
+      switch (msgid) {
+        'Machine started' => context.t('Machine started'),
+        'Machine stopped' => context.t('Machine stopped'),
+        'Machine crashed' => context.t('Machine crashed'),
+        'Machine paused' => context.t('Machine paused'),
+        'Machine resumed' => context.t('Machine resumed'),
+        'Machine deleted' => context.t('Machine deleted'),
+        'Operation finished' => context.t('Operation finished'),
+        'Operation failed' => context.t('Operation failed'),
+        'Snapshot finished' => context.t('Snapshot finished'),
+        'Backup problem' => context.t('Backup problem'),
+        'Guest agent lost' => context.t('Guest agent lost'),
+        'Low disk space' => context.t('Low disk space'),
+        _ => msgid,
+      };
+
+  /// Notification body msgid → localized text (`{0}` args preserved).
+  static String _notifyBody(
+    BuildContext context,
+    String msgid,
+    List<String> args,
+  ) => switch (msgid) {
+    '{0} stopped unexpectedly. Open Activity for details.' => context.t(
+      '{0} stopped unexpectedly. Open Activity for details.',
+      args: args,
+    ),
+    'The host is running low on disk space.' => context.t(
+      'The host is running low on disk space.',
+    ),
+    '{0}' => context.t('{0}', args: args),
+    _ => context.t(msgid, args: args),
+  };
+
   /// results, guest-agent loss and low disk space. The policy filters
   /// and groups before anything reaches the desktop (QG-081).
   void _onVmEvent(VmEvent event) {
@@ -114,8 +287,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       runZonedGuarded(() async {
         try {
           await client.notify(
-            context.t(request.titleKey),
-            body: context.t(request.bodyKey, args: request.bodyArgs),
+            _notifyTitle(context, request.titleKey),
+            body: _notifyBody(context, request.bodyKey, request.bodyArgs),
             appName: 'Quickgui',
             expireTimeoutMs: request.urgent ? 30000 : 10000,
           );
@@ -198,8 +371,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     _syncWindowTitle(context, selected);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 650;
-        final expanded = constraints.maxWidth >= 1100;
+        final wide = AppBreakpoints.isMediumUp(constraints.maxWidth);
+        final expanded = AppBreakpoints.isWide(constraints.maxWidth);
         // Title exposes the section name to semantics/task switchers;
         // _syncWindowTitle mirrors it on the native window chrome.
         final body = Title(
@@ -214,7 +387,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ],
           ),
         );
-        // Ctrl+1..6 jumps between the six sections from anywhere in the
+        // Ctrl+1..N jumps between the sections from anywhere in the
         // app — section keys are not consumed by text fields, so they
         // bubble up to this root-level binding.
         return CallbackShortcuts(

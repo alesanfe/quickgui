@@ -132,10 +132,11 @@ class UnixSocketApiTransport implements ApiTransport {
       socket.add(utf8.encode(buf.toString()));
       if (body != null) socket.add(utf8.encode(body));
       await socket.flush();
-      final raw = await socket.fold<List<int>>(
-        <int>[],
-        (acc, chunk) => acc..addAll(chunk),
-      );
+      // The daemon honours `Connection: close`; the timeout also bounds
+      // a non-conforming peer that would otherwise keep the read open.
+      final raw = await socket
+          .timeout(const Duration(seconds: 15))
+          .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk));
       return parseHttpResponse(utf8.decode(raw));
     } finally {
       await socket.close();
@@ -189,8 +190,15 @@ class ApiEndpointDiscovery {
   static const defaultPort = 8490;
 
   /// Candidate transports in preference order: explicit socket env,
-  /// runtime-dir socket, data-dir socket, then loopback TCP.
-  List<ApiTransport> candidates({String? dataDir, Map<String, String>? env}) {
+  /// runtime-dir socket, data-dir socket, then loopback TCP. A
+  /// configured [remote] endpoint (`host[:port]`, scheme stripped)
+  /// is probed first — a remote daemon answers before local ones.
+  List<ApiTransport> candidates({
+    String? dataDir,
+    Map<String, String>? env,
+    String? remote,
+  }) {
+    final remoteTransport = parseRemoteEndpoint(remote);
     final e = env ?? Platform.environment;
     final paths = <String>[
       if (e[socketEnv] case final p? when p.isNotEmpty) p,
@@ -200,9 +208,32 @@ class ApiEndpointDiscovery {
       '/run/quickemu/api.sock',
     ];
     return [
+      ?remoteTransport,
       for (final p in paths) UnixSocketApiTransport(p),
       HttpApiTransport('127.0.0.1', defaultPort),
     ];
+  }
+
+  /// Parses `host[:port]` / `http(s)://host[:port]` into an HTTP
+  /// transport. Returns null on empty/garbage input — an unparsable
+  /// setting must not break local discovery.
+  static ApiTransport? parseRemoteEndpoint(String? raw) {
+    if (raw == null) return null;
+    var s = raw.trim();
+    if (s.isEmpty) return null;
+    s = s
+        .replaceFirst(RegExp('^https?://'), '')
+        .replaceAll(RegExp(r'/.*$'), '');
+    if (s.isEmpty) return null;
+    final i = s.lastIndexOf(':');
+    if (i >= 0) {
+      final port = int.tryParse(s.substring(i + 1));
+      final host = s.substring(0, i);
+      if (port != null && port > 0 && port <= 65535 && host.isNotEmpty) {
+        return HttpApiTransport(host, port);
+      }
+    }
+    return HttpApiTransport(s, defaultPort);
   }
 }
 

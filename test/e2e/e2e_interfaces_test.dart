@@ -51,6 +51,10 @@ Future<void> open(
         ),
         osIconsProvider.overrideWithValue({}),
         osCatalogueProvider.overrideWithValue(Future.value([])),
+        // The manifest asset can't load inside FakeAsync — declare
+        // "no manifest" so diagnosticsProvider doesn't wait out its
+        // timeout; skew detection is covered by dedicated tests.
+        capabilityManifestProvider.overrideWith((ref) async => null),
       ],
       child: testApp(home: Scaffold(body: home)),
     ),

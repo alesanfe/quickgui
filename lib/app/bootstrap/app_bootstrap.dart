@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -19,6 +20,11 @@ import 'package:quickgui/features/settings/domain/settings_state.dart';
 import 'package:quickgui/features/settings/providers/settings_providers.dart';
 import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/core/telemetry/perf_reporter.dart';
+import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
+import 'package:quickgui/infrastructure/app_paths.dart';
+import 'package:quickgui/core/logging/file_log_sink.dart';
+import 'package:quickgui/core/logging/app_logging.dart';
+import 'package:quickgui/infrastructure/settings/json_preferences_repository.dart';
 import 'package:quickgui/infrastructure/settings/shared_preferences_repository.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/process/system_process_runner.dart';
@@ -30,6 +36,13 @@ import 'package:quickgui/features/catalog/infrastructure/os_icon_assets.dart';
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
   PerfReporter.install();
+
+  // OBS-1801: persist structured logs under the app-data dir so they
+  // survive restarts. Best-effort — a read-only home disables file
+  // logging silently inside FileLogSink.
+  LogStore.sink = FileLogSink(
+    File(p.join(appDataDir(), 'logs', 'quickgui.log')),
+  ).add;
 
   // Only a minimum size is enforced; the window stays resizable so lists,
   // dialogs and the config editor can use larger screens.
@@ -75,7 +88,15 @@ Future<void> bootstrap() async {
 
   // Load persisted settings before the first frame so theme and locale
   // are correct immediately (no FutureBuilder flash in App).
-  final prefs = SharedPreferencesRepository();
+  // PLAT-06: with QUICKGUI_PROFILE set the prefs live under
+  // profiles/<name>/ — the plugin cannot be redirected at runtime,
+  // so a file-backed repository reads the same JSON layout there.
+  final profile = Platform.environment['QUICKGUI_PROFILE'];
+  final prefs = (profile != null && profile.isNotEmpty)
+      ? JsonFilePreferencesRepository(
+          File(p.join(appDataDir(), 'shared_preferences.json')),
+        )
+      : SharedPreferencesRepository() as PreferencesRepository;
   final loaded = await LoadSettings(
     prefs,
     supportedLocales: supportedLocales,

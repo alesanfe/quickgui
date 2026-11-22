@@ -75,6 +75,7 @@ void main() {
     'runner injects the working dir and honours per-call override',
     () async {
       final inner = FakeProcessRunner();
+      inner.results['ls'] = ProcessResult(0, 0, '', '');
       final runner = WorkingDirectoryRunner(inner, () => sandbox.path);
       await runner.run('ls', []);
       await runner.run('ls', [], workingDirectory: '/other');

@@ -5,6 +5,7 @@ import 'package:quickgui/app/localization/supported_locales.dart';
 import 'package:quickgui/app/theme/app_theme.dart';
 import 'package:quickgui/app/router/app_router.dart';
 import 'package:quickgui/features/settings/providers/settings_providers.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 
 import 'package:quickgui/app/localization/quickgui_localizations_delegate.dart';
 
@@ -19,11 +20,21 @@ class App extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final uiPrefs = ref.watch(uiPreferencesProvider);
     return MaterialApp.router(
       routerConfig: ref.watch(appRouterProvider),
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: uiPrefs.highContrast
+          ? AppTheme.highContrast(dark: false)
+          : AppTheme.light(),
+      darkTheme: uiPrefs.highContrast
+          ? AppTheme.highContrast(dark: true)
+          : AppTheme.dark(),
       themeMode: settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(uiPrefs.fontScale)),
+        child: child ?? const SizedBox.shrink(),
+      ),
       supportedLocales: supportedLocales.map(
         (s) => s.contains('_')
             ? Locale(s.split('_')[0], s.split('_')[1])

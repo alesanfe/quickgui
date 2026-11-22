@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:quickgui/features/machines/application/ports/proc.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
+import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
@@ -17,13 +19,24 @@ import 'package:quickgui/shared/providers/preferences_providers.dart';
 /// Snapshot of the activity centre: in-flight operations plus the
 /// persisted history of finished ones.
 class ActivityState {
-  const ActivityState({this.active = const [], this.history = const []});
+  const ActivityState({
+    this.active = const [],
+    this.history = const [],
+    this.degradedStreams = const {},
+  });
 
   /// Currently running/cancelling operations, newest first.
   final List<AppOperation> active;
 
   /// Finished operations, newest first (bounded).
   final List<OperationHistoryEntry> history;
+
+  /// ACT-002: targets whose `--op-watch` push stream died while ops
+  /// were still in flight. Live progress pauses for these targets —
+  /// ops still complete via their own futures — and the activity
+  /// centre surfaces the degradation instead of pretending the stream
+  /// is healthy. Self-heals via bounded auto-resubscribe.
+  final Set<String> degradedStreams;
 
   int get runningCount =>
       active.where((o) => o.state.isBusy || o.state is OperationRunning).length;
@@ -37,14 +50,61 @@ class ActivityState {
 /// [prefActiveOperations] so a crash/restart can mark them interrupted
 /// instead of silently losing them.
 class ActivityController extends Notifier<ActivityState> {
-  static const _historyLimit = 100;
+  /// Fallback bounds used until [_restore] reads the persisted policy —
+  /// they match the UiPreferences defaults so behaviour is identical
+  /// for users who never opened the setting.
+  static const _defaultRetentionDays = 30;
+  static const _defaultMaxEntries = 100;
 
   var _seq = 0;
+  int _retentionDays = _defaultRetentionDays;
+  int _maxEntries = _defaultMaxEntries;
+
+  /// ACT-001: history bounding — age window then entry cap, applied
+  /// uniformly to every write path (restore, update, record, persist).
+  List<OperationHistoryEntry> _boundedHistory(
+    List<OperationHistoryEntry> entries,
+  ) => applyActivityRetention(
+    entries,
+    maxEntries: _maxEntries,
+    retentionDays: _retentionDays,
+    now: DateTime.now(),
+  );
+
+  /// Live retention update from Settings — re-applies the policy to
+  /// the in-memory history immediately (shrinking settings prune now,
+  /// growing ones only stop future pruning).
+  void configureRetention({required int days, required int maxEntries}) {
+    _retentionDays = days < 0 ? 0 : days;
+    _maxEntries = maxEntries < 1 ? 1 : maxEntries;
+    final bounded = _boundedHistory(state.history);
+    if (bounded.length != state.history.length) {
+      state = ActivityState(
+        active: state.active,
+        history: bounded,
+        degradedStreams: state.degradedStreams,
+      );
+    }
+    unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
+  }
 
   @override
   ActivityState build() {
+    ref.onDispose(_disposeWatches);
     unawaitedLogged(_restore(), AppLog.preferences, 'restore activity');
     return const ActivityState();
+  }
+
+  void _disposeWatches() {
+    for (final sub in _watchSubs.values) {
+      unawaited(sub.cancel());
+    }
+    _watchSubs.clear();
+    for (final timer in _watchRetryTimers.values) {
+      timer.cancel();
+    }
+    _watchRetryTimers.clear();
+    _watchAttempts.clear();
   }
 
   Future<void> _restore() async {
@@ -55,9 +115,11 @@ class ActivityController extends Notifier<ActivityState> {
         await prefs.getAs<List<String>>(prefActiveOperations) ?? const [];
     final history = <OperationHistoryEntry>[
       for (final raw in historyRaw) ?_decode(raw),
-      // Operations that were still running when the app last exited can
-      // never resume: their host process is gone or orphaned. Surface
-      // them as interrupted so the user knows.
+    ]..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+    // Operations that were still running when the app last exited can
+    // never resume: their host process is gone or orphaned. Surface
+    // them as interrupted so the user knows.
+    final orphans = <OperationHistoryEntry>[
       for (final raw in orphanedRaw)
         if (_decode(raw) case final e?)
           OperationHistoryEntry(
@@ -68,15 +130,30 @@ class ActivityController extends Notifier<ActivityState> {
             status: OperationStatus.interrupted,
             message: e.message,
           ),
-    ]..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+    ];
+    // ACT-001: the persisted policy is the source of truth — read the
+    // raw keys here (not UiPreferences state) so restore never races
+    // the settings loader. Orphaned ops are recovery notices, not
+    // finished work: they bypass the age window (a crash days ago is
+    // still news) but stay under the entry cap for hygiene.
+    _retentionDays =
+        await prefs.getAs<int>(prefActivityRetentionDays) ??
+        _defaultRetentionDays;
+    _maxEntries =
+        await prefs.getAs<int>(prefActivityMaxEntries) ?? _defaultMaxEntries;
+    final bounded = [..._boundedHistory(history), ...orphans.take(_maxEntries)]
+      ..sort((a, b) => b.completedAt.compareTo(a.completedAt));
     await prefs.set(prefActiveOperations, const <String>[]);
     await prefs.set(prefActivityHistory, [
-      for (final e in history.take(_historyLimit)) jsonEncode(e.toJson()),
+      for (final e in bounded) jsonEncode(e.toJson()),
     ]);
     if (!ref.mounted) return;
+    // `bounded` is already policy-filtered; entries that landed during
+    // the async gap went through the bounded write paths — only the
+    // count cap is still owed here.
     state = ActivityState(
       active: state.active,
-      history: [...state.history, ...history].take(_historyLimit).toList(),
+      history: [...state.history, ...bounded].take(_maxEntries).toList(),
     );
     unawaitedLogged(reconcile(), AppLog.preferences, 'reconcile activity');
   }
@@ -103,7 +180,7 @@ class ActivityController extends Notifier<ActivityState> {
         final opId = entry.backendOperationId;
         if (opId != null) {
           final op = await backend.operationStatus(entry.target, opId);
-          resolved = switch ('${op?['state']}') {
+          resolved = switch ('${op?.state}') {
             'completed' || 'succeeded' => OperationStatus.succeeded,
             'failed' => OperationStatus.failed,
             'cancelled' => OperationStatus.cancelled,
@@ -112,7 +189,7 @@ class ActivityController extends Notifier<ActivityState> {
         }
         if (resolved == null) {
           final vm = await backend.inspectVirtualMachine(entry.target);
-          final vmState = '${vm['state']}';
+          final vmState = '${vm.state}';
           resolved = switch (entry.kind) {
             OperationKind.start when vmState == 'running' =>
               OperationStatus.succeeded,
@@ -144,7 +221,11 @@ class ActivityController extends Notifier<ActivityState> {
       }
     }
     if (!changed || !ref.mounted) return;
-    state = ActivityState(active: state.active, history: history);
+    state = ActivityState(
+      active: state.active,
+      history: history,
+      degradedStreams: state.degradedStreams,
+    );
     unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
   }
 
@@ -180,6 +261,7 @@ class ActivityController extends Notifier<ActivityState> {
     state = ActivityState(
       active: [op, ...state.active],
       history: state.history,
+      degradedStreams: state.degradedStreams,
     );
     unawaitedLogged(_persistActive(), AppLog.preferences, 'persist active ops');
     // Push stream: op-state events keep this op's progress live
@@ -225,6 +307,17 @@ class ActivityController extends Notifier<ActivityState> {
                 ),
           output: output,
         );
+      } else if (result is Result<Object?>) {
+        // Use-case Results (StartVm/StopVm/...) carry typed errors —
+        // an Err must land in history as failed, not as a silent
+        // success (chaos pass, VISTA-040).
+        update(operation, switch (result) {
+          Err(:final failure) => OperationState.failed(
+            code: failure.code,
+            message: failure.message,
+          ),
+          _ => const OperationState.succeeded(null),
+        });
       } else {
         // Structured (runVmJson) results: reaching this point means the
         // envelope said success — failures always arrive as AppFailure.
@@ -265,40 +358,144 @@ class ActivityController extends Notifier<ActivityState> {
   /// Subscribes to the backend's push stream (`--op-watch`) so live
   /// ops update without polling op-list. Events carry the op state
   /// file; we map them onto the matching in-flight AppOperation.
-  StreamSubscription<Map<String, dynamic>>? _watchSub;
+  ///
+  /// ACT-002: one subscription per target (the old single `_watchSub`
+  /// meant only the first VM ever got push updates), plus an explicit
+  /// degraded state — a dead stream pauses live progress but never
+  /// the ops themselves, which still complete via their futures.
+  final Map<String, StreamSubscription<OperationEntry>> _watchSubs = {};
+  final Map<String, Timer> _watchRetryTimers = {};
+  final Map<String, int> _watchAttempts = {};
+  static const _maxWatchAttempts = 3;
+
+  /// Retry backoff base (× attempt number). Public so tests can shrink
+  /// it — production keeps the 2s default.
+  Duration watchRetryDelay = const Duration(seconds: 2);
+
+  bool _hasActiveOpsFor(String target) =>
+      state.active.any((op) => op.target == target);
+
+  /// Registers interest in [target]'s op stream — called when an op
+  /// starts. A new registration begins a fresh watch episode: the
+  /// retry budget resets and any degraded mark clears (the next data
+  /// event re-proves health; the first failure re-marks it).
   void startOperationWatch(String target) {
-    ref.onDispose(() => _watchSub?.cancel());
-    _watchSub ??= ref.read(backendProvider).watchOperations(target).listen((
-      opState,
-    ) {
-      final opId = opState['operationId'];
-      final progress = opState['progress'];
-      final st = opState['state'];
-      for (final op in state.active) {
-        if (op.backendOperationId != opId) continue;
-        if (st == 'completed' || st == 'failed' || st == 'cancelled') {
-          update(op, switch (st) {
-            'completed' => const OperationSucceeded<Object?>(null),
-            'cancelled' => const OperationCancelled(),
-            _ => OperationFailed(
-              code: 'backend.op_failed',
-              message: 'op failed: ${opState['error'] ?? 'unknown'}',
-            ),
-          });
-        } else if (progress is num) {
-          op.state = OperationRunning(progress: progress / 100);
-        }
+    _watchAttempts.remove(target);
+    _watchRetryTimers.remove(target)?.cancel();
+    _setWatchDegraded(target, degraded: false);
+    _subscribeWatch(target);
+  }
+
+  void _subscribeWatch(String target) {
+    if (_watchSubs.containsKey(target)) return;
+    _watchSubs[target] = ref
+        .read(backendProvider)
+        .watchOperations(target)
+        .listen(
+          (opState) {
+            _watchAttempts[target] = 0;
+            _setWatchDegraded(target, degraded: false);
+            final opId = opState.operationId;
+            final progress = opState.progress;
+            final st = opState.state;
+            for (final op in state.active) {
+              if (op.backendOperationId != opId) continue;
+              if (st == 'completed' || st == 'failed' || st == 'cancelled') {
+                update(op, switch (st) {
+                  'completed' => const OperationSucceeded<Object?>(null),
+                  'cancelled' => const OperationCancelled(),
+                  _ => OperationFailed(
+                    code: 'backend.op_failed',
+                    message: 'op failed: ${opState.error ?? 'unknown'}',
+                  ),
+                });
+              } else if (progress is num) {
+                op.state = OperationRunning(progress: progress / 100);
+              }
+            }
+          },
+          onError: (_) => _onWatchEnded(target),
+          onDone: () => _onWatchEnded(target),
+          cancelOnError: false,
+        );
+  }
+
+  /// The stream ended (error or clean close) while ops may still be
+  /// in flight. With nothing in flight there is nothing to watch —
+  /// tear the state down entirely; otherwise mark degraded and retry
+  /// with a bounded backoff.
+  void _onWatchEnded(String target) {
+    if (!ref.mounted) return;
+    _watchSubs.remove(target);
+    if (!_hasActiveOpsFor(target)) {
+      _teardownWatchState(target);
+      return;
+    }
+    _setWatchDegraded(target, degraded: true);
+    _scheduleWatchRetry(target);
+  }
+
+  void _scheduleWatchRetry(String target) {
+    final attempts = (_watchAttempts[target] ?? 0) + 1;
+    _watchAttempts[target] = attempts;
+    if (attempts > _maxWatchAttempts) return;
+    _watchRetryTimers[target]?.cancel();
+    _watchRetryTimers[target] = Timer(watchRetryDelay * attempts, () {
+      _watchRetryTimers.remove(target);
+      if (!ref.mounted ||
+          _watchSubs.containsKey(target) ||
+          !_hasActiveOpsFor(target)) {
+        return;
       }
-    }, onError: (_) => _watchSub = null); // stream died: polling still works
+      _subscribeWatch(target);
+    });
+  }
+
+  /// Drops every watch artifact for [target] once no in-flight op
+  /// references it — the push process must not outlive its purpose.
+  void _maybeTeardownWatch(String target) {
+    if (_hasActiveOpsFor(target)) return;
+    _teardownWatchState(target);
+  }
+
+  void _teardownWatchState(String target) {
+    unawaited(_watchSubs.remove(target)?.cancel() ?? Future.value());
+    _watchRetryTimers.remove(target)?.cancel();
+    _watchAttempts.remove(target);
+    _setWatchDegraded(target, degraded: false);
+  }
+
+  void _setWatchDegraded(String target, {required bool degraded}) {
+    if (!ref.mounted) return;
+    final has = state.degradedStreams.contains(target);
+    if (degraded == has) return;
+    final next = {...state.degradedStreams};
+    if (degraded) {
+      next.add(target);
+    } else {
+      next.remove(target);
+    }
+    state = ActivityState(
+      active: state.active,
+      history: state.history,
+      degradedStreams: next,
+    );
   }
 
   /// Updates progress/state of an in-flight operation.
-  void update(AppOperation op, OperationState<Object?> next, {String? output}) {
+  void update(
+    AppOperation op,
+    OperationState<Object?> next, {
+    String? output,
+    // Testability seam: fixtures stamp a fixed instant so golden
+    // captures render a stable 'completed' timestamp.
+    DateTime? at,
+  }) {
     if (op.isTerminal) return;
     op.state = next;
     if (output != null) op.output = output;
     if (next.isTerminal) {
-      op.completedAt = DateTime.now();
+      op.completedAt = at ?? DateTime.now();
       final status = switch (next) {
         OperationSucceeded() => OperationStatus.succeeded,
         OperationCancelled() => OperationStatus.cancelled,
@@ -338,14 +535,18 @@ class ActivityController extends Notifier<ActivityState> {
       final deduped = _mergeDuplicateFailure(state.history, newEntry);
       state = ActivityState(
         active: state.active.where((o) => o.id != op.id).toList(),
-        history: (deduped ?? [newEntry, ...state.history])
-            .take(_historyLimit)
-            .toList(),
+        history: _boundedHistory(deduped ?? [newEntry, ...state.history]),
+        degradedStreams: state.degradedStreams,
       );
+      _maybeTeardownWatch(op.target);
       unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
     } else {
       // New list instance so Riverpod notifies listeners.
-      state = ActivityState(active: [...state.active], history: state.history);
+      state = ActivityState(
+        active: [...state.active],
+        history: state.history,
+        degradedStreams: state.degradedStreams,
+      );
     }
   }
 
@@ -364,7 +565,8 @@ class ActivityController extends Notifier<ActivityState> {
     final now = DateTime.now();
     state = ActivityState(
       active: state.active,
-      history: [
+      degradedStreams: state.degradedStreams,
+      history: _boundedHistory([
         OperationHistoryEntry(
           id: '${now.microsecondsSinceEpoch}-${_seq++}',
           kind: kind,
@@ -379,7 +581,7 @@ class ActivityController extends Notifier<ActivityState> {
           retryOf: retryOf,
         ),
         ...state.history,
-      ].take(_historyLimit).toList(),
+      ]),
     );
     unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
   }
@@ -421,7 +623,11 @@ class ActivityController extends Notifier<ActivityState> {
     if (idx < 0) return;
     final history = [...state.history];
     history[idx] = history[idx].copyWith(lifecycle: lifecycle);
-    state = ActivityState(active: state.active, history: history);
+    state = ActivityState(
+      active: state.active,
+      history: history,
+      degradedStreams: state.degradedStreams,
+    );
     unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
   }
 
@@ -533,7 +739,9 @@ class ActivityController extends Notifier<ActivityState> {
     state = ActivityState(
       active: state.active.where((o) => o.id != op.id).toList(),
       history: state.history,
+      degradedStreams: state.degradedStreams,
     );
+    _maybeTeardownWatch(op.target);
     unawaitedLogged(_persistActive(), AppLog.preferences, 'persist active ops');
   }
 
@@ -545,14 +753,17 @@ class ActivityController extends Notifier<ActivityState> {
   }
 
   void clearHistory() {
-    state = ActivityState(active: state.active);
+    state = ActivityState(
+      active: state.active,
+      degradedStreams: state.degradedStreams,
+    );
     unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
   }
 
   Future<void> _persist() async {
     final prefs = ref.read(preferencesRepositoryProvider);
     await prefs.set(prefActivityHistory, [
-      for (final e in state.history.take(_historyLimit)) jsonEncode(e.toJson()),
+      for (final e in _boundedHistory(state.history)) jsonEncode(e.toJson()),
     ]);
     await _persistActive();
   }
@@ -584,6 +795,18 @@ final activityProvider = NotifierProvider<ActivityController, ActivityState>(
 final runningOperationsProvider = Provider<int>(
   (ref) => ref.watch(activityProvider).runningCount,
 );
+
+/// The in-flight operation occupying `target`, if any — lets list rows
+/// show their own busy state instead of a global "app busy" flag
+/// (MACH-03).
+final Provider<AppOperation?> Function(String) busyOperationProvider =
+    Provider.family<AppOperation?, String>(
+      (ref, target) => ref
+          .watch(activityProvider)
+          .active
+          .where((op) => op.target == target && op.state.isBusy)
+          .firstOrNull,
+    );
 
 /// History entries filtered to a single VM/entity target.
 final Provider<List<OperationHistoryEntry>> Function(String)

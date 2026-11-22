@@ -32,6 +32,58 @@ class VmHealthCard extends ConsumerWidget {
         HealthLevel.bad => (Icons.error_outline, scheme.error),
       };
 
+  /// Check kind → localized label. Exhaustive on the enum — a new
+  /// [HealthCheckKind] fails to compile here until it gets a msgid.
+  static String _checkLabel(BuildContext context, HealthCheckKind kind) =>
+      switch (kind) {
+        HealthCheckKind.machineState => context.t('Machine state'),
+        HealthCheckKind.guestAgent => context.t('Guest agent'),
+        HealthCheckKind.forwardedPorts => context.t('Forwarded ports'),
+        HealthCheckKind.hostDiskSpace => context.t('Host disk space'),
+        HealthCheckKind.recentIssues => context.t('Recent issues'),
+      };
+
+  /// Check detail → localized text (with `{0}` args intact). Also
+  /// exhaustive — [HealthDetail] values cannot leak through
+  /// untranslated.
+  static String _checkDetail(
+    BuildContext context,
+    HealthDetail detail,
+    List<String>? args,
+  ) => switch (detail) {
+    HealthDetail.stateStale => context.t(
+      'Stale — the process exited unexpectedly.',
+    ),
+    HealthDetail.stateRunning => context.t('Running'),
+    HealthDetail.statePaused => context.t('Paused'),
+    HealthDetail.stateStopped => context.t('Stopped'),
+    HealthDetail.agentReady => context.t(
+      'Answering — network details available.',
+    ),
+    HealthDetail.agentNoAddress => context.t('Up, but no network address yet.'),
+    HealthDetail.agentMissing => context.t(
+      'Not answering — qemu-guest-agent missing or stopped.',
+    ),
+    HealthDetail.agentUnsupported => context.t(
+      'This backend cannot query the agent.',
+    ),
+    HealthDetail.portsRegistered => context.t(
+      'SPICE/SSH port forwards registered.',
+    ),
+    HealthDetail.portsMissing => context.t(
+      'No forwarded ports registered yet.',
+    ),
+    HealthDetail.diskUnknown => context.t('Free space unknown.'),
+    HealthDetail.diskFree => context.t('{0} GiB free.', args: args),
+    HealthDetail.issuesNone => context.t(
+      'No crashes or failed operations in the last 24 h.',
+    ),
+    HealthDetail.issuesAttention => context.t(
+      '{0} journal event(s) need attention (24 h).',
+      args: args,
+    ),
+  };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final agent = ref.watch(guestIpProvider(confPath)).asData?.value.status;
@@ -66,9 +118,9 @@ class VmHealthCard extends ConsumerWidget {
                 return ListTile(
                   dense: true,
                   leading: Icon(icon, color: color, size: 20),
-                  title: Text(context.t(check.label)),
+                  title: Text(_checkLabel(context, check.kind)),
                   subtitle: Text(
-                    context.t(check.detail, args: check.detailArgs),
+                    _checkDetail(context, check.detail, check.detailArgs),
                   ),
                 );
               },

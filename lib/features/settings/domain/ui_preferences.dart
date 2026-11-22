@@ -7,6 +7,15 @@ class UiPreferences {
     this.notifyOnComplete = true,
     this.confirmRiskyActions = true,
     this.advancedConfig = false,
+    this.vmDefaultRam = '',
+    this.vmDefaultCpuCores = '',
+    this.vmDefaultDiskSize = '',
+    this.fontScale = 1.0,
+    this.highContrast = false,
+    this.liveThumbnails = true,
+    this.idlePauseMinutes = 0,
+    this.activityRetentionDays = 30,
+    this.activityMaxEntries = 100,
   });
 
   /// Machines list refresh period (seconds).
@@ -24,12 +33,50 @@ class UiPreferences {
   /// Default the VM settings page to the advanced editor.
   final bool advancedConfig;
 
+  /// Default RAM for new machines ('' = quickemu default, e.g. '4G').
+  final String vmDefaultRam;
+
+  /// Default vCPU count for new machines ('' = quickemu default).
+  final String vmDefaultCpuCores;
+
+  /// Default disk size for new machines ('' = quickemu default).
+  final String vmDefaultDiskSize;
+
+  /// Global text scale factor (accessibility zoom).
+  final double fontScale;
+
+  /// Black/white high-contrast theme for low vision.
+  final bool highContrast;
+
+  /// Live console thumbnails in the machine list.
+  final bool liveThumbnails;
+
+  /// Auto-pause running machines idle for this many minutes
+  /// (0 = disabled).
+  final int idlePauseMinutes;
+
+  /// Days a finished operation stays in Activity history
+  /// (0 = keep until the user clears it).
+  final int activityRetentionDays;
+
+  /// Hard cap on persisted history entries.
+  final int activityMaxEntries;
+
   UiPreferences copyWith({
     int? refreshIntervalSeconds,
     String? preferredViewer,
     bool? notifyOnComplete,
     bool? confirmRiskyActions,
     bool? advancedConfig,
+    String? vmDefaultRam,
+    String? vmDefaultCpuCores,
+    String? vmDefaultDiskSize,
+    double? fontScale,
+    bool? highContrast,
+    bool? liveThumbnails,
+    int? idlePauseMinutes,
+    int? activityRetentionDays,
+    int? activityMaxEntries,
   }) => UiPreferences(
     refreshIntervalSeconds:
         refreshIntervalSeconds ?? this.refreshIntervalSeconds,
@@ -37,5 +84,14 @@ class UiPreferences {
     notifyOnComplete: notifyOnComplete ?? this.notifyOnComplete,
     confirmRiskyActions: confirmRiskyActions ?? this.confirmRiskyActions,
     advancedConfig: advancedConfig ?? this.advancedConfig,
+    vmDefaultRam: vmDefaultRam ?? this.vmDefaultRam,
+    vmDefaultCpuCores: vmDefaultCpuCores ?? this.vmDefaultCpuCores,
+    vmDefaultDiskSize: vmDefaultDiskSize ?? this.vmDefaultDiskSize,
+    fontScale: fontScale ?? this.fontScale,
+    highContrast: highContrast ?? this.highContrast,
+    liveThumbnails: liveThumbnails ?? this.liveThumbnails,
+    idlePauseMinutes: idlePauseMinutes ?? this.idlePauseMinutes,
+    activityRetentionDays: activityRetentionDays ?? this.activityRetentionDays,
+    activityMaxEntries: activityMaxEntries ?? this.activityMaxEntries,
   );
 }

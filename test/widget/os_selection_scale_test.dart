@@ -71,6 +71,19 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -40000));
     await tester.pump();
     expect(tester.takeException(), isNull);
+    // Scrolled to the bottom — the built-row count stays bounded:
+    // virtualization, not a 950-widget tree (VISTA-040 perf pass).
+    // Lazy rows don't exist until scrolled into view — scrollUntilVisible
+    // iterates instead of requiring a pre-built target.
+    await tester.scrollUntilVisible(
+      find.text('OS-949'),
+      500,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 300,
+    );
+    await tester.pump();
+    expect(find.byType(ListTile).evaluate().length, lessThan(30));
+    expect(find.text('OS-0'), findsNothing);
   });
 
   testWidgets('search filters a large catalogue including duplicates', (

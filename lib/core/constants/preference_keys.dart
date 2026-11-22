@@ -5,13 +5,39 @@ const String prefDownloadHistory = 'downloadHistory';
 const String prefActivityHistory = 'activityHistory';
 const String prefActiveOperations = 'activeOperations';
 const String prefActivityFilters = 'activityFilters';
+
+/// ACT-001: finished-operation history retention — days (0 = keep
+/// until cleared) and hard entry cap. Applied by ActivityController on
+/// restore and every persist.
+const String prefActivityRetentionDays = 'activityRetentionDays';
+const String prefActivityMaxEntries = 'activityMaxEntries';
 const String prefQuickemuApiToken = 'quickemuApiToken';
+
+/// Remote `quickemu-api` endpoint (`host` or `host:port`, optional
+/// http:// prefix) — manages VMs on another machine like
+/// virt-manager's qemu+ssh URIs. Plain HTTP + bearer token; the UI
+/// copy recommends an SSH tunnel for untrusted networks.
+const String prefQuickemuApiEndpoint = 'quickemuApiEndpoint';
 const String prefVmTags = 'vmTags';
+const String prefCollapsedGroups = 'collapsedGroups';
+const String prefLiveThumbnails = 'liveThumbnails';
+const String prefUiFontScale = 'uiFontScale';
 const String prefRefreshIntervalSeconds = 'refreshIntervalSeconds';
 const String prefPreferredViewer = 'preferredViewer';
 const String prefNotifyOnComplete = 'notifyOnComplete';
 const String prefVmNotifications = 'vmNotifications';
 const String prefConfirmRiskyActions = 'confirmRiskyActions';
+const String prefVmDefaultRam = 'vmDefaultRam';
+const String prefVmDefaultCpuCores = 'vmDefaultCpuCores';
+const String prefVmDefaultDiskSize = 'vmDefaultDiskSize';
+
+/// Last update-check outcome text shown under the Settings tile —
+/// persisted so a failed check is still visible on the next launch.
+const String prefLastUpdateCheck = 'lastUpdateCheck';
+
+/// PLAT-04: release channel for the updater — 'stable' (default,
+/// GitHub /latest) or 'beta' (newest non-draft incl. prereleases).
+const String prefUpdateChannel = 'updateChannel';
 const String prefAdvancedConfig = 'advancedConfig';
 
 /// Whether the first-run onboarding hint has been shown.
@@ -25,3 +51,35 @@ const String prefConsoleClipboardSync = 'consoleClipboardSync';
 
 /// Console scale mode prefix — stored per VM as `'$prefConsoleScaleMode<vm>'`.
 const String prefConsoleScaleMode = 'consoleScaleMode_';
+
+/// DISP-04: auto-resize the guest display to the console viewport —
+/// stored per VM as `'$prefConsoleAutoResize<vm>'` (default off: it
+/// needs a guest agent and virtio-gpu xrandr support).
+const String prefConsoleAutoResize = 'consoleAutoResize_';
+
+/// DISP-06: guest UI scale — stored per VM as `'$prefConsoleGuestDpi<vm>'`
+/// (null/absent = guest-managed; applied via `xrandr --dpi` on connect).
+const String prefConsoleGuestDpi = 'consoleGuestDpi_';
+
+/// Seconds to wait after a graceful ACPI powerdown before the VM is
+/// force-stopped automatically (VMSTOP-02).
+const String prefStopForceTimeoutSec = 'stopForceTimeoutSec';
+
+const String prefVmGuestSchedules = 'vmGuestSchedules';
+
+const String prefIdlePauseMinutes = 'idlePauseMinutes';
+
+const String prefHighContrast = 'highContrast';
+
+const String prefFontScale = 'fontScale';
+
+const String prefOnboardingDone = 'onboardingDone';
+
+/// STO-04: extra storage-pool directories scanned by the library in
+/// addition to the primary working directory (JSON-encoded list of
+/// absolute paths).
+const String prefExtraLibraryDirs = 'extraLibraryDirs';
+
+/// AUT-RUN-004: JSON-encoded list of `vmDir|runId` keys hidden from
+/// the automation "runs found" list (hiding never deletes evidence).
+const String prefAutomationHiddenRuns = 'automationHiddenRuns';

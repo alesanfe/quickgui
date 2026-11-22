@@ -1,3 +1,6 @@
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/domain/guest_ip.dart';
+
 import 'proc.dart';
 
 /// Public contract between quickgui and a virtualization backend.
@@ -14,7 +17,7 @@ abstract class VirtualizationBackend {
 
   /// Machine-readable capability descriptor (`quickemu --capabilities`)
   /// or null when the backend does not publish one.
-  Future<Map<String, dynamic>?> getCapabilities();
+  Future<BackendCapabilities?> getCapabilities();
 
   /// OS catalogue entries as raw rows
   /// [displayName, os, release, option, downloader].
@@ -24,24 +27,27 @@ abstract class VirtualizationBackend {
   Future<List<String>> listVirtualMachines();
 
   /// Structured VM state: {name, state, pid}.
-  Future<Map<String, dynamic>> inspectVirtualMachine(String vm);
+  Future<VmInspection> inspectVirtualMachine(String vm);
 
   /// Snapshots of the VM described by [confPath], as normalized maps
   /// {id, name, date (unix seconds), vm-state-size} from the v1
   /// `vm-snapshots` contract. Empty when the backend does not publish
   /// the contract or the VM has no snapshots.
-  Future<List<Map<String, dynamic>>> listSnapshots(String confPath);
+  Future<List<SnapshotEntry>> listSnapshots(String confPath);
 
   /// Starts a `quickget` download process for [os] [release] ([option]
   /// may be empty). [flags] appends quickget download modifiers such as
-  /// `--unattended` or `--cloud-init`. The caller owns the process: its
-  /// streams drive progress, exitCode reports completion, and kill()
-  /// cancels it.
+  /// `--unattended` or `--cloud-init`. [workingDirectory] overrides the
+  /// download destination (STO-04 pool selection); null means the
+  /// configured primary working directory. The caller owns the process:
+  /// its streams drive progress, exitCode reports completion, and
+  /// kill() cancels it.
   Future<RunningProc> startDownloadImage(
     String os,
     String release,
     String option, {
     List<String> flags = const [],
+    String? workingDirectory,
   });
 
   /// Runs an arbitrary action: start/stop/pause/resume/snapshot/etc.
@@ -60,7 +66,7 @@ abstract class VirtualizationBackend {
   /// `AppFailure` after graceful-then-forced termination. [onMeta] is
   /// invoked once the envelope arrives with its `meta.operationId`
   /// (null when the backend did not emit one).
-  Future<Map<String, dynamic>> runVmJson(
+  Future<VmJsonReply> runVmJson(
     String command,
     List<String> arguments, {
     Future<void>? cancelSignal,
@@ -70,14 +76,11 @@ abstract class VirtualizationBackend {
   /// Queries the backend async-operation registry for [operationId].
   /// Returns the op state map (`state`, `progress`, `type`…) or null
   /// when the backend does not expose the registry / knows no such op.
-  Future<Map<String, dynamic>?> operationStatus(
-    String target,
-    String operationId,
-  );
+  Future<BackendOpStatus?> operationStatus(String target, String operationId);
 
   /// VMs currently in the backend trash (`--trash-list`) — the
   /// structured delete path moves VMs there instead of unlinking.
-  Future<List<Map<String, dynamic>>> listTrash();
+  Future<List<TrashEntry>> listTrash();
 
   /// Restores a VM from the backend trash (`--trash-restore <vm>`).
   Future<void> restoreFromTrash(String vm);
@@ -88,7 +91,7 @@ abstract class VirtualizationBackend {
 
   /// Verified backups for [target] (`--backup-list`): path, size and
   /// checksum state per archive.
-  Future<List<Map<String, dynamic>>> listBackups(String target);
+  Future<List<BackupEntry>> listBackups(String target);
 
   /// Creates a verified archive of the VM (`--backup`).
   Future<void> createBackup(String target);
@@ -104,7 +107,7 @@ abstract class VirtualizationBackend {
 
   /// Snapshot dependency tree (`--snapshot-tree`): parents/branches so
   /// the UI can show lineage instead of a flat list.
-  Future<List<Map<String, dynamic>>> snapshotTree(String confPath);
+  Future<List<SnapshotEntry>> snapshotTree(String confPath);
 
   /// Integrity check over the VM's snapshots (`--snapshot-verify`).
   Future<void> verifySnapshots(String confPath);
@@ -133,7 +136,7 @@ abstract class VirtualizationBackend {
 
   /// IOMMU/VFIO passthrough devices (`--vfio-scan`) — the structured
   /// scan lists candidates the user could assign to a VM.
-  Future<List<Map<String, dynamic>>> vfioScan();
+  Future<List<VfioDevice>> vfioScan();
 
   /// Moves the VM directory to [destination] (`--move <dir>`).
   Future<void> moveVm(String confPath, String destination);
@@ -143,17 +146,17 @@ abstract class VirtualizationBackend {
 
   /// Writes `<vm>.toml` next to the `.conf` (`--migrate-conf`, original
   /// kept). Once the .toml exists the backend consumes it instead.
-  Future<Map<String, dynamic>> migrateConfToToml(String confPath);
+  Future<TomlMigration> migrateConfToToml(String confPath);
 
   /// Host inventory from `--host-info` (kernel, KVM, IOMMU, qemu and
   /// dependency flags in one machine-readable call). Null when the
   /// backend predates the structured contract.
-  Future<Map<String, dynamic>?> hostInfo();
+  Future<HostInfo?> hostInfo();
 
   /// Lists every async operation the backend registry holds for
   /// [target] (`{operationId,type,state,progress,startedAt}` entries).
   /// Empty when the backend has no registry.
-  Future<List<Map<String, dynamic>>> listOperations(String target);
+  Future<List<OperationEntry>> listOperations(String target);
 
   /// Cancels a registered async operation — the backend marks it
   /// cancelled and terminates its worker when possible.
@@ -161,13 +164,15 @@ abstract class VirtualizationBackend {
 
   /// Structured VM event tail (`--events <cursor>`): JSONL records with
   /// `seq > cursor` for resumable reading. Empty when unsupported.
-  Future<List<Map<String, dynamic>>> readEvents(
-    String target, {
-    int cursor = 0,
-  });
+  Future<List<JournalEvent>> readEvents(String target, {int cursor = 0});
 
   /// Runs a quickget action (e.g. ['--create-config','name','/path.iso']).
-  Future<ProcResult> runQuickget(List<String> arguments);
+  /// [workingDirectory] overrides the spawn cwd — quickget writes the
+  /// generated .conf there, which is how STO-04 pool targets work.
+  Future<ProcResult> runQuickget(
+    List<String> arguments, {
+    String? workingDirectory,
+  });
 
   /// Exports the VM disk and config as `vmName.tar.gz`.
   Future<ProcResult> exportVm(String vmName);
@@ -198,12 +203,39 @@ abstract class VirtualizationBackend {
   /// forwarded-port path); a bridged guest address reported by the
   /// agent may be passed instead — it is validated before reaching
   /// the shell string (QG-051).
+  ///
+  /// GUEST-06 credential profile: [identityFile] adds `ssh -i`, and
+  /// [askpassScript] points at an `SSH_ASKPASS` helper (exported with
+  /// `SSH_ASKPASS_REQUIRE=force`) so a keyring-stored password feeds
+  /// the prompt without touching argv or disk.
   Future<ProcResult> connectSsh({
     required String terminalEmulator,
     required String user,
     required String sshPort,
     String? host,
+    String? identityFile,
+    String? askpassScript,
   });
+
+  /// Non-interactive SSH reachability/auth probe (GUEST-06 "test
+  /// credential"): `ssh … true` with a short connect timeout, host-key
+  /// auto-accept, `BatchMode` when there is no [askpassScript] and a
+  /// single password prompt when there is. The exit code distinguishes
+  /// reachable (0) from auth/network failures.
+  Future<ProcResult> probeSsh({
+    required String user,
+    required String sshPort,
+    String? host,
+    String? identityFile,
+    String? askpassScript,
+  });
+
+  /// NET-06: applies the conf's `port_forwards` rules (`hostPort:
+  /// guestPort`, tcp+udp pairs) to the live user netdev via HMP —
+  /// adds what's missing, removes stale user rules (never the
+  /// tcp-only SSH forward), and reports each action in stdout. The VM
+  /// must be running.
+  Future<ProcResult> reconcilePortForwards(String target, List<String> rules);
 
   /// Runs the backend's diagnostics report (`quickreport`).
   Future<ProcResult> diagnosticsReport();
@@ -213,7 +245,7 @@ abstract class VirtualizationBackend {
   Future<ProcResult> convertDiskImage(String inputPath, String outputPath);
 
   /// Streams op-state changes (`--op-watch`); replaces --op-list polling.
-  Stream<Map<String, dynamic>> watchOperations(String target);
+  Stream<OperationEntry> watchOperations(String target);
 
   /// Sends an HMP command to the VM's QEMU monitor socket
   /// (`--monitor-cmd`). Returns the command output — the VM must be
@@ -221,7 +253,14 @@ abstract class VirtualizationBackend {
   Future<ProcResult> monitorCommand(String target, String command);
 
   /// Per-VM QMP metrics (`--stats`).
-  Future<Map<String, dynamic>?> vmStats(String target);
+  Future<VmStats?> vmStats(String target);
+
+  /// STO-10: re-opens every block device whose io-status is
+  /// failed/nospace (`--reconnect-disks` → `blockdev-reopen` per
+  /// node). For a dead remote-disk transport (nbd/iscsi/rbd) this is
+  /// the only QEMU-supported retry short of a reboot. Exit code 0
+  /// means every failed device reopened.
+  Future<ProcResult> reconnectDisks(String target);
 
   /// Guest network addresses via the QEMU Guest Agent
   /// (`quickemu guest ip` → `vm.ip`). Returns `{ipv4, ipv6, iface}` —
@@ -229,31 +268,43 @@ abstract class VirtualizationBackend {
   /// failures (`channel_missing`, `agent_not_ready`…) propagate as
   /// AppFailure so callers can distinguish "no agent" from
   /// "no address yet" (QG-050).
-  Future<Map<String, dynamic>?> guestIpInfo(String confPath);
+  Future<GuestIpInfo?> guestIpInfo(String confPath);
 
   /// Agent liveness probe (`guest ping` → `guest.ping`); returns
   /// `{vm, alive}` or null when the backend lacks the guest verbs.
-  Future<Map<String, dynamic>?> guestPing(String confPath);
+  Future<GuestPing?> guestPing(String confPath);
 
   /// Guest OS facts reported by the agent (`guest info` →
   /// `guest.info`) — hostname, osinfo, uptime, logged-in users.
-  /// Null on old backends.
-  Future<Map<String, dynamic>?> guestInfo(String confPath);
+  /// Null when the envelope carries no data payload; contract
+  /// failures propagate as AppFailure.
+  Future<GuestInfo?> guestInfo(String confPath);
 
   /// Runs [argv] inside the guest (`guest exec --vm <conf> -- <argv>`
   /// → `guest.exec`). Returns the captured result map
   /// `{exitCode, stdout, stderr, exited, truncated}` — a non-zero
   /// guest exit is a *result*, not a transport failure. Null on old
   /// backends; agent-missing codes propagate as AppFailure.
-  Future<Map<String, dynamic>?> guestExec(String confPath, List<String> argv);
+  ///
+  /// [shell] routes argv through the guest's `/bin/sh -c` (default —
+  /// Linux). Windows guests have no /bin/sh: pass `shell: false` and
+  /// an argv like `['powershell', '-NoProfile', '-Command', …]` so the
+  /// agent executes the binary directly.
+  Future<GuestExecResult?> guestExec(
+    String confPath,
+    List<String> argv, {
+    bool shell = true,
+  });
 
   /// Streams a file over the guest agent (`guest push|pull` →
   /// `guest.push`/`guest.pull`). Returns `{bytes, sha256, verified,
   /// truncated}`. [push] writes [localPath] into [guestPath] inside
   /// the VM (restricted mode — absolute/deep paths may be refused);
   /// otherwise reads [guestPath] out to [localPath] ([force] allows
-  /// overwriting an existing local file). Null on old backends.
-  Future<Map<String, dynamic>?> guestTransfer(
+  /// overwriting an existing local file). Null when the envelope
+  /// carries no data payload; agent-missing codes propagate as
+  /// AppFailure.
+  Future<GuestTransferResult?> guestTransfer(
     String confPath, {
     required bool push,
     required String localPath,
@@ -268,8 +319,9 @@ abstract class VirtualizationBackend {
 
   /// Filesystem freeze state (`guest fsfreeze status|freeze|thaw` →
   /// `guest.fsfreeze`) — quiesce the guest before consistent
-  /// snapshots/backups. Returns `{vm, state}` or null on old backends.
-  Future<Map<String, dynamic>?> guestFsFreeze(String confPath, String sub);
+  /// snapshots/backups. Returns `{vm, state}` or null when the
+  /// envelope carries no data payload.
+  Future<GuestFsFreezeResult?> guestFsFreeze(String confPath, String sub);
 
   /// Opens [terminalEmulator] running an interactive backend session —
   /// `quickemu <tool> --vm <conf>`. Interactive tools (sftp, scp with
@@ -285,8 +337,39 @@ abstract class VirtualizationBackend {
   /// (`quickemu ssh-config --vm <conf>` → `vm.ssh_config`).
   Future<ProcResult> sshConfig(String confPath);
 
+  /// GUEST-03: offline guest-filesystem access needs libguestfs on
+  /// the host — probes `virt-ls` + `virt-copy-out`. False means the
+  /// UI should hide the entry or explain what to install.
+  Future<bool> offlineDiskToolsAvailable();
+
+  /// `virt-filesystems -a <disk> --filesystems` — one filesystem
+  /// device per line (`/dev/sda1`, `/dev/vg/root`); the caller picks
+  /// which partition to browse on multi-partition/LVM disks.
+  Future<ProcResult> offlineDiskPartitions(String diskPath);
+
+  /// `virt-ls -l -a <disk> [-m dev=<device>] -- <dir>` — an
+  /// `ls -l`-style listing of one directory inside a *stopped* VM's
+  /// disk image. Read-only by construction; libguestfs never mounts
+  /// the image writable. [device] selects the partition on
+  /// multi-filesystem disks; null lets libguestfs pick the root.
+  Future<ProcResult> offlineDiskList(
+    String diskPath,
+    String dir, {
+    String? device,
+  });
+
+  /// `virt-copy-out -a <disk> [-m dev=<device>] <guestPath> <destDir>`
+  /// — extracts one file or directory tree from the stopped VM into
+  /// a host folder.
+  Future<ProcResult> offlineDiskPull(
+    String diskPath,
+    String guestPath,
+    String destDir, {
+    String? device,
+  });
+
   /// Global VM inventory (`--inventory` -> vms.json).
-  Future<Map<String, dynamic>> listInventory();
+  Future<VmInventory> listInventory();
 
   /// COW clone via qcow2 backing-file (`--linked-clone`).
   Future<void> linkedClone(String target, String destination);

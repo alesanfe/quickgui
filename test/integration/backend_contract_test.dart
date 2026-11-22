@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_backend.dart';
 
 import '../support/fakes/fake_process_runner.dart';
@@ -26,13 +27,14 @@ void main() {
     expect(runner.calls.last, ['quickemu', '--list-vms', '--format', 'json']);
   });
 
-  test('falls back to legacy text status on non-json output', () async {
+  test('non-json output is a contract failure, not a text parse', () async {
     final runner = FakeProcessRunner();
     runner.results['quickemu'] = ProcessResult(0, 0, 'running 4242', '');
     final backend = QuickemuBackend(runner);
 
-    final status = await backend.inspectVirtualMachine('ubuntu-24.04');
-    expect(status['state'], 'running');
-    expect(status['pid'], 4242);
+    await expectLater(
+      backend.inspectVirtualMachine('ubuntu-24.04'),
+      throwsA(isA<AppFailure>()),
+    );
   });
 }

@@ -75,3 +75,26 @@ class NonEmptyInput extends FormzInput<String, NonEmptyError> {
   NonEmptyError? validator(String value) =>
       value.trim().isEmpty ? NonEmptyError.empty : null;
 }
+
+/// Validation errors for [SnapshotTagInput].
+enum SnapshotTagError { empty, tooLong, invalidCharacters }
+
+/// Snapshot tag/name: becomes a directory under the VM, so it must be a
+/// single safe path component like a VM name but may also start with a
+/// dot-free alnum/underscore (S-13 rename flow).
+class SnapshotTagInput extends FormzInput<String, SnapshotTagError> {
+  const SnapshotTagInput.pure([super.value = '']) : super.pure();
+  const SnapshotTagInput.dirty([super.value = '']) : super.dirty();
+
+  static const maxLength = 128;
+  static final _pattern = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9._-]*$');
+
+  @override
+  SnapshotTagError? validator(String value) {
+    final v = value.trim();
+    if (v.isEmpty) return SnapshotTagError.empty;
+    if (v.length > maxLength) return SnapshotTagError.tooLong;
+    if (!_pattern.hasMatch(v)) return SnapshotTagError.invalidCharacters;
+    return null;
+  }
+}

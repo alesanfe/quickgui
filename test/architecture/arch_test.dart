@@ -53,39 +53,61 @@ void main() {
     expect(bad, isEmpty, reason: bad.join(', '));
   });
 
-  /// Only the process/executor layer may spawn processes, and only the
-  /// tracked backend may invoke the legacy text path — new call sites
-  /// for `Process.run`/`Process.start`/`runAction` elsewhere are a bug.
-  test('no direct process spawns or raw runAction outside the boundary', () {
-    const allowedProcess = {
-      'host_process.dart',
-      'system_process_runner.dart',
-      'quickemu_process.dart',
-      'system_host_probe.dart',
-      'import_image.dart',
-    };
-    const allowedRunAction = {
-      'structured_or_legacy.dart',
-      'tracked_backend_provider.dart',
-      // ApiRoutingBackend is plumbing: it forwards calls to the injected
-      // VirtualizationBackend port when the API cannot serve them —
-      // the tracked boundary still sits on top of it.
-      'api_routing_backend_provider.dart',
-      // delete_vm.plan() keeps a legacy text fallback because the
-      // pre-contract --delete-plan output is line-oriented plan data.
-      'delete_vm.dart',
-    };
+  /// Only the process/executor layer may spawn processes — new call
+  /// sites for `Process.run`/`Process.start` elsewhere are a bug. The
+  /// structured `runVmJson` contract is the only VM-action path; a raw
+  /// `runAction` escape hatch no longer exists on the port.
+  ///
+  /// Governance (QGU-019): every entry must still exist and still
+  /// contain a spawn call — a stale exception is removed, not kept.
+  /// The exact set is pinned so growing it is a deliberate diff.
+  const allowedProcess = {
+    'host_process.dart',
+    'system_process_runner.dart',
+    'system_host_probe.dart',
+    // PLAT-06 profile switch relaunches the app itself detached —
+    // not a host command, and overridable via profileSwitchProvider
+    // in tests.
+    'profile_providers.dart',
+  };
+  test('no direct process spawns outside the boundary', () {
     final bad = dartFiles('lib')
         .where(
           (f) =>
-              (badImports(f, RegExp(r'Process\.(run|start)\(')) &&
-                  !allowedProcess.any((a) => f.path.endsWith(a))) ||
-              (badImports(f, '.runAction(') &&
-                  !allowedRunAction.any((a) => f.path.endsWith(a))),
+              badImports(f, RegExp(r'Process\.(run|start)\(')) &&
+              !allowedProcess.any((a) => f.path.endsWith(a)),
         )
         .map((f) => f.path)
         .toList();
     expect(bad, isEmpty, reason: bad.join(', '));
+  });
+
+  test('process-spawn exceptions stay justified and minimal', () {
+    final spawnRe = RegExp(r'Process\.(run|start)\(');
+    final seen = <String>{};
+    for (final f in dartFiles('lib')) {
+      if (spawnRe.hasMatch(f.readAsStringSync())) {
+        for (final a in allowedProcess) {
+          if (f.path.endsWith(a)) seen.add(a);
+        }
+      }
+    }
+    // Every allowed file must exist, still spawn, and be unique —
+    // a file that stopped spawning loses its exception.
+    for (final a in allowedProcess) {
+      expect(
+        seen.contains(a),
+        isTrue,
+        reason: '$a is allowlisted but spawns no process — remove it',
+      );
+    }
+    expect(
+      allowedProcess.length,
+      lessThanOrEqualTo(4),
+      reason:
+          'process boundary exceptions may only shrink, never grow '
+          'silently — justify each addition in review',
+    );
   });
 
   /// Port signatures must not leak dart:io process types into the
@@ -101,6 +123,58 @@ void main() {
         .where((f) => badImports(f, "import 'dart:io'"))
         .map((f) => f.path)
         .toList();
+    expect(bad, isEmpty, reason: bad.join(', '));
+  });
+
+  /// Accessibility contract, verified live on AT-SPI: IconButton puts
+  /// no `label` on its own Semantics node (material/icon_button.dart),
+  /// and a `tooltip:` sits on a sibling node the Linux AT-SPI bridge
+  /// never merges into the button's accessible name — icon-only
+  /// buttons announce as unlabeled "button" to Orca. Every
+  /// IconButton whose icon arg is a plain `Icon(...)` must carry a
+  /// `semanticLabel` (it merges into the button node like a Text
+  /// child's label does). Blocks wrapping the button in an outer
+  /// Semantics(label:) merge pass via the 'labeledIcon' escape.
+  test('icon-only IconButtons carry semanticLabel', () {
+    final bad = <String>[];
+    for (final f in dartFiles('lib')) {
+      final src = f.readAsStringSync();
+      for (final m in RegExp(r'IconButton\s*\(').allMatches(src)) {
+        // Balanced-paren scan of the call block.
+        var depth = 0;
+        var j = m.end - 1;
+        var end = -1;
+        String? q;
+        for (; j < src.length; j++) {
+          final c = src[j];
+          if (q != null) {
+            if (c == r'\') j++;
+            if (j < src.length && src[j] == q) q = null;
+            continue;
+          }
+          if (c == "'" || c == '"') {
+            q = c;
+          } else if (c == '(') {
+            depth++;
+          } else if (c == ')') {
+            depth--;
+            if (depth == 0) {
+              end = j;
+              break;
+            }
+          }
+        }
+        if (end < 0) continue;
+        final blk = src.substring(m.start, end);
+        final im = RegExp(r'icon\s*:\s*(?:const\s+)?Icon\s*\(').firstMatch(blk);
+        if (im == null) continue; // text/custom child — named elsewhere
+        if (blk.contains('semanticLabel') || blk.contains('labeledIcon')) {
+          continue;
+        }
+        final line = '\n'.allMatches(src.substring(0, m.start)).length + 1;
+        bad.add('${f.path}:$line');
+      }
+    }
     expect(bad, isEmpty, reason: bad.join(', '));
   });
 }

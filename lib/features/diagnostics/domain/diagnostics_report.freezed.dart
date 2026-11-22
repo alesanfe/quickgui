@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$DiagnosticsReport {
 
- String get quickguiVersion; bool get backendAvailable; bool get kvmAvailable; String get workingDirectory; String? get backendVersion; int? get contractVersion; Map<String, bool> get capabilities; Map<String, bool> get tools; int? get freeSpaceBytes; List<Map<String, dynamic>> get recentErrors; List<Map<String, dynamic>> get legacyFallbacks; Map<String, dynamic> get hostInfo;
+ String get quickguiVersion; bool get backendAvailable; bool get kvmAvailable; String get workingDirectory; String? get backendVersion; int? get contractVersion; Map<String, bool> get capabilities; Map<String, bool> get tools; int? get freeSpaceBytes; List<Map<String, dynamic>> get recentErrors; List<Map<String, dynamic>> get legacyFallbacks; Map<String, dynamic> get hostInfo; List<CapabilitySkewFinding> get capabilitySkew;
 /// Create a copy of DiagnosticsReport
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +25,16 @@ $DiagnosticsReportCopyWith<DiagnosticsReport> get copyWith => _$DiagnosticsRepor
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiagnosticsReport&&(identical(other.quickguiVersion, quickguiVersion) || other.quickguiVersion == quickguiVersion)&&(identical(other.backendAvailable, backendAvailable) || other.backendAvailable == backendAvailable)&&(identical(other.kvmAvailable, kvmAvailable) || other.kvmAvailable == kvmAvailable)&&(identical(other.workingDirectory, workingDirectory) || other.workingDirectory == workingDirectory)&&(identical(other.backendVersion, backendVersion) || other.backendVersion == backendVersion)&&(identical(other.contractVersion, contractVersion) || other.contractVersion == contractVersion)&&const DeepCollectionEquality().equals(other.capabilities, capabilities)&&const DeepCollectionEquality().equals(other.tools, tools)&&(identical(other.freeSpaceBytes, freeSpaceBytes) || other.freeSpaceBytes == freeSpaceBytes)&&const DeepCollectionEquality().equals(other.recentErrors, recentErrors)&&const DeepCollectionEquality().equals(other.legacyFallbacks, legacyFallbacks)&&const DeepCollectionEquality().equals(other.hostInfo, hostInfo));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DiagnosticsReport&&(identical(other.quickguiVersion, quickguiVersion) || other.quickguiVersion == quickguiVersion)&&(identical(other.backendAvailable, backendAvailable) || other.backendAvailable == backendAvailable)&&(identical(other.kvmAvailable, kvmAvailable) || other.kvmAvailable == kvmAvailable)&&(identical(other.workingDirectory, workingDirectory) || other.workingDirectory == workingDirectory)&&(identical(other.backendVersion, backendVersion) || other.backendVersion == backendVersion)&&(identical(other.contractVersion, contractVersion) || other.contractVersion == contractVersion)&&const DeepCollectionEquality().equals(other.capabilities, capabilities)&&const DeepCollectionEquality().equals(other.tools, tools)&&(identical(other.freeSpaceBytes, freeSpaceBytes) || other.freeSpaceBytes == freeSpaceBytes)&&const DeepCollectionEquality().equals(other.recentErrors, recentErrors)&&const DeepCollectionEquality().equals(other.legacyFallbacks, legacyFallbacks)&&const DeepCollectionEquality().equals(other.hostInfo, hostInfo)&&const DeepCollectionEquality().equals(other.capabilitySkew, capabilitySkew));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,quickguiVersion,backendAvailable,kvmAvailable,workingDirectory,backendVersion,contractVersion,const DeepCollectionEquality().hash(capabilities),const DeepCollectionEquality().hash(tools),freeSpaceBytes,const DeepCollectionEquality().hash(recentErrors),const DeepCollectionEquality().hash(legacyFallbacks),const DeepCollectionEquality().hash(hostInfo));
+int get hashCode => Object.hash(runtimeType,quickguiVersion,backendAvailable,kvmAvailable,workingDirectory,backendVersion,contractVersion,const DeepCollectionEquality().hash(capabilities),const DeepCollectionEquality().hash(tools),freeSpaceBytes,const DeepCollectionEquality().hash(recentErrors),const DeepCollectionEquality().hash(legacyFallbacks),const DeepCollectionEquality().hash(hostInfo),const DeepCollectionEquality().hash(capabilitySkew));
 
 @override
 String toString() {
-  return 'DiagnosticsReport(quickguiVersion: $quickguiVersion, backendAvailable: $backendAvailable, kvmAvailable: $kvmAvailable, workingDirectory: $workingDirectory, backendVersion: $backendVersion, contractVersion: $contractVersion, capabilities: $capabilities, tools: $tools, freeSpaceBytes: $freeSpaceBytes, recentErrors: $recentErrors, legacyFallbacks: $legacyFallbacks, hostInfo: $hostInfo)';
+  return 'DiagnosticsReport(quickguiVersion: $quickguiVersion, backendAvailable: $backendAvailable, kvmAvailable: $kvmAvailable, workingDirectory: $workingDirectory, backendVersion: $backendVersion, contractVersion: $contractVersion, capabilities: $capabilities, tools: $tools, freeSpaceBytes: $freeSpaceBytes, recentErrors: $recentErrors, legacyFallbacks: $legacyFallbacks, hostInfo: $hostInfo, capabilitySkew: $capabilitySkew)';
 }
 
 
@@ -45,7 +45,7 @@ abstract mixin class $DiagnosticsReportCopyWith<$Res>  {
   factory $DiagnosticsReportCopyWith(DiagnosticsReport value, $Res Function(DiagnosticsReport) _then) = _$DiagnosticsReportCopyWithImpl;
 @useResult
 $Res call({
- String quickguiVersion, bool backendAvailable, bool kvmAvailable, String workingDirectory, String? backendVersion, int? contractVersion, Map<String, bool> capabilities, Map<String, bool> tools, int? freeSpaceBytes, List<Map<String, dynamic>> recentErrors, List<Map<String, dynamic>> legacyFallbacks, Map<String, dynamic> hostInfo
+ String quickguiVersion, bool backendAvailable, bool kvmAvailable, String workingDirectory, String? backendVersion, int? contractVersion, Map<String, bool> capabilities, Map<String, bool> tools, int? freeSpaceBytes, List<Map<String, dynamic>> recentErrors, List<Map<String, dynamic>> legacyFallbacks, Map<String, dynamic> hostInfo, List<CapabilitySkewFinding> capabilitySkew
 });
 
 
@@ -62,7 +62,7 @@ class _$DiagnosticsReportCopyWithImpl<$Res>
 
 /// Create a copy of DiagnosticsReport
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? quickguiVersion = null,Object? backendAvailable = null,Object? kvmAvailable = null,Object? workingDirectory = null,Object? backendVersion = freezed,Object? contractVersion = freezed,Object? capabilities = null,Object? tools = null,Object? freeSpaceBytes = freezed,Object? recentErrors = null,Object? legacyFallbacks = null,Object? hostInfo = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? quickguiVersion = null,Object? backendAvailable = null,Object? kvmAvailable = null,Object? workingDirectory = null,Object? backendVersion = freezed,Object? contractVersion = freezed,Object? capabilities = null,Object? tools = null,Object? freeSpaceBytes = freezed,Object? recentErrors = null,Object? legacyFallbacks = null,Object? hostInfo = null,Object? capabilitySkew = null,}) {
   return _then(_self.copyWith(
 quickguiVersion: null == quickguiVersion ? _self.quickguiVersion : quickguiVersion // ignore: cast_nullable_to_non_nullable
 as String,backendAvailable: null == backendAvailable ? _self.backendAvailable : backendAvailable // ignore: cast_nullable_to_non_nullable
@@ -76,7 +76,8 @@ as Map<String, bool>,freeSpaceBytes: freezed == freeSpaceBytes ? _self.freeSpace
 as int?,recentErrors: null == recentErrors ? _self.recentErrors : recentErrors // ignore: cast_nullable_to_non_nullable
 as List<Map<String, dynamic>>,legacyFallbacks: null == legacyFallbacks ? _self.legacyFallbacks : legacyFallbacks // ignore: cast_nullable_to_non_nullable
 as List<Map<String, dynamic>>,hostInfo: null == hostInfo ? _self.hostInfo : hostInfo // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,
+as Map<String, dynamic>,capabilitySkew: null == capabilitySkew ? _self.capabilitySkew : capabilitySkew // ignore: cast_nullable_to_non_nullable
+as List<CapabilitySkewFinding>,
   ));
 }
 
@@ -161,10 +162,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String quickguiVersion,  bool backendAvailable,  bool kvmAvailable,  String workingDirectory,  String? backendVersion,  int? contractVersion,  Map<String, bool> capabilities,  Map<String, bool> tools,  int? freeSpaceBytes,  List<Map<String, dynamic>> recentErrors,  List<Map<String, dynamic>> legacyFallbacks,  Map<String, dynamic> hostInfo)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String quickguiVersion,  bool backendAvailable,  bool kvmAvailable,  String workingDirectory,  String? backendVersion,  int? contractVersion,  Map<String, bool> capabilities,  Map<String, bool> tools,  int? freeSpaceBytes,  List<Map<String, dynamic>> recentErrors,  List<Map<String, dynamic>> legacyFallbacks,  Map<String, dynamic> hostInfo,  List<CapabilitySkewFinding> capabilitySkew)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _DiagnosticsReport() when $default != null:
-return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,_that.workingDirectory,_that.backendVersion,_that.contractVersion,_that.capabilities,_that.tools,_that.freeSpaceBytes,_that.recentErrors,_that.legacyFallbacks,_that.hostInfo);case _:
+return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,_that.workingDirectory,_that.backendVersion,_that.contractVersion,_that.capabilities,_that.tools,_that.freeSpaceBytes,_that.recentErrors,_that.legacyFallbacks,_that.hostInfo,_that.capabilitySkew);case _:
   return orElse();
 
 }
@@ -182,10 +183,10 @@ return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String quickguiVersion,  bool backendAvailable,  bool kvmAvailable,  String workingDirectory,  String? backendVersion,  int? contractVersion,  Map<String, bool> capabilities,  Map<String, bool> tools,  int? freeSpaceBytes,  List<Map<String, dynamic>> recentErrors,  List<Map<String, dynamic>> legacyFallbacks,  Map<String, dynamic> hostInfo)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String quickguiVersion,  bool backendAvailable,  bool kvmAvailable,  String workingDirectory,  String? backendVersion,  int? contractVersion,  Map<String, bool> capabilities,  Map<String, bool> tools,  int? freeSpaceBytes,  List<Map<String, dynamic>> recentErrors,  List<Map<String, dynamic>> legacyFallbacks,  Map<String, dynamic> hostInfo,  List<CapabilitySkewFinding> capabilitySkew)  $default,) {final _that = this;
 switch (_that) {
 case _DiagnosticsReport():
-return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,_that.workingDirectory,_that.backendVersion,_that.contractVersion,_that.capabilities,_that.tools,_that.freeSpaceBytes,_that.recentErrors,_that.legacyFallbacks,_that.hostInfo);case _:
+return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,_that.workingDirectory,_that.backendVersion,_that.contractVersion,_that.capabilities,_that.tools,_that.freeSpaceBytes,_that.recentErrors,_that.legacyFallbacks,_that.hostInfo,_that.capabilitySkew);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -202,10 +203,10 @@ return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String quickguiVersion,  bool backendAvailable,  bool kvmAvailable,  String workingDirectory,  String? backendVersion,  int? contractVersion,  Map<String, bool> capabilities,  Map<String, bool> tools,  int? freeSpaceBytes,  List<Map<String, dynamic>> recentErrors,  List<Map<String, dynamic>> legacyFallbacks,  Map<String, dynamic> hostInfo)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String quickguiVersion,  bool backendAvailable,  bool kvmAvailable,  String workingDirectory,  String? backendVersion,  int? contractVersion,  Map<String, bool> capabilities,  Map<String, bool> tools,  int? freeSpaceBytes,  List<Map<String, dynamic>> recentErrors,  List<Map<String, dynamic>> legacyFallbacks,  Map<String, dynamic> hostInfo,  List<CapabilitySkewFinding> capabilitySkew)?  $default,) {final _that = this;
 switch (_that) {
 case _DiagnosticsReport() when $default != null:
-return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,_that.workingDirectory,_that.backendVersion,_that.contractVersion,_that.capabilities,_that.tools,_that.freeSpaceBytes,_that.recentErrors,_that.legacyFallbacks,_that.hostInfo);case _:
+return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,_that.workingDirectory,_that.backendVersion,_that.contractVersion,_that.capabilities,_that.tools,_that.freeSpaceBytes,_that.recentErrors,_that.legacyFallbacks,_that.hostInfo,_that.capabilitySkew);case _:
   return null;
 
 }
@@ -217,7 +218,7 @@ return $default(_that.quickguiVersion,_that.backendAvailable,_that.kvmAvailable,
 
 
 class _DiagnosticsReport extends DiagnosticsReport {
-  const _DiagnosticsReport({required this.quickguiVersion, required this.backendAvailable, required this.kvmAvailable, required this.workingDirectory, this.backendVersion, this.contractVersion, this.capabilities = const <String, bool>{}, this.tools = const <String, bool>{}, this.freeSpaceBytes, this.recentErrors = const <Map<String, dynamic>>[], this.legacyFallbacks = const <Map<String, dynamic>>[], this.hostInfo = const <String, dynamic>{}}): super._();
+  const _DiagnosticsReport({required this.quickguiVersion, required this.backendAvailable, required this.kvmAvailable, required this.workingDirectory, this.backendVersion, this.contractVersion, this.capabilities = const <String, bool>{}, this.tools = const <String, bool>{}, this.freeSpaceBytes, this.recentErrors = const <Map<String, dynamic>>[], this.legacyFallbacks = const <Map<String, dynamic>>[], this.hostInfo = const <String, dynamic>{}, this.capabilitySkew = const <CapabilitySkewFinding>[]}): super._();
   
 
 @override final  String quickguiVersion;
@@ -232,6 +233,7 @@ class _DiagnosticsReport extends DiagnosticsReport {
 @override@JsonKey() final  List<Map<String, dynamic>> recentErrors;
 @override@JsonKey() final  List<Map<String, dynamic>> legacyFallbacks;
 @override@JsonKey() final  Map<String, dynamic> hostInfo;
+@override@JsonKey() final  List<CapabilitySkewFinding> capabilitySkew;
 
 /// Create a copy of DiagnosticsReport
 /// with the given fields replaced by the non-null parameter values.
@@ -243,16 +245,16 @@ _$DiagnosticsReportCopyWith<_DiagnosticsReport> get copyWith => __$DiagnosticsRe
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiagnosticsReport&&(identical(other.quickguiVersion, quickguiVersion) || other.quickguiVersion == quickguiVersion)&&(identical(other.backendAvailable, backendAvailable) || other.backendAvailable == backendAvailable)&&(identical(other.kvmAvailable, kvmAvailable) || other.kvmAvailable == kvmAvailable)&&(identical(other.workingDirectory, workingDirectory) || other.workingDirectory == workingDirectory)&&(identical(other.backendVersion, backendVersion) || other.backendVersion == backendVersion)&&(identical(other.contractVersion, contractVersion) || other.contractVersion == contractVersion)&&const DeepCollectionEquality().equals(other.capabilities, capabilities)&&const DeepCollectionEquality().equals(other.tools, tools)&&(identical(other.freeSpaceBytes, freeSpaceBytes) || other.freeSpaceBytes == freeSpaceBytes)&&const DeepCollectionEquality().equals(other.recentErrors, recentErrors)&&const DeepCollectionEquality().equals(other.legacyFallbacks, legacyFallbacks)&&const DeepCollectionEquality().equals(other.hostInfo, hostInfo));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DiagnosticsReport&&(identical(other.quickguiVersion, quickguiVersion) || other.quickguiVersion == quickguiVersion)&&(identical(other.backendAvailable, backendAvailable) || other.backendAvailable == backendAvailable)&&(identical(other.kvmAvailable, kvmAvailable) || other.kvmAvailable == kvmAvailable)&&(identical(other.workingDirectory, workingDirectory) || other.workingDirectory == workingDirectory)&&(identical(other.backendVersion, backendVersion) || other.backendVersion == backendVersion)&&(identical(other.contractVersion, contractVersion) || other.contractVersion == contractVersion)&&const DeepCollectionEquality().equals(other.capabilities, capabilities)&&const DeepCollectionEquality().equals(other.tools, tools)&&(identical(other.freeSpaceBytes, freeSpaceBytes) || other.freeSpaceBytes == freeSpaceBytes)&&const DeepCollectionEquality().equals(other.recentErrors, recentErrors)&&const DeepCollectionEquality().equals(other.legacyFallbacks, legacyFallbacks)&&const DeepCollectionEquality().equals(other.hostInfo, hostInfo)&&const DeepCollectionEquality().equals(other.capabilitySkew, capabilitySkew));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,quickguiVersion,backendAvailable,kvmAvailable,workingDirectory,backendVersion,contractVersion,const DeepCollectionEquality().hash(capabilities),const DeepCollectionEquality().hash(tools),freeSpaceBytes,const DeepCollectionEquality().hash(recentErrors),const DeepCollectionEquality().hash(legacyFallbacks),const DeepCollectionEquality().hash(hostInfo));
+int get hashCode => Object.hash(runtimeType,quickguiVersion,backendAvailable,kvmAvailable,workingDirectory,backendVersion,contractVersion,const DeepCollectionEquality().hash(capabilities),const DeepCollectionEquality().hash(tools),freeSpaceBytes,const DeepCollectionEquality().hash(recentErrors),const DeepCollectionEquality().hash(legacyFallbacks),const DeepCollectionEquality().hash(hostInfo),const DeepCollectionEquality().hash(capabilitySkew));
 
 @override
 String toString() {
-  return 'DiagnosticsReport(quickguiVersion: $quickguiVersion, backendAvailable: $backendAvailable, kvmAvailable: $kvmAvailable, workingDirectory: $workingDirectory, backendVersion: $backendVersion, contractVersion: $contractVersion, capabilities: $capabilities, tools: $tools, freeSpaceBytes: $freeSpaceBytes, recentErrors: $recentErrors, legacyFallbacks: $legacyFallbacks, hostInfo: $hostInfo)';
+  return 'DiagnosticsReport(quickguiVersion: $quickguiVersion, backendAvailable: $backendAvailable, kvmAvailable: $kvmAvailable, workingDirectory: $workingDirectory, backendVersion: $backendVersion, contractVersion: $contractVersion, capabilities: $capabilities, tools: $tools, freeSpaceBytes: $freeSpaceBytes, recentErrors: $recentErrors, legacyFallbacks: $legacyFallbacks, hostInfo: $hostInfo, capabilitySkew: $capabilitySkew)';
 }
 
 
@@ -263,7 +265,7 @@ abstract mixin class _$DiagnosticsReportCopyWith<$Res> implements $DiagnosticsRe
   factory _$DiagnosticsReportCopyWith(_DiagnosticsReport value, $Res Function(_DiagnosticsReport) _then) = __$DiagnosticsReportCopyWithImpl;
 @override @useResult
 $Res call({
- String quickguiVersion, bool backendAvailable, bool kvmAvailable, String workingDirectory, String? backendVersion, int? contractVersion, Map<String, bool> capabilities, Map<String, bool> tools, int? freeSpaceBytes, List<Map<String, dynamic>> recentErrors, List<Map<String, dynamic>> legacyFallbacks, Map<String, dynamic> hostInfo
+ String quickguiVersion, bool backendAvailable, bool kvmAvailable, String workingDirectory, String? backendVersion, int? contractVersion, Map<String, bool> capabilities, Map<String, bool> tools, int? freeSpaceBytes, List<Map<String, dynamic>> recentErrors, List<Map<String, dynamic>> legacyFallbacks, Map<String, dynamic> hostInfo, List<CapabilitySkewFinding> capabilitySkew
 });
 
 
@@ -280,7 +282,7 @@ class __$DiagnosticsReportCopyWithImpl<$Res>
 
 /// Create a copy of DiagnosticsReport
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? quickguiVersion = null,Object? backendAvailable = null,Object? kvmAvailable = null,Object? workingDirectory = null,Object? backendVersion = freezed,Object? contractVersion = freezed,Object? capabilities = null,Object? tools = null,Object? freeSpaceBytes = freezed,Object? recentErrors = null,Object? legacyFallbacks = null,Object? hostInfo = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? quickguiVersion = null,Object? backendAvailable = null,Object? kvmAvailable = null,Object? workingDirectory = null,Object? backendVersion = freezed,Object? contractVersion = freezed,Object? capabilities = null,Object? tools = null,Object? freeSpaceBytes = freezed,Object? recentErrors = null,Object? legacyFallbacks = null,Object? hostInfo = null,Object? capabilitySkew = null,}) {
   return _then(_DiagnosticsReport(
 quickguiVersion: null == quickguiVersion ? _self.quickguiVersion : quickguiVersion // ignore: cast_nullable_to_non_nullable
 as String,backendAvailable: null == backendAvailable ? _self.backendAvailable : backendAvailable // ignore: cast_nullable_to_non_nullable
@@ -294,7 +296,8 @@ as Map<String, bool>,freeSpaceBytes: freezed == freeSpaceBytes ? _self.freeSpace
 as int?,recentErrors: null == recentErrors ? _self.recentErrors : recentErrors // ignore: cast_nullable_to_non_nullable
 as List<Map<String, dynamic>>,legacyFallbacks: null == legacyFallbacks ? _self.legacyFallbacks : legacyFallbacks // ignore: cast_nullable_to_non_nullable
 as List<Map<String, dynamic>>,hostInfo: null == hostInfo ? _self.hostInfo : hostInfo // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,
+as Map<String, dynamic>,capabilitySkew: null == capabilitySkew ? _self.capabilitySkew : capabilitySkew // ignore: cast_nullable_to_non_nullable
+as List<CapabilitySkewFinding>,
   ));
 }
 

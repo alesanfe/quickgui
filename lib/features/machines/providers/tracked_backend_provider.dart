@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:quickgui/features/machines/application/ports/proc.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/domain/guest_ip.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/machines/application/ports/forwarding_backend.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/providers/api_routing_backend_provider.dart';
 
@@ -29,90 +32,13 @@ typedef _Track = Future<T> Function<T>(
   Future<void> Function()? onCancel,
 });
 
-class _TrackedBackend implements VirtualizationBackend {
-  _TrackedBackend(this.backend, this.track, {this.onOperationRegistered});
-  final VirtualizationBackend backend;
+class _TrackedBackend extends ForwardingVirtualizationBackend {
+  _TrackedBackend(super.inner, this.track, {this.onOperationRegistered});
   final _Track track;
 
   /// Called once a backend `operationId` arrives — subscribes the
   /// activity centre to the live `--op-watch` stream for the VM.
   final void Function(String target)? onOperationRegistered;
-
-  @override
-  Future<bool> checkAvailability() => backend.checkAvailability();
-  @override
-  Future<String> version() => backend.version();
-  @override
-  Future<Map<String, dynamic>?> getCapabilities() => backend.getCapabilities();
-  @override
-  Future<List<List<String>>> listOperatingSystems() =>
-      backend.listOperatingSystems();
-  @override
-  Future<List<String>> listVirtualMachines() => backend.listVirtualMachines();
-  @override
-  Future<Map<String, dynamic>> inspectVirtualMachine(String vm) =>
-      backend.inspectVirtualMachine(vm);
-  @override
-  Future<List<Map<String, dynamic>>> listSnapshots(String confPath) =>
-      backend.listSnapshots(confPath);
-  @override
-  Future<RunningProc> startDownloadImage(
-    String os,
-    String release,
-    String option, {
-    List<String> flags = const [],
-  }) => backend.startDownloadImage(os, release, option, flags: flags);
-  @override
-  Future<ProcResult> runAction(List<String> arguments) {
-    final index = arguments.indexOf('--vm');
-    final target = index >= 0 && index + 1 < arguments.length
-        ? p.basenameWithoutExtension(arguments[index + 1])
-        : 'Quickemu';
-    final kind = arguments.contains('--snapshot')
-        ? OperationKind.snapshot
-        : arguments.contains('--clone')
-        ? OperationKind.clone
-        : arguments.contains('--disk-resize')
-        ? OperationKind.resize
-        : arguments.any((a) => a == '--delete-vm' || a == '--delete-disk')
-        ? OperationKind.delete
-        : arguments.any(
-            (a) => a == '--kill' || a == '--stop' || a == '--powerdown',
-          )
-        ? OperationKind.stop
-        : arguments.length == 2 || arguments.contains('--display')
-        ? OperationKind.start
-        : OperationKind.command;
-    if (arguments.contains('--delete-plan') || arguments.contains('--status')) {
-      return backend.runAction(arguments);
-    }
-    // Derive the logical command name for the retry descriptor: the
-    // first action flag after --vm, plus the snapshot sub-action.
-    String command(String flag) => flag.replaceFirst('--', '');
-    final flag = arguments
-        .where((a) => a.startsWith('--') && a != '--vm')
-        .firstOrNull;
-    final retrySpec = flag == null
-        ? null
-        : RetrySpec(
-            command: flag == '--snapshot'
-                ? 'snapshot-${arguments[arguments.indexOf('--snapshot') + 1]}'
-                : command(flag),
-            arguments: List.of(arguments),
-            regeneratesPlan: kind == OperationKind.delete,
-            requiresConfirmation: kind == OperationKind.delete,
-            idempotent:
-                kind == OperationKind.start ||
-                kind == OperationKind.stop ||
-                kind == OperationKind.command,
-          );
-    return track(
-      kind,
-      target,
-      (op) => backend.runAction(arguments),
-      retrySpec: retrySpec,
-    );
-  }
 
   /// Commands that are unsafe to interrupt mid-flight — killing the
   /// process could leave the VM config or disks half-modified.
@@ -123,13 +49,25 @@ class _TrackedBackend implements VirtualizationBackend {
     'clone',
   };
 
+  /// Read-only queries that must not appear as activity operations —
+  /// same policy the raw-args path applied to `--delete-plan`/`--status`.
+  static const _untrackedCommands = {'delete-plan', 'status', 'vm-status'};
+
   @override
-  Future<Map<String, dynamic>> runVmJson(
+  Future<VmJsonReply> runVmJson(
     String command,
     List<String> arguments, {
     Future<void>? cancelSignal,
     void Function(String? operationId)? onMeta,
   }) {
+    if (_untrackedCommands.contains(command)) {
+      return inner.runVmJson(
+        command,
+        arguments,
+        cancelSignal: cancelSignal,
+        onMeta: onMeta,
+      );
+    }
     // Infer the activity kind/target from the quickemu arg tail — same
     // conventions as runAction.
     final index = arguments.indexOf('--vm');
@@ -164,10 +102,10 @@ class _TrackedBackend implements VirtualizationBackend {
     final cancellable =
         cancelSignal == null && !_nonCancellableCommands.contains(command);
     final cancel = cancellable ? Completer<void>() : null;
-    return track<Map<String, dynamic>>(
+    return track<VmJsonReply>(
       kind,
       target,
-      (op) => backend.runVmJson(
+      (op) => inner.runVmJson(
         command,
         arguments,
         cancelSignal: cancelSignal ?? cancel?.future,
@@ -185,65 +123,48 @@ class _TrackedBackend implements VirtualizationBackend {
   /// Read-only registry query — not a mutating action, so it is
   /// deliberately NOT tracked as an activity operation.
   @override
-  Future<Map<String, dynamic>?> operationStatus(
-    String target,
-    String operationId,
-  ) => backend.operationStatus(target, operationId);
-
-  @override
-  Future<List<Map<String, dynamic>>> listTrash() => backend.listTrash();
-
+  Future<BackendOpStatus?> operationStatus(String target, String operationId) =>
+      inner.operationStatus(target, operationId);
   @override
   Future<void> restoreFromTrash(String vm) => track<void>(
     OperationKind.restore,
     vm,
-    (op) => backend.restoreFromTrash(vm),
+    (op) => inner.restoreFromTrash(vm),
   );
 
   @override
   Future<void> emptyTrash() =>
-      track<void>(OperationKind.delete, 'trash', (op) => backend.emptyTrash());
-
-  @override
-  Future<List<Map<String, dynamic>>> listBackups(String target) =>
-      backend.listBackups(target);
-
+      track<void>(OperationKind.delete, 'trash', (op) => inner.emptyTrash());
   @override
   Future<void> createBackup(String target) => track<void>(
     OperationKind.command,
     '$target backup',
-    (op) => backend.createBackup(target),
+    (op) => inner.createBackup(target),
   );
 
   @override
   Future<void> restoreBackup(String target, String backupFile) => track<void>(
     OperationKind.restore,
     '$target from ${p.basename(backupFile)}',
-    (op) => backend.restoreBackup(target, backupFile),
+    (op) => inner.restoreBackup(target, backupFile),
   );
-
-  @override
-  Future<void> pruneBackups(String target, {int keep = 5}) =>
-      backend.pruneBackups(target, keep: keep);
-
   @override
   Future<void> verifyBackup(String target, String backupFile) => track<void>(
     OperationKind.command,
     'backup-verify ${p.basename(backupFile)}',
-    (op) => backend.verifyBackup(target, backupFile),
+    (op) => inner.verifyBackup(target, backupFile),
   );
 
   @override
-  Future<List<Map<String, dynamic>>> snapshotTree(String confPath) =>
-      backend.snapshotTree(confPath);
+  Future<List<SnapshotEntry>> snapshotTree(String confPath) =>
+      inner.snapshotTree(confPath);
 
   @override
   Future<void> verifySnapshots(String confPath) => track<void>(
     OperationKind.command,
     'snapshot-verify ${p.basename(confPath)}',
-    (op) => backend.verifySnapshots(confPath),
+    (op) => inner.verifySnapshots(confPath),
   );
-
   @override
   Future<void> hotplugUsb(
     String confPath,
@@ -252,7 +173,7 @@ class _TrackedBackend implements VirtualizationBackend {
   }) => track<void>(
     OperationKind.command,
     'hotplug-usb ${p.basename(confPath)}',
-    (op) => backend.hotplugUsb(confPath, device, persist: persist),
+    (op) => inner.hotplugUsb(confPath, device, persist: persist),
   );
 
   @override
@@ -263,88 +184,66 @@ class _TrackedBackend implements VirtualizationBackend {
   }) => track<void>(
     OperationKind.command,
     'hotplug-disk ${p.basename(confPath)}',
-    (op) => backend.hotplugDisk(confPath, diskPath, persist: persist),
+    (op) => inner.hotplugDisk(confPath, diskPath, persist: persist),
   );
 
   @override
   Future<void> hotunplug(String confPath, String device) => track<void>(
     OperationKind.command,
     'hotunplug ${p.basename(confPath)}',
-    (op) => backend.hotunplug(confPath, device),
+    (op) => inner.hotunplug(confPath, device),
   );
 
   @override
   Future<void> diskCompact(String confPath) => track<void>(
     OperationKind.command,
     'disk-compact ${p.basename(confPath)}',
-    (op) => backend.diskCompact(confPath),
+    (op) => inner.diskCompact(confPath),
   );
-
-  @override
-  Future<List<Map<String, dynamic>>> vfioScan() => backend.vfioScan();
-
   @override
   Future<void> moveVm(String confPath, String destination) => track<void>(
     OperationKind.command,
     'move ${p.basename(confPath)}',
-    (op) => backend.moveVm(confPath, destination),
+    (op) => inner.moveVm(confPath, destination),
   );
 
   @override
   Future<void> renameVm(String confPath, String newName) => track<void>(
     OperationKind.command,
     'rename ${p.basename(confPath)}',
-    (op) => backend.renameVm(confPath, newName),
+    (op) => inner.renameVm(confPath, newName),
   );
 
   @override
-  Future<Map<String, dynamic>> migrateConfToToml(String confPath) => track(
+  Future<TomlMigration> migrateConfToToml(String confPath) => track(
     OperationKind.convert,
     '${p.basename(confPath)} → toml',
-    (op) => backend.migrateConfToToml(confPath),
+    (op) => inner.migrateConfToToml(confPath),
   );
-
   @override
-  Future<Map<String, dynamic>?> hostInfo() => backend.hostInfo();
-
-  @override
-  Future<List<Map<String, dynamic>>> listOperations(String target) =>
-      backend.listOperations(target);
-
-  @override
-  Future<void> cancelOperation(String target, String operationId) =>
-      backend.cancelOperation(target, operationId);
-
-  @override
-  Future<List<Map<String, dynamic>>> readEvents(
-    String target, {
-    int cursor = 0,
-  }) => backend.readEvents(target, cursor: cursor);
-
-  @override
-  Future<ProcResult> runQuickget(List<String> arguments) =>
-      arguments.contains('--create-config')
+  Future<ProcResult> runQuickget(
+    List<String> arguments, {
+    String? workingDirectory,
+  }) => arguments.contains('--create-config')
       ? track(
           OperationKind.import,
           arguments.length > 1 ? arguments[1] : '',
-          (op) => backend.runQuickget(arguments),
+          (op) =>
+              inner.runQuickget(arguments, workingDirectory: workingDirectory),
         )
-      : backend.runQuickget(arguments);
+      : inner.runQuickget(arguments, workingDirectory: workingDirectory);
   @override
   Future<ProcResult> exportVm(String vmName) =>
-      track(OperationKind.export, vmName, (op) => backend.exportVm(vmName));
+      track(OperationKind.export, vmName, (op) => inner.exportVm(vmName));
   @override
   Future<ProcResult> verifyImage(String isoPath) => track(
     OperationKind.verify,
     p.basename(isoPath),
-    (op) => backend.verifyImage(isoPath),
+    (op) => inner.verifyImage(isoPath),
   );
   @override
   Future<ProcResult> killVmProcess(String vmName) =>
-      track(OperationKind.stop, vmName, (op) => backend.killVmProcess(vmName));
-  @override
-  Future<ProcResult> openVmFolder(String vmName) =>
-      backend.openVmFolder(vmName);
+      track(OperationKind.stop, vmName, (op) => inner.killVmProcess(vmName));
   @override
   Future<ProcResult> launchSpiceViewer(
     String spicePort, {
@@ -353,124 +252,88 @@ class _TrackedBackend implements VirtualizationBackend {
   }) => track(
     OperationKind.command,
     'SPICE :$spicePort',
-    (op) => backend.launchSpiceViewer(
+    (op) => inner.launchSpiceViewer(
       spicePort,
       viewer: viewer,
       fullscreen: fullscreen,
     ),
   );
   @override
-  Future<ProcResult> forgetSshHostKey(String sshPort) =>
-      backend.forgetSshHostKey(sshPort);
-  @override
   Future<ProcResult> connectSsh({
     required String terminalEmulator,
     required String user,
     required String sshPort,
     String? host,
+    String? identityFile,
+    String? askpassScript,
   }) => track(
     OperationKind.command,
     'SSH ${host ?? 'localhost'}:$sshPort',
-    (op) => backend.connectSsh(
+    (op) => inner.connectSsh(
       terminalEmulator: terminalEmulator,
       user: user,
       sshPort: sshPort,
       host: host,
+      identityFile: identityFile,
+      askpassScript: askpassScript,
     ),
   );
+  @override
+  Future<ProcResult> probeSsh({
+    required String user,
+    required String sshPort,
+    String? host,
+    String? identityFile,
+    String? askpassScript,
+  }) => track(
+    OperationKind.command,
+    'SSH probe ${host ?? 'localhost'}:$sshPort',
+    (op) => inner.probeSsh(
+      user: user,
+      sshPort: sshPort,
+      host: host,
+      identityFile: identityFile,
+      askpassScript: askpassScript,
+    ),
+  );
+  @override
+  Future<ProcResult> reconcilePortForwards(String target, List<String> rules) =>
+      track(
+        OperationKind.command,
+        'Port forwards $target',
+        (op) => inner.reconcilePortForwards(target, rules),
+      );
   @override
   Future<ProcResult> diagnosticsReport() => track(
     OperationKind.command,
     'Quickemu report',
-    (op) => backend.diagnosticsReport(),
+    (op) => inner.diagnosticsReport(),
   );
   @override
   Future<ProcResult> convertDiskImage(String inputPath, String outputPath) =>
       track(
         OperationKind.convert,
         p.basename(outputPath),
-        (op) => backend.convertDiskImage(inputPath, outputPath),
+        (op) => inner.convertDiskImage(inputPath, outputPath),
       );
-
-  @override
-  Stream<Map<String, dynamic>> watchOperations(String target) =>
-      backend.watchOperations(target);
-
-  @override
-  Future<Map<String, dynamic>?> vmStats(String target) =>
-      backend.vmStats(target);
 
   /// Read-only guest query — same policy as vmStats: no activity op.
   @override
-  Future<Map<String, dynamic>?> guestIpInfo(String confPath) =>
-      backend.guestIpInfo(confPath);
-
+  /// Read-only guest query — same policy as vmStats: no activity op.
   @override
-  Future<Map<String, dynamic>?> guestPing(String confPath) =>
-      backend.guestPing(confPath);
-
-  @override
-  Future<Map<String, dynamic>?> guestInfo(String confPath) =>
-      backend.guestInfo(confPath);
-
-  @override
-  Future<Map<String, dynamic>?> guestExec(String confPath, List<String> argv) =>
-      backend.guestExec(confPath, argv);
-
-  @override
-  Future<Map<String, dynamic>?> guestTransfer(
-    String confPath, {
-    required bool push,
-    required String localPath,
-    required String guestPath,
-    bool force = false,
-  }) => backend.guestTransfer(
-    confPath,
-    push: push,
-    localPath: localPath,
-    guestPath: guestPath,
-    force: force,
-  );
-
-  @override
-  Future<ProcResult> guestPower(String confPath, String action) =>
-      backend.guestPower(confPath, action);
-
-  @override
-  Future<Map<String, dynamic>?> guestFsFreeze(String confPath, String sub) =>
-      backend.guestFsFreeze(confPath, sub);
-
-  @override
-  Future<ProcResult> launchVmToolInTerminal(
-    String terminalEmulator,
-    String tool,
-    String confPath,
-  ) => backend.launchVmToolInTerminal(terminalEmulator, tool, confPath);
-
-  @override
-  Future<ProcResult> sshConfig(String confPath) => backend.sshConfig(confPath);
-
-  @override
-  Future<ProcResult> monitorCommand(String target, String command) =>
-      backend.monitorCommand(target, command);
-
-  @override
-  Future<Map<String, dynamic>> listInventory() => backend.listInventory();
-
+  Future<GuestIpInfo?> guestIpInfo(String confPath) =>
+      inner.guestIpInfo(confPath);
   @override
   Future<void> linkedClone(String target, String destination) => track<void>(
     OperationKind.clone,
     '$target → ${p.basename(destination)}',
-    (op) => backend.linkedClone(target, destination),
+    (op) => inner.linkedClone(target, destination),
   );
 
   @override
   Future<void> startWithProfile(String target, String profile) => track<void>(
     OperationKind.start,
     '$target ($profile)',
-    (op) => backend.startWithProfile(target, profile),
+    (op) => inner.startWithProfile(target, profile),
   );
-
-  @override
-  Future<List<String>> listPlugins() => backend.listPlugins();
 }

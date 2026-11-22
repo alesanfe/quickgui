@@ -95,4 +95,23 @@ void main() {
     expect(find.text('CPU cores'), findsOneWidget);
     expect(find.text('Disk size'), findsOneWidget);
   });
+
+  testWidgets('Back from step 1 lands focus on surviving controls', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Continue').hitTestable().first); // → System
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back').hitTestable().first); // → Origin
+    await tester.pumpAndSettle();
+    // ACC-02: the Back button no longer exists on step 0 — focus must
+    // land on the step container (Tab walks in from there), not stay
+    // stranded on a removed widget.
+    final focused = FocusManager.instance.primaryFocus?.context?.widget;
+    expect(
+      focused is Focus && focused.debugLabel == 'create-wizard-step',
+      isTrue,
+      reason: 'focus stranded on the removed Back button',
+    );
+  });
 }

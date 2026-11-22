@@ -3,9 +3,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
+import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
+import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/infrastructure/vnc/ppm.dart';
+import 'package:quickgui/shared/widgets/bytes_formatter.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
 
 /// Persistent details pane for the selected VM — the Quickgui equivalent
 /// of the details views in VirtualBox, virt-manager and GNOME Boxes
@@ -18,6 +23,9 @@ class VmDetailsPane extends StatelessWidget {
     required this.name,
     required this.state,
     required this.conf,
+    this.probe,
+    this.vmDir,
+    this.workingDir,
     this.onStart,
     this.onStop,
     this.onConfigure,
@@ -37,6 +45,17 @@ class VmDetailsPane extends StatelessWidget {
   /// Selected .conf values, keyed by conf key
   /// (guest_os, ram, cpu_cores, disk_size, boot, network, display, viewer).
   final Map<String, String?> conf;
+
+  /// Host probe for `qemu-img info` disk usage — null skips the
+  /// on-disk row (keeps the pane usable in lean harnesses).
+  final HostProbe? probe;
+
+  /// Absolute VM directory (`<workingDir>/<name>`) and working
+  /// directory used to resolve `disk_img` — `Directory.current` is NOT
+  /// the VMs root (QGUI-M-005), so relative paths would silently miss.
+  /// Null falls back to the name-relative layout used by older callers.
+  final String? vmDir;
+  final String? workingDir;
 
   final VoidCallback? onStart;
   final VoidCallback? onStop;
@@ -104,12 +123,15 @@ class VmDetailsPane extends StatelessWidget {
                 IconButton(
                   onPressed: onOpenDetails,
                   tooltip: context.t('Open details'),
-                  icon: const Icon(Icons.open_in_new),
+                  icon: labeledIcon(
+                    const Icon(Icons.open_in_new),
+                    context.t('Open details'),
+                  ),
                 ),
             ],
           ),
           const SizedBox(height: 12),
-          _VmScreenshot(name),
+          _VmScreenshot(vmDir ?? name),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -169,9 +191,112 @@ class VmDetailsPane extends StatelessWidget {
                 ],
               ),
             ),
+          _VmStorageInfo(
+            vmDir: vmDir ?? name,
+            workingDir: workingDir,
+            conf: conf,
+            probe: probe,
+          ),
+          _VmLastUsed(vmDir ?? name),
         ],
       ),
     );
+  }
+}
+
+/// Shared field-row layout for the label/value pairs appended below the
+/// conf-derived fields (storage usage, last used).
+Widget _infoRow(BuildContext context, String label, String value) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 140),
+          child: Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: Text(value)),
+      ],
+    ),
+  );
+}
+
+/// On-disk usage of the VM's disk image — `qemu-img info` actual-size
+/// vs the configured virtual capacity (e.g. "3.2 GB used of 32G").
+class _VmStorageInfo extends StatelessWidget {
+  const _VmStorageInfo({
+    required this.vmDir,
+    required this.workingDir,
+    required this.conf,
+    required this.probe,
+  });
+
+  final String vmDir;
+  final String? workingDir;
+  final Map<String, String?> conf;
+  final HostProbe? probe;
+
+  @override
+  Widget build(BuildContext context) {
+    final probe = this.probe;
+    if (probe == null) return const SizedBox.shrink();
+    final disk = conf['disk_img'];
+    // disk_img is relative to the working directory (QGUI-M-005), not
+    // to the process cwd — resolve it before hitting qemu-img.
+    final diskPath = (disk != null && disk.isNotEmpty)
+        ? (p.isAbsolute(disk) || workingDir == null
+              ? disk
+              : p.join(workingDir!, disk))
+        : p.join(vmDir, 'disk.qcow2');
+    final capacity = conf['disk_size'];
+    return FutureBuilder<int?>(
+      future: probe.diskImageUsageBytes(diskPath),
+      builder: (context, snap) {
+        final used = snap.data;
+        if (used == null) return const SizedBox.shrink();
+        final text = capacity != null && capacity.isNotEmpty
+            ? context.t('{0} used of {1}', args: [formatBytes(used), capacity])
+            : context.t('{0} used', args: [formatBytes(used)]);
+        return _infoRow(context, context.t('On disk'), text);
+      },
+    );
+  }
+}
+
+/// "Last used" — newest mtime inside the VM directory (config edits,
+/// snapshots and runtime files all touch it), rendered as a relative
+/// day so it stays readable at a glance. The scan lives in
+/// [vmLastUsedProvider] so rebuilds never pay a directory listing.
+class _VmLastUsed extends ConsumerWidget {
+  const _VmLastUsed(this.vmDir);
+
+  final String vmDir;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mtime = ref.watch(vmLastUsedProvider(vmDir)).asData?.value;
+    if (mtime == null) return const SizedBox.shrink();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final thatDay = DateTime(mtime.year, mtime.month, mtime.day);
+    final days = today.difference(thatDay).inDays;
+    final text = switch (days) {
+      <= 0 => context.t('today'),
+      1 => context.t('yesterday'),
+      _ when days < 30 => context.t('{0} days ago', args: ['$days']),
+      _ =>
+        '${mtime.year}-${mtime.month.toString().padLeft(2, '0')}-'
+            '${mtime.day.toString().padLeft(2, '0')}',
+    };
+    return _infoRow(context, context.t('Last used'), text);
   }
 }
 
@@ -179,9 +304,11 @@ class VmDetailsPane extends StatelessWidget {
 /// `quickemu --screenshot` writes `<vm>/<vm>-YYYYMMDD-HHMMSS.ppm`
 /// (or .png) into the machine directory; the newest match is shown.
 class _VmScreenshot extends StatefulWidget {
-  const _VmScreenshot(this.vm);
+  const _VmScreenshot(this.vmDir);
 
-  final String vm;
+  /// Machine directory — screenshot files inside it are named after its
+  /// basename (`<vm>/<vm>-YYYYMMDD-HHMMSS.ppm`).
+  final String vmDir;
 
   @override
   State<_VmScreenshot> createState() => _VmScreenshotState();
@@ -194,15 +321,15 @@ class _VmScreenshotState extends State<_VmScreenshot> {
   @override
   void initState() {
     super.initState();
-    _loadedFor = widget.vm;
+    _loadedFor = widget.vmDir;
     _load();
   }
 
   @override
   void didUpdateWidget(_VmScreenshot old) {
     super.didUpdateWidget(old);
-    if (old.vm != widget.vm) {
-      _loadedFor = widget.vm;
+    if (old.vmDir != widget.vmDir) {
+      _loadedFor = widget.vmDir;
       _load();
     }
   }
@@ -214,13 +341,14 @@ class _VmScreenshotState extends State<_VmScreenshot> {
   }
 
   Future<void> _load() async {
-    final dir = Directory(widget.vm);
+    final dir = Directory(widget.vmDir);
     if (!dir.existsSync()) {
       _setImage(null);
       return;
     }
     final pattern = RegExp(
-      '^${RegExp.escape(widget.vm)}-\\d{8}-\\d{6}\\.(ppm|png)\$',
+      '^${RegExp.escape(p.basename(widget.vmDir))}'
+      r'-\d{8}-\d{6}\.(ppm|png)$',
     );
     final shots =
         dir
@@ -248,7 +376,7 @@ class _VmScreenshotState extends State<_VmScreenshot> {
   }
 
   void _setImage(ui.Image? image) {
-    if (!mounted || widget.vm != _loadedFor) {
+    if (!mounted || widget.vmDir != _loadedFor) {
       image?.dispose();
       return;
     }

@@ -118,6 +118,7 @@ class RetrySpec {
   const RetrySpec({
     required this.command,
     required this.arguments,
+    this.parameters,
     this.requiresConfirmation = false,
     this.regeneratesPlan = false,
     this.idempotent = false,
@@ -128,6 +129,12 @@ class RetrySpec {
 
   /// Normalised argument tail, e.g. ['--vm', 'x.conf', '--pause'].
   final List<String> arguments;
+
+  /// Structured payload for operations whose retry needs more than the
+  /// argument tail — e.g. a download retry carries os/release/edition/
+  /// flags/directory so the flow can rebuild the request without
+  /// re-parsing CLI flags. JSON-safe values only.
+  final Map<String, dynamic>? parameters;
 
   /// Destructive operations must be confirmed again before retrying.
   final bool requiresConfirmation;
@@ -142,6 +149,7 @@ class RetrySpec {
   Map<String, dynamic> toJson() => {
     'command': command,
     'arguments': arguments,
+    if (parameters != null) 'parameters': parameters,
     if (requiresConfirmation) 'requiresConfirmation': true,
     if (regeneratesPlan) 'regeneratesPlan': true,
     if (idempotent) 'idempotent': true,
@@ -152,9 +160,13 @@ class RetrySpec {
     final command = json['command'];
     final arguments = json['arguments'];
     if (command is! String || arguments is! List) return null;
+    final parameters = json['parameters'];
     return RetrySpec(
       command: command,
       arguments: [for (final a in arguments) '$a'],
+      parameters: parameters is Map
+          ? {for (final e in parameters.entries) '${e.key}': e.value}
+          : null,
       requiresConfirmation: json['requiresConfirmation'] == true,
       regeneratesPlan: json['regeneratesPlan'] == true,
       idempotent: json['idempotent'] == true,
@@ -339,6 +351,28 @@ class OperationHistoryEntry {
       occurrences: json['occurrences'] is int ? json['occurrences'] as int : 1,
     );
   }
+}
+
+/// ACT-001: applies the persisted retention policy to a newest-first
+/// history list — drops entries older than [retentionDays] (0 = no age
+/// limit) then caps the result at [maxEntries] (minimum 1). Order is
+/// preserved; the policy is uniform — unresolved `requiresAction`
+/// failures expire with everything else, which the Settings copy
+/// states explicitly. Pure and clock-injected for tests.
+List<OperationHistoryEntry> applyActivityRetention(
+  List<OperationHistoryEntry> entries, {
+  required int maxEntries,
+  required int retentionDays,
+  required DateTime now,
+}) {
+  final limit = maxEntries < 1 ? 1 : maxEntries;
+  final cutoff = retentionDays > 0
+      ? now.subtract(Duration(days: retentionDays))
+      : null;
+  return [
+    for (final e in entries)
+      if (cutoff == null || !e.completedAt.isBefore(cutoff)) e,
+  ].take(limit).toList();
 }
 
 /// Composable, persisted filter set for the activity centre (QG-014).

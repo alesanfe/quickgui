@@ -3,10 +3,14 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
+import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
+import 'package:quickgui/features/machines/domain/library_pool.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/infrastructure/quickemu/vm_event_log.dart';
@@ -19,6 +23,7 @@ class LibraryMachine {
     required this.values,
     this.pid,
     this.diskBytes,
+    this.pool = '',
   });
 
   final String name;
@@ -28,49 +33,131 @@ class LibraryMachine {
   final int? pid;
   final int? diskBytes;
 
+  /// STO-04: pool directory that holds this machine's .conf. Empty in
+  /// tests that build machines without a pool scan.
+  final String pool;
+
   bool get active => state == 'running' || state == 'paused';
 }
+
+/// STO-04: every pool the library scans — the resolved primary working
+/// directory plus registered extras. Existing, deduplicated dirs only;
+/// a removed-but-still-configured dir simply drops out of the list.
+final libraryPoolsProvider = FutureProvider<List<LibraryPool>>((ref) async {
+  final probe = ref.watch(hostProbeProvider);
+  final directory = await probe.workingDirectory();
+  final primary = directory.isEmpty
+      ? ref.watch(workingDirectoryProvider)
+      : directory;
+  final raw = await ref
+      .watch(preferencesRepositoryProvider)
+      .getAs<String>(prefExtraLibraryDirs);
+  final primaryNorm = p.normalize(primary);
+  final pools = <LibraryPool>[];
+  for (final path in libraryPoolPaths(primary, parseLibraryDirPref(raw))) {
+    if (!Directory(path).existsSync()) continue;
+    pools.add(
+      LibraryPool(
+        path: path,
+        freeBytes: await probe.freeSpaceBytes(path),
+        primary: path == primaryNorm,
+      ),
+    );
+  }
+  return pools;
+});
+
+/// Resolves which pool directory a named machine lives in — the
+/// library's own scan result. Falls back to the primary pool so
+/// pre-pool call sites behave exactly as before.
+// ignore: specify_nonobvious_property_types
+final vmPoolForProvider = FutureProvider.family<String, String>((
+  ref,
+  vmName,
+) async {
+  final library = await ref.watch(vmLibraryProvider.future);
+  for (final m in library) {
+    if (m.name == vmName && m.pool.isNotEmpty) return m.pool;
+  }
+  final pools = await ref.watch(libraryPoolsProvider.future);
+  for (final pool in pools) {
+    if (pool.primary) return pool.path;
+  }
+  if (pools.isEmpty) {
+    final String wd = ref.watch(workingDirectoryProvider);
+    return wd;
+  }
+  return pools.first.path;
+});
+
+/// Absolute path of the VM conf across every pool — null while the
+/// pool list resolves; falls back to the primary pool when the conf
+/// does not exist yet (create flows target it by default).
+// ignore: specify_nonobvious_property_types
+final vmConfPathForProvider = Provider.family<String?, String>((ref, vm) {
+  final pools = ref.watch(libraryPoolsProvider).asData?.value;
+  if (pools == null || pools.isEmpty) return null;
+  for (final pool in pools) {
+    final conf = p.join(pool.path, '$vm.conf');
+    if (File(conf).existsSync()) return conf;
+    final toml = p.join(pool.path, '$vm.toml');
+    if (File(toml).existsSync()) return toml;
+  }
+  for (final pool in pools) {
+    if (pool.primary) return p.join(pool.path, '$vm.conf');
+  }
+  return p.join(pools.first.path, '$vm.conf');
+});
 
 final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
   final backend = ref.watch(backendProvider);
   final store = ref.watch(vmConfigStoreProvider);
   final probe = ref.watch(hostProbeProvider);
-  final directory = await probe.workingDirectory();
-  final root = Directory(
-    directory.isEmpty ? ref.watch(workingDirectoryProvider) : directory,
-  );
-  if (!root.existsSync()) return [];
+  final pools = await ref.watch(libraryPoolsProvider.future);
+  if (pools.isEmpty) return [];
   final timer = Timer(const Duration(seconds: 10), ref.invalidateSelf);
   ref.onDispose(timer.cancel);
-  final machines = <LibraryMachine>[];
-  await for (final entry in root.list(followLinks: false)) {
-    if (entry is! File || !entry.path.endsWith('.conf')) continue;
-    if (store.read(entry.path, 'guest_os') == null) continue;
-    final name = p.basenameWithoutExtension(entry.path);
-    final values = <String, String?>{
-      for (final key in [
-        'guest_os',
-        'ram',
-        'cpu_cores',
-        'disk_size',
-        'disk_img',
-        'boot',
-        'network',
-        'display',
-        'viewer',
-        'ssh_port',
-        'spice_port',
-        'iso',
-        'public_dir',
-      ])
-        key: store.read(entry.path, key),
-    };
+  const confKeys = [
+    'guest_os',
+    'ram',
+    'cpu_cores',
+    'disk_size',
+    'disk_img',
+    'boot',
+    'network',
+    'display',
+    'viewer',
+    'ssh_port',
+    'spice_port',
+    'iso',
+    'public_dir',
+    // NET-04: internal-segment membership is computed from confs —
+    // extra_nics may also carry internal:<seg> rows. Same file pass,
+    // no extra reads.
+    'extra_nics',
+  ];
+  final confs = <(String, File)>[]; // (pool root, conf file)
+  for (final pool in pools) {
+    await for (final entry in Directory(pool.path).list(followLinks: false)) {
+      if (entry is File && entry.path.endsWith('.conf')) {
+        confs.add((pool.path, entry));
+      }
+    }
+  }
+
+  Future<LibraryMachine?> inspect((String, File) entry) async {
+    final (poolPath, confFile) = entry;
+    // One file pass for every needed key — read() re-reads the conf
+    // per key, which cost 13 file reads per VM per refresh.
+    final values = store.readKeys(confFile.path, confKeys);
+    if (values['guest_os'] == null) return null;
+    final name = p.basenameWithoutExtension(confFile.path);
     final status = await backend.inspectVirtualMachine(
-      p.withoutExtension(entry.path),
+      p.withoutExtension(confFile.path),
     );
-    var state = '${status['state'] ?? 'stopped'}';
-    final pidFile = File(p.join(root.path, name, '$name.pid'));
-    int? vmPid = int.tryParse('${status['pid']}');
+    var state = status.state ?? 'stopped';
+    final pidFile = File(p.join(poolPath, name, '$name.pid'));
+    int? vmPid = status.pid;
     if (pidFile.existsSync()) {
       vmPid ??= int.tryParse(pidFile.readAsStringSync().trim());
       if (vmPid != null && !await probe.isPidAlive(vmPid)) {
@@ -80,27 +167,66 @@ final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
     final disk = values['disk_img'];
     final diskFile = disk == null
         ? null
-        : File(p.isAbsolute(disk) ? disk : p.join(root.path, disk));
-    machines.add(
-      LibraryMachine(
-        name: name,
-        confPath: entry.path,
-        state: state,
-        values: values,
-        pid: vmPid,
-        diskBytes: diskFile != null && diskFile.existsSync()
-            ? diskFile.lengthSync()
-            : null,
-      ),
+        : File(p.isAbsolute(disk) ? disk : p.join(poolPath, disk));
+    return LibraryMachine(
+      name: name,
+      confPath: confFile.path,
+      state: state,
+      values: values,
+      pid: vmPid,
+      diskBytes: diskFile != null && diskFile.existsSync()
+          ? diskFile.lengthSync()
+          : null,
+      pool: poolPath,
+    );
+  }
+
+  // Each machine costs a backend spawn — run them concurrently but
+  // bound the fan-out so a large library can't fork-bomb the host.
+  final machines = <LibraryMachine>[];
+  for (var i = 0; i < confs.length; i += 8) {
+    final end = i + 8 > confs.length ? confs.length : i + 8;
+    machines.addAll(
+      (await Future.wait(confs.sublist(i, end).map(inspect))).nonNulls,
     );
   }
   machines.sort((a, b) => a.name.compareTo(b.name));
   return machines;
 });
 
+/// Newest mtime inside a VM directory — the "Last used" figure shown by
+/// the details pane. Lives here so the directory scan stays off the
+/// widget build path and refreshes with the library's 10s poll.
+// ignore: specify_nonobvious_property_types
+final vmLastUsedProvider = FutureProvider.family<DateTime?, String>((
+  ref,
+  vmDir,
+) async {
+  ref.watch(vmLibraryProvider);
+  final dir = Directory(vmDir);
+  if (!dir.existsSync()) return null;
+  DateTime? newest;
+  for (final entity in dir.listSync()) {
+    try {
+      final mtime = entity.statSync().modified;
+      if (newest == null || mtime.isAfter(newest)) newest = mtime;
+    } on FileSystemException {
+      // Entry vanished mid-listing — skip it.
+    }
+  }
+  return newest;
+});
+
 final hostFreeSpaceProvider = FutureProvider<int?>((ref) async {
   final probe = ref.watch(hostProbeProvider);
   return await probe.freeSpaceBytes(await probe.workingDirectory());
+});
+
+/// Timestamp of the last successful free-space reading — the dashboard
+/// surfaces it so the figure is not mistaken for live data.
+final hostFreeSpaceCheckedAtProvider = Provider<DateTime?>((ref) {
+  final free = ref.watch(hostFreeSpaceProvider);
+  return free.hasValue ? DateTime.now() : null;
 });
 
 /// Guest network addresses via QGA for the VM at `confPath` (QG-050) —
@@ -116,7 +242,7 @@ final guestIpProvider = FutureProvider.family<GuestIpInfo, String>((
     if (data == null) {
       return const GuestIpInfo(status: GuestIpStatus.unsupported);
     }
-    return GuestIpInfo.parse(data);
+    return data;
   } on AppFailure catch (e) {
     if (GuestIpInfo.agentMissingCodes.contains(e.code)) {
       return const GuestIpInfo(status: GuestIpStatus.agentMissing);

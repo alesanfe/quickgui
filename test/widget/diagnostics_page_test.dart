@@ -65,4 +65,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Missing'), findsWidgets);
   });
+
+  testWidgets('Needs attention card groups failing checks', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backendProvider.overrideWithValue(
+            FakeVirtualizationBackend()
+              ..capabilities = {
+                'schemaVersion': 1,
+                'applicationVersion': '4.9.9',
+                'capabilities': {'snapshots': true},
+              },
+          ),
+          hostProbeProvider.overrideWithValue(
+            FakeHostProbe()
+              ..tools.remove('qemu-img')
+              ..kvm = false,
+          ),
+        ],
+        child: testApp(home: const DiagnosticsPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Needs attention'), findsOneWidget);
+    // The failing rows surface both in the summary card and their own
+    // section — KVM appears twice (attention + Host section).
+    expect(find.text('KVM'), findsNWidgets(2));
+    expect(find.text('qemu-img'), findsNWidgets(2));
+  });
 }

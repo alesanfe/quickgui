@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:quickgui/features/diagnostics/domain/capability_skew.dart';
 
 part 'diagnostics_report.freezed.dart';
 
@@ -24,6 +25,8 @@ abstract class DiagnosticsReport with _$DiagnosticsReport {
     @Default(<Map<String, dynamic>>[])
     List<Map<String, dynamic>> legacyFallbacks,
     @Default(<String, dynamic>{}) Map<String, dynamic> hostInfo,
+    @Default(<CapabilitySkewFinding>[])
+    List<CapabilitySkewFinding> capabilitySkew,
   }) = _DiagnosticsReport;
 
   /// Supported contract version range of this quickgui build.
@@ -53,6 +56,12 @@ abstract class DiagnosticsReport with _$DiagnosticsReport {
     for (final e in capabilities.entries) {
       b.writeln('  ${e.key}: ${e.value}');
     }
+    if (capabilitySkew.isNotEmpty) {
+      b.writeln('Capability skew:');
+      for (final f in capabilitySkew) {
+        b.writeln('  ${f.kind.name}: ${f.subject} (x${f.count})');
+      }
+    }
     if (hostInfo.isNotEmpty) {
       b.writeln('Host info:');
       for (final e in hostInfo.entries) {
@@ -61,8 +70,8 @@ abstract class DiagnosticsReport with _$DiagnosticsReport {
     }
     if (legacyFallbacks.isNotEmpty) {
       b.writeln('Legacy fallbacks: ${legacyFallbacks.length}');
-      for (final f in legacyFallbacks.take(5)) {
-        b.writeln('  ${f['command']}: ${f['reason']}');
+      for (final e in legacyFallbacks.take(10)) {
+        b.writeln('  ${e['at']} ${e['command']}: ${e['reason']}');
       }
     }
     if (recentErrors.isNotEmpty) {

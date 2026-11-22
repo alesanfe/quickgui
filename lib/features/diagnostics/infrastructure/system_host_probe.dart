@@ -48,6 +48,27 @@ class SystemHostProbe implements HostProbe {
   }
 
   @override
+  Future<({int? ramBytes, int cpuCount})> hostResources() async {
+    final cpus = Platform.numberOfProcessors;
+    int? mem;
+    if (Platform.isLinux) {
+      try {
+        final line = File('/proc/meminfo')
+            .readAsLinesSync()
+            .firstWhere((l) => l.startsWith('MemTotal:'));
+        final kb = int.tryParse(line.split(RegExp(r'\s+'))[1]);
+        mem = kb == null ? null : kb * 1024;
+      } catch (_) {
+        mem = null;
+      }
+    } else if (Platform.isMacOS) {
+      final r = await _run('sysctl', ['-n', 'hw.memsize']);
+      mem = int.tryParse('${r.stdout}'.trim());
+    }
+    return (ramBytes: mem, cpuCount: cpus);
+  }
+
+  @override
   String get homeDirectory => Platform.environment['HOME'] ?? '';
 
   @override
@@ -110,6 +131,153 @@ class SystemHostProbe implements HostProbe {
         .where((flag) => !flags.contains(flag))
         .toList();
   }
+
+  static final _lsusbLine = RegExp(
+    r'Bus\s+\S+\s+Device\s+\S+:\s+ID\s+([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\s*(.*)',
+  );
+
+  @override
+  Future<List<({String vendorId, String productId, String label})>>
+  usbDevices() async {
+    try {
+      final r = await _run('lsusb', const []);
+      if (r.exitCode != 0) return const [];
+      return [
+        for (final line in '${r.stdout}'.split('\n'))
+          if (_lsusbLine.firstMatch(line) case final m?)
+            (vendorId: m[1]!, productId: m[2]!, label: m[3]!.trim()),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static final _qemuUsbHost = RegExp(
+    'vendorid=0x([0-9a-fA-F]+),productid=0x([0-9a-fA-F]+)',
+  );
+
+  @override
+  Future<Set<String>> usbBusyIds() async {
+    // No shell needed: /proc/*/cmdline of qemu-system-* processes shows
+    // every `-device usb-host,vendorid=0x…,productid=0x…` claim.
+    final busy = <String>{};
+    try {
+      final proc = Directory('/proc');
+      if (!proc.existsSync()) return busy;
+      for (final entry in proc.listSync()) {
+        final pid = int.tryParse(entry.uri.pathSegments.last);
+        if (pid == null) continue;
+        try {
+          final cmd = File('${entry.path}/cmdline')
+              .readAsStringSync()
+              .replaceAll('\x00', ' ');
+          if (!cmd.contains('qemu-system')) continue;
+          for (final m in _qemuUsbHost.allMatches(cmd)) {
+            busy.add('${m[1]!.toLowerCase()}:${m[2]!.toLowerCase()}');
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return busy;
+  }
+
+  // Display + network controllers are both vfio-pci candidates — the
+  // launcher binds gpu_passthrough BDFs class-agnostically (NET-11), so
+  // NICs are offered tagged so users can tell a NIC from a GPU.
+  static final _lspciGpuLine = RegExp(
+    r'^([0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])\s+'
+    r'(?:(VGA|3D|Display)|(Ethernet|Network))[^:]*:\s*(.*)',
+  );
+
+  static final _lspciDriverLine = RegExp(r'Kernel driver in use:\s*(\S+)');
+
+  @override
+  Future<List<({String pciAddress, String label})>> gpuDevices() async {
+    try {
+      // -k adds a "Kernel driver in use:" line under each device —
+      // NET-11: a NIC still bound to its host driver is flagged so
+      // the picker warns before dropping host connectivity.
+      final r = await _run('lspci', ['-nnk']);
+      if (r.exitCode != 0) return const [];
+      final out = <({String pciAddress, String label})>[];
+      var lastIsNic = false;
+      final deviceLine = RegExp(r'^[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7] ');
+      for (final line in '${r.stdout}'.split('\n')) {
+        if (_lspciGpuLine.firstMatch(line) case final m?) {
+          lastIsNic = m[2] == null;
+          out.add((
+            pciAddress: '0000:${m[1]!}',
+            label: m[2] != null ? m[4]!.trim() : '[NIC] ${m[4]!.trim()}',
+          ));
+          continue;
+        }
+        if (deviceLine.hasMatch(line)) lastIsNic = false;
+        final dm = _lspciDriverLine.firstMatch(line);
+        if (lastIsNic && dm != null) {
+          lastIsNic = false;
+          final drv = dm[1]!;
+          if (drv != 'vfio-pci') {
+            final last = out.removeLast();
+            out.add((
+              pciAddress: last.pciAddress,
+              label: '${last.label} · in use: $drv',
+            ));
+          }
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<bool> iommuAvailable() async {
+    try {
+      final r = await _run('sh', [
+        '-c',
+        'ls -d /sys/kernel/iommu_groups/* >/dev/null 2>&1',
+      ]);
+      return r.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<int?> diskImageUsageBytes(String path) async {
+    try {
+      final r = await _run('qemu-img', ['info', '--output=json', path]);
+      if (r.exitCode == 0) {
+        final decoded = jsonDecode('${r.stdout}');
+        if (decoded is Map && decoded['actual-size'] is int) {
+          return decoded['actual-size'] as int;
+        }
+      }
+    } catch (_) {
+      // qemu-img absent or the file is not a valid image — fall back
+      // to the apparent file length below.
+    }
+    try {
+      final f = File(path);
+      return f.existsSync() ? f.lengthSync() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  String get sessionType => host_platform.HostPlatform.sessionType;
+
+  @override
+  Map<String, dynamic> sessionEnvironment() => {
+    'session_type': host_platform.HostPlatform.sessionType,
+    'wayland_display':
+        (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty,
+    'x11_display': (Platform.environment['DISPLAY'] ?? '').isNotEmpty,
+    'gdk_backend': Platform.environment['GDK_BACKEND'] ?? 'auto',
+    'flatpak': host_platform.HostPlatform.isFlatpak,
+  };
 }
 
 /// Terminal emulators quickgui knows how to pass a command to.

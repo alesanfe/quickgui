@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
@@ -501,10 +505,12 @@ void main() {
 
     test('failed retry returns original to requiresAction', () async {
       final prefs = FakePreferencesRepository();
-      final backend = FakeVirtualizationBackend();
-      // No json response → envelope missing → runVmActionOrLegacy
-      // falls back to runAction; make that fail too.
-      backend.lastActionResult = const ProcResult(1, '', 'still broken');
+      final backend = FakeVirtualizationBackend()
+        ..jsonErrors['start'] = const AppFailure(
+          AppFailureKind.internal,
+          'START_FAILED',
+          'still broken',
+        );
       final c = _container(prefs, backend: backend);
       addTearDown(c.dispose);
       final ctrl = c.read(activityProvider.notifier);
@@ -525,15 +531,20 @@ void main() {
       );
       final failed = c.read(activityProvider).history.single;
 
-      // retry() rethrows the ProcResult-less failure path — the
-      // legacy ProcResult is returned, not thrown, so check state.
-      final result = await ctrl.retry(failed);
-      expect(result.exitCode, 1);
+      // The typed failure has no ProcResult — retry() rethrows the
+      // AppFailure after restoring the original lifecycle, and the
+      // failed attempt lands in history linked via retryOf.
+      await expectLater(ctrl.retry(failed), throwsA(isA<AppFailure>()));
       final orig = c
           .read(activityProvider)
           .history
           .firstWhere((e) => e.id == failed.id);
       expect(orig.lifecycle, OperationLifecycle.requiresAction);
+      final attempt = c
+          .read(activityProvider)
+          .history
+          .firstWhere((e) => e.retryOf == failed.id);
+      expect(attempt.status, OperationStatus.failed);
     });
   });
 
@@ -685,6 +696,251 @@ void main() {
       // RetrySpec argv is intentionally absent — logical command only.
       expect(line, isNot(contains('vm1.conf')));
       expect(line, isNot(contains('password')));
+    });
+  });
+
+  group('retention policy (ACT-001)', () {
+    OperationHistoryEntry histEntry({
+      required Duration age,
+      OperationStatus status = OperationStatus.succeeded,
+      bool retryable = false,
+    }) {
+      final t = DateTime.now().subtract(age);
+      return OperationHistoryEntry(
+        kind: OperationKind.start,
+        target: 'vm1',
+        startedAt: t,
+        completedAt: t,
+        status: status,
+        retryable: retryable,
+      );
+    }
+
+    test('age window prunes old entries, preserves order', () {
+      final now = DateTime.now();
+      final entries = [
+        histEntry(age: const Duration(days: 1)),
+        histEntry(age: const Duration(days: 45)),
+        histEntry(age: const Duration(days: 10)),
+      ];
+      final kept = applyActivityRetention(
+        entries,
+        maxEntries: 100,
+        retentionDays: 30,
+        now: now,
+      );
+      expect(kept, hasLength(2));
+      expect(kept.first.completedAt, entries.first.completedAt);
+      expect(kept.last.completedAt, entries.last.completedAt);
+    });
+
+    test('entry cap applies after age pruning', () {
+      final now = DateTime.now();
+      final entries = [
+        for (var i = 0; i < 10; i++) histEntry(age: Duration(days: i)),
+      ];
+      final kept = applyActivityRetention(
+        entries,
+        maxEntries: 3,
+        retentionDays: 0,
+        now: now,
+      );
+      expect(kept, hasLength(3));
+      expect(kept.first, same(entries.first));
+    });
+
+    test('retentionDays 0 keeps everything; requiresAction not exempt', () {
+      final now = DateTime.now();
+      final ancient = histEntry(
+        age: const Duration(days: 3650),
+        status: OperationStatus.failed,
+        retryable: true,
+      );
+      final kept = applyActivityRetention(
+        [ancient],
+        maxEntries: 100,
+        retentionDays: 0,
+        now: now,
+      );
+      expect(kept, hasLength(1));
+      // With a window set, even unresolved failures expire — the
+      // Settings copy states this explicitly.
+      expect(
+        applyActivityRetention(
+          [ancient],
+          maxEntries: 100,
+          retentionDays: 30,
+          now: now,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('configureRetention prunes state and persisted history', () async {
+      final prefs = FakePreferencesRepository();
+      final c = _container(prefs);
+      addTearDown(c.dispose);
+      final ctrl = c.read(activityProvider.notifier);
+      c.read(activityProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      for (var i = 0; i < 5; i++) {
+        ctrl.record(OperationKind.start, 'vm$i', success: true);
+      }
+      expect(c.read(activityProvider).history, hasLength(5));
+
+      ctrl.configureRetention(days: 0, maxEntries: 2);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(c.read(activityProvider).history, hasLength(2));
+      final persisted = prefs.store['activityHistory']! as List<dynamic>;
+      expect(persisted, hasLength(2));
+    });
+
+    test('restore applies the persisted retention policy', () async {
+      final old = DateTime.now().subtract(const Duration(days: 60));
+      final stale = OperationHistoryEntry(
+        kind: OperationKind.start,
+        target: 'old-vm',
+        startedAt: old,
+        completedAt: old,
+        status: OperationStatus.succeeded,
+      ).toJson();
+      final fresh = OperationHistoryEntry(
+        kind: OperationKind.start,
+        target: 'new-vm',
+        startedAt: DateTime.now(),
+        completedAt: DateTime.now(),
+        status: OperationStatus.succeeded,
+      ).toJson();
+      final prefs = FakePreferencesRepository()
+        ..store['activityHistory'] = [jsonEncode(stale), jsonEncode(fresh)]
+        ..store['activityRetentionDays'] = 30;
+      final c = _container(prefs);
+      addTearDown(c.dispose);
+      c.read(activityProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final history = c.read(activityProvider).history;
+      expect(history, hasLength(1));
+      expect(history.single.target, 'new-vm');
+    });
+  });
+
+  group('op-watch stream lifecycle (ACT-002)', () {
+    test('every target gets its own subscription', () async {
+      final prefs = FakePreferencesRepository();
+      final backend = FakeVirtualizationBackend();
+      final c1 = StreamController<OperationEntry>.broadcast();
+      final c2 = StreamController<OperationEntry>.broadcast();
+      backend.watchControllers['vm1'] = c1;
+      backend.watchControllers['vm2'] = c2;
+      final c = _container(prefs, backend: backend);
+      addTearDown(c.dispose);
+      final ctrl = c.read(activityProvider.notifier);
+
+      ctrl.start(OperationKind.start, 'vm1');
+      ctrl.start(OperationKind.start, 'vm2');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      // Both streams end while ops are in flight — the old single
+      // subscription could only ever watch the first target.
+      await c1.close();
+      await c2.close();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(
+        c.read(activityProvider).degradedStreams,
+        containsAll(['vm1', 'vm2']),
+      );
+    });
+
+    test(
+      'dead stream marks degraded; ops still complete via futures',
+      () async {
+        final prefs = FakePreferencesRepository();
+        final backend = FakeVirtualizationBackend()
+          ..jsonResponses['start'] = {'state': 'ok'};
+        final watch = StreamController<OperationEntry>.broadcast();
+        backend.watchControllers['vm1'] = watch;
+        final c = _container(prefs, backend: backend);
+        addTearDown(c.dispose);
+        final ctrl = c.read(activityProvider.notifier);
+        ctrl.watchRetryDelay = const Duration(days: 1); // no auto-resub
+
+        await expectLater(
+          ctrl.run(
+            OperationKind.start,
+            'vm1',
+            (op) async => const ProcResult(0, '', ''),
+          ),
+          completes,
+        );
+        // The op already completed via its future — a stream that dies
+        // afterwards has nothing to degrade.
+        expect(c.read(activityProvider).degradedStreams, isEmpty);
+        await watch.close();
+      },
+    );
+
+    test('stream error mid-op degrades, data event heals', () async {
+      final prefs = FakePreferencesRepository();
+      final backend = FakeVirtualizationBackend();
+      final watch = StreamController<OperationEntry>.broadcast();
+      backend.watchControllers['vm1'] = watch;
+      final c = _container(prefs, backend: backend);
+      addTearDown(c.dispose);
+      final ctrl = c.read(activityProvider.notifier);
+      ctrl.watchRetryDelay = const Duration(milliseconds: 5);
+
+      final op = ctrl.start(OperationKind.start, 'vm1');
+      op.backendOperationId = 'be-1';
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      watch.addError(StateError('stream died'));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(c.read(activityProvider).degradedStreams, contains('vm1'));
+
+      // Bounded auto-resubscribe re-listens on the same broadcast
+      // stream; the next event proves life and clears the mark.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      watch.add(
+        const OperationEntry({
+          'operationId': 'be-1',
+          'state': 'running',
+          'progress': 42,
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(c.read(activityProvider).degradedStreams, isNot(contains('vm1')));
+      expect(op.state, isA<OperationRunning<Object?>>());
+      await watch.close();
+    });
+
+    test('last op finishing tears the watch down', () async {
+      final prefs = FakePreferencesRepository();
+      final backend = FakeVirtualizationBackend();
+      var listens = 0;
+      var cancels = 0;
+      late StreamController<OperationEntry> watch;
+      watch = StreamController<OperationEntry>.broadcast(
+        onListen: () => listens++,
+        onCancel: () => cancels++,
+      );
+      backend.watchControllers['vm1'] = watch;
+      final c = _container(prefs, backend: backend);
+      addTearDown(c.dispose);
+      final ctrl = c.read(activityProvider.notifier);
+
+      final op = ctrl.start(OperationKind.start, 'vm1');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(listens, greaterThanOrEqualTo(1));
+
+      ctrl.update(op, const OperationState.succeeded(null));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(cancels, greaterThanOrEqualTo(1));
+      expect(c.read(activityProvider).degradedStreams, isEmpty);
+      await watch.close();
     });
   });
 }

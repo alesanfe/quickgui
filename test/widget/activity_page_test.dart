@@ -16,10 +16,14 @@ void main() {
     bool retryable = false,
     String code = 'X',
   }) {
+    // Timestamps must stay inside the ACT-001 retention window —
+    // fixed dates eventually age out and the entries never restore.
+    final end = DateTime.now().toUtc();
+    final start = end.subtract(const Duration(minutes: 5));
     final r = retryable ? ',"retryable":true,"failureCode":"$code"' : '';
     return '{"kind":"$kind","target":"$target","startedAt":'
-        '"2026-01-01T00:00:00.000Z","completedAt":'
-        '"2026-01-01T00:05:00.000Z","status":"$status",'
+        '"${start.toIso8601String()}","completedAt":'
+        '"${end.toIso8601String()}","status":"$status",'
         '"message":"m"$r}';
   }
 

@@ -12,6 +12,7 @@ class FakeProcessRunner extends ProcessRunner {
   final Map<String, ProcessResult> responses;
   final List<String> calls = [];
   final List<(String, List<String>)> invocations = [];
+  final List<Map<String, String>?> environments = [];
 
   FakeProcessRunner(this.responses, {this.processExceptionOnStart = false});
 
@@ -26,9 +27,12 @@ class FakeProcessRunner extends ProcessRunner {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Duration? timeout,
+    Map<String, String>? environment,
   }) {
     calls.add(_key(executable, arguments));
     invocations.add((executable, List.of(arguments)));
+    environments.add(environment);
     return Future.value(
       responses[_key(executable, arguments)] ??
           ProcessResult(0, 1, '', 'not stubbed'),
@@ -40,6 +44,7 @@ class FakeProcessRunner extends ProcessRunner {
     String executable,
     List<String> arguments, {
     String? workingDirectory,
+    Map<String, String>? environment,
   }) {
     calls.add(_key(executable, arguments));
     invocations.add((executable, List.of(arguments)));
@@ -65,8 +70,8 @@ void main() {
       <(String, List<String>, Future<ProcResult> Function(QuickemuBackend))>[
         (
           'quickemu',
-          ['--vm', 'a b.conf', '--stop'],
-          (b) => b.runAction(['--vm', 'a b.conf', '--stop']),
+          ['--vm', 'a b.conf', '--monitor-cmd', 'info status'],
+          (b) => b.monitorCommand('a b', 'info status'),
         ),
         (
           'quickget',
@@ -133,23 +138,30 @@ void main() {
       ]);
     });
 
-    test('pre-contract backend falls back to the raw argv', () async {
-      final raw = ProcessResult(123, 17, 'done', '');
+    test('envelope failure surfaces as a typed ProcResult failure', () async {
       final runner = FakeProcessRunner({
-        // Empty stdout on the envelope attempt = no contract support.
         'quickemu --vm a b.conf --export a b.tar.gz --format json':
-            ProcessResult(0, 0, '', ''),
-        'quickemu --vm a b.conf --export a b.tar.gz': raw,
+            ProcessResult(
+              1,
+              0,
+              '{"schemaVersion":1,"command":"vm.export","success":false,'
+                  '"data":null,"warnings":[], '
+                  '"errors":[{"code":"export_failed","message":"disk busy", '
+                  '"severity":"error","retryable":false}],'
+                  '"meta":{}}',
+              '',
+            ),
       });
       final r = await QuickemuBackend(runner).exportVm('a b');
-      expect(r.exitCode, raw.exitCode);
-      expect(r.stdout, raw.stdout);
-      expect(r.stderr, raw.stderr);
-      expect(runner.invocations.last.$2, [
+      expect(r.exitCode, 1);
+      expect(r.stderr, isNotEmpty);
+      expect(runner.invocations.single.$2, [
         '--vm',
         'a b.conf',
         '--export',
         'a b.tar.gz',
+        '--format',
+        'json',
       ]);
     });
   });
@@ -321,31 +333,6 @@ void main() {
   });
 
   group('contract decoder resilience', () {
-    for (final payload in ['', '{', 'null', '[]', '42', '"text"']) {
-      test('map decoders reject $payload without throwing', () {
-        expect(parseCapabilitiesPayload(payload), isNull);
-        expect(parseVmStatusPayload(payload), isNull);
-      });
-    }
-    for (final payload in [
-      '',
-      '{',
-      'null',
-      '{}',
-      '{"vms":42}',
-      '{"vms":[1]}',
-    ]) {
-      test('VM list rejects malformed payload $payload', () {
-        expect(parseVmListPayload(payload), isNull);
-      });
-    }
-    test('VM list preserves Unicode names and ordering', () {
-      expect(
-        parseVmListPayload('{"vms":[{"name":"máquina"},{"name":"a b"}]}'),
-        ['máquina', 'a b'],
-      );
-      expect(parseVmListPayload('{"vms":[]}'), isEmpty);
-    });
     for (final payload in ['', '{', 'null', '{}', '[1]']) {
       test('catalogue rejects malformed payload $payload', () {
         expect(parseOsCatalogueJson(payload), isNull);
@@ -367,20 +354,6 @@ void main() {
         ['Ubuntu', 'ubuntu'],
       ]);
       expect(parseOsCatalogueCsv('name,os\n'), isEmpty);
-    });
-    test('legacy running status retains VM name and PID', () {
-      expect(parseLegacyVmStatus('a b', ' running 42\n'), {
-        'name': 'a b',
-        'state': 'running',
-        'pid': 42,
-      });
-    });
-    test('legacy stopped status has no PID', () {
-      expect(parseLegacyVmStatus('vm', 'stopped'), {
-        'name': 'vm',
-        'state': 'stopped',
-        'pid': null,
-      });
     });
   });
 
@@ -431,8 +404,8 @@ void main() {
       ),
     });
     final caps = await QuickemuBackend(runner).getCapabilities();
-    expect(caps?['schemaVersion'], 1);
-    expect(caps?['capabilities']['structuredStatus'], isTrue);
+    expect(caps?.schemaVersion, 1);
+    expect(caps?.capabilities['structuredStatus'], isTrue);
   });
 
   test('getCapabilities returns null on older quickemu', () async {
@@ -454,22 +427,27 @@ void main() {
       ),
     });
     final s = await QuickemuBackend(runner).inspectVirtualMachine('vm1');
-    expect(s['state'], 'running');
-    expect(s['pid'], 42);
+    expect(s.state, 'running');
+    expect(s.pid, 42);
   });
 
-  test('inspectVirtualMachine falls back to text status', () async {
-    final runner = FakeProcessRunner({
-      'quickemu --vm vm1.conf --status --format json': ProcessResult(
-        0,
-        0,
-        'stopped',
-        '',
-      ),
-    });
-    final s = await QuickemuBackend(runner).inspectVirtualMachine('vm1');
-    expect(s['state'], 'stopped');
-  });
+  test(
+    'inspectVirtualMachine surfaces a non-envelope reply as failure',
+    () async {
+      final runner = FakeProcessRunner({
+        'quickemu --vm vm1.conf --status --format json': ProcessResult(
+          0,
+          0,
+          'stopped',
+          '',
+        ),
+      });
+      await expectLater(
+        QuickemuBackend(runner).inspectVirtualMachine('vm1'),
+        throwsA(isA<AppFailure>()),
+      );
+    },
+  );
 
   test('listVirtualMachines prefers JSON list', () async {
     final runner = FakeProcessRunner({
@@ -755,53 +733,44 @@ void main() {
       });
     }
 
-    group('startWithProfile legacy fallback', () {
-      // A real launch prints plan lines, not a v1 envelope — the
-      // structured attempt fails parsing and the exit-code path
-      // decides success (the CLI's already-running check keeps the
-      // retried launch idempotent).
-      test('non-envelope launch output falls back to exit code', () async {
+    group('startWithProfile', () {
+      test('launch goes through the structured contract', () async {
         final runner = FakeProcessRunner({
           'quickemu --vm vm1.conf --profile dev --format json': ProcessResult(
             0,
             0,
-            ' - vm1: Booting...\n',
-            '',
-          ),
-          'quickemu --vm vm1.conf --profile dev': ProcessResult(
-            0,
-            0,
-            'vm1\n - Process: Already running\n',
+            '{"schemaVersion":1,"command":"vm.started","success":true,'
+                '"data":{"vm":"vm1","pid":42},"warnings":[],'
+                '"errors":[],"meta":{}}',
             '',
           ),
         });
         await QuickemuBackend(runner).startWithProfile('vm1', 'dev');
+        expectInvocation(runner, 'quickemu', [
+          '--vm',
+          'vm1.conf',
+          '--profile',
+          'dev',
+          '--format',
+          'json',
+        ]);
       });
 
-      test('legacy launch failure surfaces a typed failure', () async {
+      test('envelope failure propagates as AppFailure', () async {
         final runner = FakeProcessRunner({
           'quickemu --vm vm1.conf --profile dev --format json': ProcessResult(
-            0,
-            0,
-            ' - vm1: Booting...\n',
-            '',
-          ),
-          'quickemu --vm vm1.conf --profile dev': ProcessResult(
-            0,
             1,
+            0,
+            '{"schemaVersion":1,"command":"vm.started","success":false,'
+                '"data":null,"warnings":[], '
+                '"errors":[{"code":"launch_failed","message":"bad profile", '
+                '"severity":"error","retryable":false}],"meta":{}}',
             '',
-            'ERROR! Requested profile is not recognised.',
           ),
         });
         await expectLater(
           QuickemuBackend(runner).startWithProfile('vm1', 'dev'),
-          throwsA(
-            isA<AppFailure>().having(
-              (f) => f.code,
-              'code',
-              'PROFILE_START_FAILED',
-            ),
-          ),
+          throwsA(isA<AppFailure>()),
         );
       });
     });
@@ -841,19 +810,26 @@ void main() {
           ),
         });
         final data = await QuickemuBackend(runner).guestIpInfo('vm1.conf');
-        expect(data?['ipv4'], ['10.0.2.15']);
-        expect(data?['ipv6'], ['fe80::1']);
-        expect(data?['iface'], 'enp0s3');
+        expect(data?.ipv4, ['10.0.2.15']);
+        expect(data?.ipv6, ['fe80::1']);
+        expect(data?.iface, 'enp0s3');
       });
 
-      test('old backend without guest verbs -> null (unsupported)', () async {
-        // Empty stdout AND empty stderr = pre-contract backend that
-        // dies silently: EMPTY_RESPONSE is the only failure kind
-        // allowed to degrade to "unsupported" (a readable stderr is
-        // COMMAND_FAILED — a real error, not a missing feature).
-        final runner = FakeProcessRunner({key: ProcessResult(0, 1, '', '')});
-        expect(await QuickemuBackend(runner).guestIpInfo('vm1.conf'), isNull);
-      });
+      test(
+        'non-envelope reply is a contract failure, not "unsupported"',
+        () async {
+          // The v1 envelope is the only supported protocol: empty stdout
+          // means the backend cannot speak it at all — a typed
+          // backendContract failure, never a silent null.
+          final runner = FakeProcessRunner({key: ProcessResult(0, 1, '', '')});
+          await expectLater(
+            QuickemuBackend(runner).guestIpInfo('vm1.conf'),
+            throwsA(
+              isA<AppFailure>().having((f) => f.code, 'code', 'EMPTY_RESPONSE'),
+            ),
+          );
+        },
+      );
 
       test('typed QGA failures propagate — agent missing is not '
           '"unsupported"', () async {
@@ -947,6 +923,206 @@ void main() {
       });
     });
 
+    group('SSH credential profile (GUEST-06)', () {
+      test('identity file is single-quoted inside sh -c', () async {
+        final runner = FakeProcessRunner({
+          "sh -c xterm -e ssh -p 22 -i '/home/a/.ssh/my key' alice@localhost":
+              ProcessResult(0, 0, '', ''),
+        });
+        await QuickemuBackend(runner).connectSsh(
+          terminalEmulator: 'xterm',
+          user: 'alice',
+          sshPort: '22',
+          identityFile: '/home/a/.ssh/my key',
+        );
+        expectInvocation(runner, 'sh', [
+          '-c',
+          "xterm -e ssh -p 22 -i '/home/a/.ssh/my key' alice@localhost",
+        ]);
+      });
+
+      test("identity file quotes can't break the sh -c string", () async {
+        final runner = FakeProcessRunner({});
+        await QuickemuBackend(runner).connectSsh(
+          terminalEmulator: 'xterm',
+          user: 'alice',
+          sshPort: '22',
+          identityFile: "k'; touch /tmp/pwned; '",
+        );
+        expectInvocation(runner, 'sh', [
+          '-c',
+          // '\'' close-quote/escape/reopen — the metachars stay literal
+          // inside the single-quoted span.
+          r"xterm -e ssh -p 22 -i 'k'\''; touch /tmp/pwned; '\''' alice@localhost",
+        ]);
+      });
+
+      test('askpass script exports SSH_ASKPASS_REQUIRE=force', () async {
+        final runner = FakeProcessRunner({});
+        await QuickemuBackend(runner).connectSsh(
+          terminalEmulator: 'xterm',
+          user: 'alice',
+          sshPort: '22',
+          askpassScript: '/vm/.ssh-askpass-vm.sh',
+        );
+        expectInvocation(runner, 'sh', [
+          '-c',
+          "SSH_ASKPASS='/vm/.ssh-askpass-vm.sh' SSH_ASKPASS_REQUIRE=force xterm -e ssh -p 22 alice@localhost",
+        ]);
+      });
+
+      test('probeSsh is argv-based and silent without a password', () async {
+        final runner = FakeProcessRunner({});
+        await QuickemuBackend(runner).probeSsh(user: 'alice', sshPort: '2222');
+        expectInvocation(runner, 'ssh', [
+          '-o',
+          'ConnectTimeout=5',
+          '-o',
+          'StrictHostKeyChecking=accept-new',
+          '-o',
+          'NumberOfPasswordPrompts=1',
+          '-o',
+          'BatchMode=yes',
+          '-p',
+          '2222',
+          'alice@localhost',
+          'true',
+        ]);
+        // No `sh -c` intermediary — the probe is a direct argv spawn.
+        expect(runner.calls.single, startsWith('ssh '));
+      });
+
+      test(
+        'probeSsh with a stored password drops BatchMode + sets env',
+        () async {
+          final runner = FakeProcessRunner({});
+          await QuickemuBackend(runner).probeSsh(
+            user: 'bob',
+            sshPort: '22',
+            askpassScript: '/vm/.ssh-askpass-vm.sh',
+          );
+          expectInvocation(runner, 'ssh', [
+            '-o',
+            'ConnectTimeout=5',
+            '-o',
+            'StrictHostKeyChecking=accept-new',
+            '-o',
+            'NumberOfPasswordPrompts=1',
+            '-p',
+            '22',
+            'bob@localhost',
+            'true',
+          ]);
+          expect(runner.environments.single, {
+            'SSH_ASKPASS': '/vm/.ssh-askpass-vm.sh',
+            'SSH_ASKPASS_REQUIRE': 'force',
+          });
+        },
+      );
+
+      test('probeSsh rejects hostile port/host before spawning', () async {
+        final backend = QuickemuBackend(FakeProcessRunner({}));
+        for (final port in ['22; id', 'x', '']) {
+          expect(
+            (await backend.probeSsh(user: 'a', sshPort: port)).exitCode,
+            isNot(0),
+          );
+        }
+        for (final host in ['a; id', 'a b']) {
+          expect(
+            (await backend.probeSsh(
+              user: 'a',
+              sshPort: '22',
+              host: host,
+            )).exitCode,
+            isNot(0),
+          );
+        }
+      });
+    });
+
+    group('reconcilePortForwards (NET-06)', () {
+      const usernet = '''
+Hub 0 |
+  user.0    | net    | 10.0.2.0/24
+    Protocol[State]    FD  Source Address  Port   Dest. Address  Port RecvQ SendQ
+    TCP[HOST_FORWARD]  *   0.0.0.0         2222   10.0.2.15       22       0      0
+    TCP[HOST_FORWARD]  *   0.0.0.0         8080   10.0.2.15       80       0      0
+    UDP[HOST_FORWARD]  *   0.0.0.0         8080   10.0.2.15       80       0      0
+    TCP[HOST_FORWARD]  *   0.0.0.0         9090   10.0.2.15       90       0      0
+    UDP[HOST_FORWARD]  *   0.0.0.0         9090   10.0.2.15       90       0      0
+''';
+
+      test('adds missing, keeps active, removes stale pairs, spares SSH', () async {
+        final runner = FakeProcessRunner({
+          'quickemu --vm m.conf --monitor-cmd info usernet': ProcessResult(
+            0,
+            0,
+            usernet,
+            '',
+          ),
+          'quickemu --vm m.conf --monitor-cmd hostfwd_add nic tcp::3000-:30':
+              ProcessResult(0, 0, '', ''),
+          'quickemu --vm m.conf --monitor-cmd hostfwd_add nic udp::3000-:30':
+              ProcessResult(0, 0, '', ''),
+          'quickemu --vm m.conf --monitor-cmd hostfwd_remove nic tcp::9090-:90':
+              ProcessResult(0, 0, '', ''),
+          'quickemu --vm m.conf --monitor-cmd hostfwd_remove nic udp::9090-:90':
+              ProcessResult(0, 0, '', ''),
+        });
+        // Conf wants 8080 (already live) + 3000:30 (new); 9090:90 is
+        // a stale user pair → removed; the tcp-only 2222→22 SSH
+        // forward is left untouched.
+        final r = await QuickemuBackend(runner)
+            .reconcilePortForwards('m', ['8080:80', '3000:30']);
+        expect(r.exitCode, 0);
+        final cmds = runner.calls.join('\n');
+        expect(cmds, contains('hostfwd_add nic tcp::3000-:30'));
+        expect(cmds, contains('hostfwd_add nic udp::3000-:30'));
+        expect(cmds, isNot(contains('hostfwd_add nic tcp::8080-:80')));
+        expect(cmds, contains('hostfwd_remove nic tcp::9090-:90'));
+        expect(cmds, contains('hostfwd_remove nic udp::9090-:90'));
+        // The SSH forward (tcp-only 2222) must never be removed.
+        expect(cmds, isNot(contains('hostfwd_remove nic tcp::2222')));
+        expect(r.stdout, contains('already active tcp 8080→80'));
+        expect(r.stdout, contains('applied tcp 3000→30'));
+        expect(r.stdout, contains('removed tcp 9090→90'));
+      });
+
+      test('failed hostfwd_add is reported, not faked', () async {
+        final runner = FakeProcessRunner({
+          'quickemu --vm m.conf --monitor-cmd info usernet': ProcessResult(
+            0,
+            0,
+            '',
+            '',
+          ),
+          'quickemu --vm m.conf --monitor-cmd hostfwd_add nic tcp::8080-:80':
+              ProcessResult(0, 1, '', 'port in use'),
+          'quickemu --vm m.conf --monitor-cmd hostfwd_add nic udp::8080-:80':
+              ProcessResult(0, 1, '', 'port in use'),
+        });
+        final r = await QuickemuBackend(runner)
+            .reconcilePortForwards('m', ['8080:80']);
+        expect(r.stdout, contains('FAILED tcp 8080→80'));
+        expect(r.stdout, contains('port in use'));
+      });
+
+      test('empty conf rules report instead of touching the monitor', () async {
+        final runner = FakeProcessRunner({
+          'quickemu --vm m.conf --monitor-cmd info usernet': ProcessResult(
+            0,
+            0,
+            '',
+            '',
+          ),
+        });
+        final r = await QuickemuBackend(runner).reconcilePortForwards('m', []);
+        expect(r.stdout, contains('no port_forward rules'));
+        expect(runner.calls.where((c) => c.contains('hostfwd')), isEmpty);
+      });
+    });
+
     group('guestExec', () {
       const key =
           'quickemu guest exec --vm vm1.conf --shell -- ls -la --format json';
@@ -965,8 +1141,8 @@ void main() {
         });
         final data = await QuickemuBackend(runner)
             .guestExec('vm1.conf', ['ls', '-la']);
-        expect(data?['exitCode'], 0);
-        expect(data?['stdout'], 'total 8');
+        expect(data?.exitCode, 0);
+        expect(data?.stdout, 'total 8');
         expectInvocation(runner, 'quickemu', [
           'guest',
           'exec',
@@ -976,6 +1152,37 @@ void main() {
           '--',
           'ls',
           '-la',
+          '--format',
+          'json',
+        ]);
+      });
+
+      test('shell:false drops --shell for direct binary exec (GUEST-08)', () async {
+        final runner = FakeProcessRunner({
+          'quickemu guest exec --vm w.conf -- powershell -NoProfile -Command whoami --format json':
+              ProcessResult(
+                0,
+                0,
+                envelope('guest.exec', '{"exitCode":0,"stdout":"u"}'),
+                '',
+              ),
+        });
+        await QuickemuBackend(runner).guestExec('w.conf', [
+          'powershell',
+          '-NoProfile',
+          '-Command',
+          'whoami',
+        ], shell: false);
+        expectInvocation(runner, 'quickemu', [
+          'guest',
+          'exec',
+          '--vm',
+          'w.conf',
+          '--',
+          'powershell',
+          '-NoProfile',
+          '-Command',
+          'whoami',
           '--format',
           'json',
         ]);
@@ -995,8 +1202,8 @@ void main() {
         });
         final data = await QuickemuBackend(runner)
             .guestExec('vm1.conf', ['ls', '-la']);
-        expect(data?['exitCode'], 2);
-        expect(data?['stderr'], 'ls: bad dir');
+        expect(data?.exitCode, 2);
+        expect(data?.stderr, 'ls: bad dir');
       });
 
       test('non-exec failure codes still throw', () async {
@@ -1013,6 +1220,131 @@ void main() {
           throwsA(
             isA<AppFailure>().having((f) => f.code, 'code', 'agent_not_ready'),
           ),
+        );
+      });
+    });
+
+    group('offlineDisk (GUEST-03)', () {
+      test('list passes disk and dir as argv to virt-ls', () async {
+        final runner = FakeProcessRunner({
+          'virt-ls -l -a /vms/disk.qcow2 -- /etc': ProcessResult(
+            0,
+            0,
+            'drwxr-xr-x 2 root root 4096 Jan 1 1970 foo\n',
+            '',
+          ),
+        });
+        final r = await QuickemuBackend(runner)
+            .offlineDiskList('/vms/disk.qcow2', '/etc');
+        expect(r.exitCode, 0);
+        expectInvocation(runner, 'virt-ls', [
+          '-l',
+          '-a',
+          '/vms/disk.qcow2',
+          '--',
+          '/etc',
+        ]);
+      });
+
+      test('pull passes guest path and dest dir to virt-copy-out', () async {
+        final runner = FakeProcessRunner({
+          'virt-copy-out -a /vms/disk.qcow2 /etc/hosts /tmp/out': ProcessResult(
+            0,
+            0,
+            '',
+            '',
+          ),
+        });
+        final r = await QuickemuBackend(runner)
+            .offlineDiskPull('/vms/disk.qcow2', '/etc/hosts', '/tmp/out');
+        expect(r.exitCode, 0);
+        expectInvocation(runner, 'virt-copy-out', [
+          '-a',
+          '/vms/disk.qcow2',
+          '/etc/hosts',
+          '/tmp/out',
+        ]);
+      });
+
+      test('device pins the partition via -m dev= on list and pull', () async {
+        final runner = FakeProcessRunner({
+          'virt-ls -l -a /vms/disk.qcow2 -m dev=/dev/sda2 -- /home':
+              ProcessResult(0, 0, '', ''),
+          'virt-copy-out -a /vms/disk.qcow2 -m dev=/dev/sda2 /h /o':
+              ProcessResult(0, 0, '', ''),
+        });
+        final b = QuickemuBackend(runner);
+        await b.offlineDiskList(
+          '/vms/disk.qcow2',
+          '/home',
+          device: '/dev/sda2',
+        );
+        await b.offlineDiskPull(
+          '/vms/disk.qcow2',
+          '/h',
+          '/o',
+          device: '/dev/sda2',
+        );
+        expect(runner.invocations.map((i) => '${i.$1} ${i.$2.join(' ')}'), [
+          'virt-ls -l -a /vms/disk.qcow2 -m dev=/dev/sda2 -- /home',
+          'virt-copy-out -a /vms/disk.qcow2 -m dev=/dev/sda2 /h /o',
+        ]);
+      });
+
+      test('hostile device strings are rejected before argv', () {
+        final runner = FakeProcessRunner({});
+        final b = QuickemuBackend(runner);
+        expect(
+          () => b.offlineDiskList(
+            '/vms/d.qcow2',
+            '/',
+            device: '/dev/x --inspect-all',
+          ),
+          throwsArgumentError,
+        );
+        expect(runner.calls, isEmpty);
+      });
+
+      test('partitions runs virt-filesystems --filesystems', () async {
+        final runner = FakeProcessRunner({
+          'virt-filesystems -a /vms/d.qcow2 --filesystems': ProcessResult(
+            0,
+            0,
+            '/dev/sda1\n/dev/sda2\n',
+            '',
+          ),
+        });
+        final r = await QuickemuBackend(runner)
+            .offlineDiskPartitions('/vms/d.qcow2');
+        expect(r.stdout, contains('/dev/sda2'));
+        expectInvocation(runner, 'virt-filesystems', [
+          '-a',
+          '/vms/d.qcow2',
+          '--filesystems',
+        ]);
+      });
+
+      test('tools probe needs both virt-ls and virt-copy-out', () async {
+        var runner = FakeProcessRunner({
+          'which virt-ls': ProcessResult(0, 0, '/usr/bin/virt-ls\n', ''),
+          'which virt-copy-out': ProcessResult(
+            0,
+            0,
+            '/usr/bin/virt-copy-out\n',
+            '',
+          ),
+        });
+        expect(
+          await QuickemuBackend(runner).offlineDiskToolsAvailable(),
+          isTrue,
+        );
+        runner = FakeProcessRunner({
+          'which virt-ls': ProcessResult(0, 0, '/usr/bin/virt-ls\n', ''),
+          'which virt-copy-out': ProcessResult(0, 1, '', ''),
+        });
+        expect(
+          await QuickemuBackend(runner).offlineDiskToolsAvailable(),
+          isFalse,
         );
       });
     });
@@ -1090,25 +1422,44 @@ void main() {
       );
     });
 
-    group('sshConfig legacy fallback', () {
-      test('pre-contract backend falls back to exit-code argv', () async {
+    group('sshConfig', () {
+      test('structured envelope returns the payload as stdout', () async {
         final runner = FakeProcessRunner({
           'quickemu ssh-config --vm vm1.conf --format json': ProcessResult(
             0,
-            1,
-            '',
-            '',
-          ),
-          'quickemu ssh-config --vm vm1.conf': ProcessResult(
             0,
-            0,
-            'Host vm1\n  HostName 127.0.0.1\n',
+            '{"schemaVersion":1,"command":"ssh-config","success":true, '
+                r'"data":{"config":"Host vm1\n  HostName 127.0.0.1"}, '
+                '"warnings":[],"errors":[],"meta":{}}',
             '',
           ),
         });
         final r = await QuickemuBackend(runner).sshConfig('vm1.conf');
         expect(r.exitCode, 0);
-        expect(runner.invocations.last.$2, ['ssh-config', '--vm', 'vm1.conf']);
+        expect(runner.invocations.single.$2, [
+          'ssh-config',
+          '--vm',
+          'vm1.conf',
+          '--format',
+          'json',
+        ]);
+      });
+
+      test('envelope failure surfaces as ProcResult(1)', () async {
+        final runner = FakeProcessRunner({
+          'quickemu ssh-config --vm vm1.conf --format json': ProcessResult(
+            1,
+            0,
+            '{"schemaVersion":1,"command":"ssh-config","success":false,'
+                '"data":null,"warnings":[], '
+                '"errors":[{"code":"ssh_config_failed","message":"no vm", '
+                '"severity":"error","retryable":false}],"meta":{}}',
+            '',
+          ),
+        });
+        final r = await QuickemuBackend(runner).sshConfig('vm1.conf');
+        expect(r.exitCode, 1);
+        expect(r.stderr, isNotEmpty);
       });
     });
   });

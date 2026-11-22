@@ -16,6 +16,7 @@ import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.da
 
 import '../support/fakes/fake_host_probe.dart';
 import '../support/fakes/fake_preferences_repository.dart';
+import '../support/fakes/fake_backend_preflight.dart';
 import '../support/fakes/fake_virtualization_backend.dart';
 
 void main() {
@@ -25,6 +26,9 @@ void main() {
       ProviderScope(
         overrides: [
           hostProbeProvider.overrideWithValue(FakeHostProbe()),
+          backendPreflightProbeProvider.overrideWithValue(
+            FakeBackendPreflightProbe(),
+          ),
           backendProvider.overrideWithValue(
             FakeVirtualizationBackend()..vms = ['vm1'],
           ),
@@ -79,23 +83,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/settings');
       for (final width in [
-        649.0,
-        650.0,
-        651.0,
-        1099.0,
-        1100.0,
-        1101.0,
-        649.0,
+        639.0,
+        640.0,
+        641.0,
+        899.0,
+        900.0,
+        901.0,
+        1199.0,
+        1200.0,
+        1201.0,
+        639.0,
       ]) {
         tester.view.physicalSize = Size(width, 800);
         await tester.pumpAndSettle();
         expect(
           find.byType(NavigationRail),
-          width >= 650 ? findsOneWidget : findsNothing,
+          width >= 640 ? findsOneWidget : findsNothing,
         );
         expect(
           find.byType(NavigationBar),
-          width < 650 ? findsOneWidget : findsNothing,
+          width < 640 ? findsOneWidget : findsNothing,
         );
         expect(router.routeInformationProvider.value.uri.path, '/settings');
         expect(

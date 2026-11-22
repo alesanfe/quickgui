@@ -15,17 +15,21 @@ import 'package:quickgui/features/create/presentation/create_page.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/home/presentation/dashboard_page.dart';
 import 'package:quickgui/features/settings/presentation/settings_page.dart';
+import 'package:quickgui/features/settings/providers/profile_providers.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_config_editor.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/dependency_warning.dart';
 
+import '../support/fakes/fake_backend_preflight.dart';
 import '../support/fakes/fake_host_probe.dart';
 import '../support/fakes/fake_preferences_repository.dart';
 import '../support/fakes/fake_process.dart';
 import '../support/fakes/fake_virtualization_backend.dart';
 import '../support/harness/test_app.dart';
+import '../support/scenarios.dart';
 
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 
@@ -81,6 +85,9 @@ void main() {
         overrides: [
           backendProvider.overrideWithValue(backend),
           hostProbeProvider.overrideWithValue(host),
+          backendPreflightProbeProvider.overrideWithValue(
+            FakeBackendPreflightProbe(),
+          ),
           preferencesRepositoryProvider.overrideWithValue(preferences),
           osIconsProvider.overrideWithValue({}),
           osCatalogueProvider.overrideWithValue(Future.value(catalogue)),
@@ -263,6 +270,27 @@ void main() {
       expect(find.textContaining('currently unavailable'), findsOneWidget);
     });
 
+    testWidgets('quick start card selects OS and latest version in one tap', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        const CreatePage(),
+        catalogue: catalogue,
+        fullPage: true,
+      );
+      // The card is one tap: OS + latest version + recommended
+      // resources, straight into pre-flight and the customise dialog.
+      await tester.tap(find.text('Ubuntu 24.04'));
+      await tester.pumpAndSettle();
+      expect(backend.quickgetCalls, [
+        ['--check', 'ubuntu', '24.04'],
+      ]);
+      expect(find.text('Customise VM (optional)'), findsOneWidget);
+      // The recap names the card's pick so the user confirms the right guest.
+      expect(find.textContaining('Ubuntu 24.04'), findsWidgets);
+    });
+
     testWidgets('a passing check offers customisation then hands off to '
         'the activity centre', (tester) async {
       backend.downloadProcess = FakeProcess();
@@ -285,17 +313,14 @@ void main() {
       await tester.pump();
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, 'Download'))
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Download'))
             .onPressed,
         isNull,
       );
       await tester.enterText(find.widgetWithText(TextFormField, 'RAM'), '8G');
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'CPU cores'),
-        '4',
-      );
+      await tester.enterText(find.widgetWithText(TextFormField, 'CPU'), '4');
       await tester.pump();
-      await tester.tap(find.widgetWithText(TextButton, 'Download'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Download'));
       // The task starts in the activity centre and the UI navigates to it
       // (plain Navigator fallback when no GoRouter is in the tree).
       for (var i = 0; i < 10; i++) {
@@ -321,12 +346,14 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Download'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Unattended install'));
-      await tester.tap(find.text('Cloud-init seed'));
-      await tester.tap(find.text('amd64 (x86_64)'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('arm64 (aarch64)').last);
+      await tester.tap(find.text('Include cloud-init seed'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Download'));
+      await tester.tap(find.text('amd64'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('arm64').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Download'));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 60));
       }
@@ -380,6 +407,85 @@ void main() {
       );
       expect(find.textContaining('2.0.0'), findsWidgets);
       expect(find.textContaining('4.9.7'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('SettingsPage — profile picker (PLAT-06)', () {
+    testWidgets('lists profiles and a switch delegates to the provider', (
+      tester,
+    ) async {
+      final calls = <String?>[];
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            backendProvider.overrideWithValue(backend),
+            hostProbeProvider.overrideWithValue(host),
+            preferencesRepositoryProvider.overrideWithValue(preferences),
+            osIconsProvider.overrideWithValue({}),
+            osCatalogueProvider.overrideWithValue(Future.value(const [])),
+            profileProvider.overrideWithValue((
+              active: 'work',
+              names: ['personal', 'work'],
+            )),
+            profileSwitchProvider.overrideWithValue((p) async => calls.add(p)),
+          ],
+          child: testApp(home: const SettingsPage()),
+        ),
+      );
+      await flush(tester);
+      await tester.scrollUntilVisible(
+        find.text('Profile'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      // Default + both names are listed; the active one is checked.
+      expect(find.text('Default profile'), findsOneWidget);
+      expect(find.text('personal'), findsOneWidget);
+      expect(find.text('work'), findsWidgets); // tile subtitle + dialog
+      await tester.tap(find.text('personal'));
+      await tester.pumpAndSettle();
+      expect(calls, ['personal']);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('SettingsPage — scoped restore (UX-006)', () {
+    testWidgets('section restore resets only that section', (tester) async {
+      preferences.store[prefNotifyOnComplete] = false;
+      preferences.store[prefConfirmRiskyActions] = false;
+      preferences.store[prefRefreshIntervalSeconds] = 30;
+      await open(tester, const SettingsPage(), fullPage: true);
+      // The Behaviour section sits below the fold — scroll its
+      // section-restore button (distinct per-section tooltip) into
+      // view and open the preview dialog.
+      await tester.scrollUntilVisible(
+        find.byTooltip('Restore Behaviour defaults'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byTooltip('Restore Behaviour defaults'));
+      await tester.pumpAndSettle();
+      // The preview lists only Behaviour-scope settings — the VMs
+      // refresh interval must not appear.
+      expect(find.textContaining('Notify when downloads finish'), findsWidgets);
+      expect(find.textContaining('Confirm risky actions'), findsWidgets);
+      expect(find.textContaining('Refresh interval'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsPage)),
+      );
+      final prefs = container.read(uiPreferencesProvider);
+      expect(prefs.notifyOnComplete, isTrue);
+      expect(prefs.confirmRiskyActions, isTrue);
+      // Untouched scope keeps its non-default value.
+      expect(prefs.refreshIntervalSeconds, 30);
       expect(tester.takeException(), isNull);
     });
   });
@@ -460,7 +566,7 @@ void main() {
               const Scaffold(body: Text('ROUTE /machines')),
         },
       );
-      await tester.tap(find.byKey(const ValueKey('nav.machines')));
+      await tester.tap(find.widgetWithText(InkWell, 'Machines'));
       await tester.pumpAndSettle();
       expect(find.text('ROUTE /machines'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -508,7 +614,7 @@ void main() {
   group('VmConfigEditorDialog', () {
     testWidgets('loads the conf file and saves edits back', (tester) async {
       File('${directory.path}/linux-test.conf')
-          .writeAsStringSync('guest_os="linux"\nram="4G"\n');
+          .writeAsStringSync(minimalVmConf());
       await open(
         tester,
         Builder(
@@ -537,7 +643,7 @@ void main() {
       expect(find.text('Edit VM: linux-test'), findsOneWidget);
       await tester.enterText(
         find.byType(TextField).first,
-        'guest_os="linux"\nram="8G"\n',
+        minimalVmConf(ram: '8G'),
       );
       await tester.tap(find.text('Save'));
       // The atomic save pipeline (temp+verify+backup+rename) is several
@@ -561,7 +667,7 @@ void main() {
       tester,
     ) async {
       final confPath = '${directory.path}/linux-test.conf';
-      File(confPath).writeAsStringSync('guest_os="linux"\nram="4G"\n');
+      File(confPath).writeAsStringSync(minimalVmConf());
       await open(
         tester,
         Builder(
@@ -587,7 +693,7 @@ void main() {
       await flush(tester);
       await tester.enterText(
         find.byType(TextField).first,
-        'guest_os="linux"\nnot a conf line\n',
+        vmConfContent({'guest_os': 'linux'}, rawLines: ['not a conf line']),
       );
       await tester.tap(find.text('Save'));
       await flush(tester);
@@ -599,19 +705,59 @@ void main() {
       );
       expect(File(confPath).readAsStringSync(), contains('ram="4G"'));
       // Editing the text dismisses the error.
-      await tester.enterText(
-        find.byType(TextField).first,
-        'guest_os="linux"\nram="4G"\n',
-      );
+      await tester.enterText(find.byType(TextField).first, minimalVmConf());
       await flush(tester);
       expect(find.textContaining('expected key='), findsNothing);
+    });
+
+    testWidgets('Preview changes shows the pending key diff', (tester) async {
+      final confPath = '${directory.path}/linux-test.conf';
+      File(confPath)
+          .writeAsStringSync(minimalVmConf(extra: {'display': 'sdl'}));
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => VmConfigEditorDialog(
+                vmName: 'linux-test',
+                confPath: confPath,
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      for (var i = 0; i < 6; i++) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      await flush(tester);
+      // No edits yet — the preview button only appears while dirty.
+      expect(find.text('Preview changes'), findsNothing);
+      await tester.enterText(
+        find.byType(TextField).first,
+        minimalVmConf(ram: '8G', extra: {'ssh_port': '2222'}),
+      );
+      await flush(tester);
+      await tester.tap(find.text('Preview changes'));
+      await flush(tester);
+      expect(find.text('Pending changes'), findsOneWidget);
+      expect(find.text('+ ram="8G"'), findsOneWidget);
+      expect(find.text('− ram="4G"'), findsOneWidget);
+      expect(find.text('− display="sdl"'), findsOneWidget);
+      expect(find.text('+ ssh_port="2222"'), findsOneWidget);
     });
 
     testWidgets('an external change offers conflict resolution', (
       tester,
     ) async {
       final confPath = '${directory.path}/linux-test.conf';
-      File(confPath).writeAsStringSync('guest_os="linux"\nram="4G"\n');
+      File(confPath).writeAsStringSync(minimalVmConf());
       await open(
         tester,
         Builder(
@@ -636,7 +782,7 @@ void main() {
       }
       await flush(tester);
       // Simulate an external edit after the editor captured its fingerprint.
-      File(confPath).writeAsStringSync('guest_os="linux"\nram="2G"\n');
+      File(confPath).writeAsStringSync(minimalVmConf(ram: '2G'));
       await tester.tap(find.text('Save'));
       // The conflict check re-reads the file — real IO needs real event
       // loop time alongside the fake-async pumps.

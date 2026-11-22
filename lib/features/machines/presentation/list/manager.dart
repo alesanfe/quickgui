@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:core';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/domain/backend_link.dart';
+import 'package:quickgui/features/machines/domain/usb_device_classify.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -10,23 +14,37 @@ import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_actions_menu.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
+import 'package:quickgui/features/machines/providers/guest_scheduler.dart';
+import 'package:quickgui/features/machines/providers/vm_idle_watcher.dart';
+import 'package:quickgui/features/machines/providers/vm_thumbnail_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_tags_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:path/path.dart' as path;
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
+import 'package:quickgui/shared/components/molecules/empty_state.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
+import 'package:quickgui/shared/components/molecules/responsive_action.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/layout/app_breakpoints.dart';
 import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_console_page.dart';
+import 'package:quickgui/features/machines/presentation/details/vm_serial_console.dart';
+import 'package:quickgui/features/machines/presentation/shared/vm_security_view.dart';
 import 'package:quickgui/features/machines/presentation/shared/new_vm_tag.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
+import 'package:quickgui/features/machines/presentation/shared/ssh_connect_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_snapshots_view.dart';
 import 'package:version/version.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quickgui/features/catalog/presentation/catalog_labels.dart';
+import 'package:quickgui/features/catalog/presentation/os_icon.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
@@ -34,6 +52,7 @@ import 'package:quickgui/core/logging/app_logging.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/application/delete_vm.dart';
+import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
 import 'package:quickgui/features/machines/application/inspect_vm.dart';
 import 'package:quickgui/features/machines/application/list_vms.dart';
@@ -41,20 +60,35 @@ import 'package:quickgui/features/machines/application/start_vm.dart';
 import 'package:quickgui/features/machines/application/stop_vm.dart';
 import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/features/machines/domain/vminfo.dart';
+import 'package:quickgui/features/machines/domain/vm_lock.dart';
 import 'package:quickgui/features/machines/domain/vm_grouping.dart';
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_config_editor.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_details_pane.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_settings_page.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
+import 'package:quickgui/features/activity/presentation/activity_page.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/shared/dialogs/conf_conflict.dart';
+import 'package:quickgui/shared/dialogs/pin_dialog.dart';
+import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/shared/forms/path_picker_field.dart';
+import 'package:quickgui/shared/forms/dir_list_editor.dart';
+import 'package:quickgui/shared/forms/shared_dirs_editor.dart';
 import 'package:quickgui/shared/forms/size_field.dart';
 import 'package:quickgui/shared/forms/viewer_selector.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
+import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/shared/widgets/disabled_reason.dart';
 import 'package:quickgui/shared/widgets/field_help.dart';
 import 'package:quickgui/shared/widgets/scroll_dialog.dart';
+import 'package:quickgui/features/machines/domain/guest_df.dart';
+import 'package:quickgui/features/machines/domain/guest_free.dart';
+import 'package:quickgui/features/machines/domain/guest_loadavg.dart';
+import 'package:quickgui/features/machines/domain/guest_ps.dart';
+import 'package:quickgui/features/machines/domain/guest_offline.dart';
+import 'package:quickgui/features/machines/domain/guest_windows.dart';
+import 'package:quickgui/features/machines/domain/library_pool.dart';
 import 'package:quickgui/features/machines/domain/vm_config_value.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
@@ -63,14 +97,30 @@ import 'package:quickgui/features/machines/presentation/shared/vm_input_messages
 /// VM manager page.
 
 part 'manager_actions.dart';
+part 'manager_clone_dialog.dart';
+part 'manager_clone.dart';
+part 'manager_chrome.dart';
 part 'manager_dialogs.dart';
+part 'manager_dialogs_guest.dart';
+part 'manager_dialogs_ops.dart';
+part 'manager_disk.dart';
+part 'manager_disk_dialog.dart';
+part 'manager_lifecycle.dart';
+part 'manager_list.dart';
+part 'manager_lock.dart';
+part 'manager_multi.dart';
 part 'manager_rows.dart';
 part 'manager_vm_menu.dart';
+part 'manager_vm_menu_actions.dart';
 
 /// Displays a list of available VMs, running state and connection info,
 /// with buttons to start and stop VMs.
 class Manager extends ConsumerStatefulWidget {
-  const Manager({super.key});
+  const Manager({super.key, this.initialStatus});
+
+  /// Optional initial status filter (`?status=running` deep-link from
+  /// the dashboard metrics). Unknown values fall back to 'all'.
+  final String? initialStatus;
 
   @override
   ConsumerState<Manager> createState() => _ManagerState();
@@ -90,10 +140,96 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   String? _tagFilter;
   bool _selectionMode = false;
   bool _batchBusy = false;
-  bool _cards = false;
+
+  /// ORG-06: library presentation — 0 list, 1 cards, 2 grid.
+  int _viewMode = 0;
+  bool get _cards => _viewMode == 1;
   final Set<String> _selection = {};
   final Set<String> _collapsedGroups = {};
+  // SEC-04: app-level PIN-locked VMs (hash lives in prefs, not .conf).
+  final Set<String> _lockedVms = {};
+
+  /// Persists group collapse state (S-10.2.9) — JSON list under a pref key.
+  void _saveCollapsedGroups() {
+    unawaited(
+      ref
+          .read(preferencesRepositoryProvider)
+          .set(prefCollapsedGroups, jsonEncode(_collapsedGroups.toList())),
+    );
+  }
+
+  Future<void> _loadCollapsedGroups() async {
+    final raw = await ref
+        .read(preferencesRepositoryProvider)
+        .getAs<String>(prefCollapsedGroups);
+    if (raw == null || !mounted) return;
+    try {
+      final list = (jsonDecode(raw) as List).map((e) => '$e');
+      setState(() => _collapsedGroups.addAll(list));
+    } catch (_) {
+      /* corrupt pref → start fresh */
+    }
+  }
+
+  /// Batch start/stop over a group's VMs (S-10.3): only touches VMs
+  /// in a compatible state and lets each op journal independently.
+  Future<void> _runGroupAction(List<String> vms, String action) async {
+    for (final vm in vms) {
+      if (!mounted) return;
+      final active = _activeVms.containsKey(vm);
+      if (action == 'start' && !active) {
+        await _startVm(vm);
+        // LIFE-02: ordered group startup — a VM's conf key
+        // group_delay="N" waits N seconds before the next start so
+        // services (db → app → proxy) come up in sequence.
+        if (vms.last != vm) {
+          final delay =
+              int.tryParse(
+                ref
+                        .read(vmConfigStoreProvider)
+                        .read(_confOf(vm), 'group_delay') ??
+                    '',
+              ) ??
+              0;
+          if (delay > 0) await Future<void>.delayed(Duration(seconds: delay));
+        }
+      } else if (action == 'stop' && active) {
+        await _stopVm(vm);
+      } else if (action == 'pause' && _vmStates[vm] == 'running') {
+        await _pauseResumeVm(vm);
+      } else if (action == 'resume' && _vmStates[vm] == 'paused') {
+        await _pauseResumeVm(vm);
+      }
+    }
+  }
+
   DateTime? _refreshedAt;
+  DateTime? _lastScheduleTick;
+
+  /// ACT-002: backend connectivity observed by the refresh loop —
+  /// drives the disconnect/stale banner so a dead backend never
+  /// degrades silently into pid-file guesses.
+  BackendLinkState _backendLink = BackendLinkState.unknown;
+  String? _refreshError;
+
+  /// LIFE-06: `_template` tag marks a gold image — it renders a chip
+  /// and unlocks "New VM from template" in the menu.
+  bool _isTemplate(String vm) =>
+      (ref.watch(vmTagsProvider)[vm] ?? const <String>[]).contains('_template');
+
+  /// LIFE-03: hands the running set (vm → conf) to the idle watcher;
+  /// the configured threshold comes from preferences (0 = off).
+  Future<void> _tickIdleWatcher() async {
+    final mins = await _prefs.getAs<int>(prefIdlePauseMinutes) ?? 0;
+    if (!mounted || mins < 1) return;
+    await ref.read(vmIdleWatcherProvider.notifier).tick({
+      for (final vm in _activeVms.keys) vm: _confOf(vm),
+    }, mins);
+  }
+
+  /// Reconstructed CLI of the last `_runVmOp` call — surfaced as a
+  /// copyable chip in the output dialog (QGUI-OUTPUT-003).
+  String? lastVmCommandLine;
 
   Map<String, String> _vmConfFiles = {};
   Map<String, VmInfo> _activeVms = {};
@@ -111,17 +247,18 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     'network',
     'display',
     'viewer',
+    'catalog_tags',
   ];
   bool _spicy = false;
   bool _hasKvm = true;
-  Map<String, dynamic>? _backendCaps;
+  BackendCapabilities? _backendCaps;
 
   /// Feature-flag from `--capabilities` — a missing backend or an
   /// absent key means "assume supported" (legacy behaviour), an
   /// explicit `false` hides the action.
   bool _cap(String name) =>
-      _backendCaps?['capabilities'] is! Map ||
-      _backendCaps!['capabilities'][name] != false;
+      _backendCaps?.capabilities is! Map ||
+      _backendCaps!.capabilities[name] != false;
   final List<String> _sshVms = [];
   String? _terminalEmulator;
   Timer? refreshTimer;
@@ -130,23 +267,24 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    unawaited(_loadCollapsedGroups());
+    final initial = widget.initialStatus;
+    if (initial != null &&
+        const {
+          'all',
+          'running',
+          'stopped',
+          'paused',
+          'stale',
+          'favorite',
+          'new',
+        }.contains(initial)) {
+      _statusFilter = initial;
+    }
     _getTerminalEmulator();
     _detectSpice();
     _setNewVmName();
-    _prefs.getAs<bool>(prefFirstRunHintShown).then((seen) {
-      if (seen == true || !mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            context.t(
-              'Welcome — pick an OS in Create, then manage your VMs here.',
-            ),
-          ),
-        ),
-      );
-      _prefs.set(prefFirstRunHintShown, true);
-    });
+
     _prefs.getAs<String>(prefWorkingDirectory).then((pref) async {
       if (!mounted) return;
       final workingDir = ref.read(workingDirectoryProvider);
@@ -194,6 +332,87 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     }
   }
 
+  /// ONB-01: show the guided checklist once — only when the library
+  /// is actually empty, so real installs and tests with VMs skip it.
+  Future<void> _maybeOnboard() async {
+    final seen = await _prefs.getAs<bool>(prefOnboardingDone);
+    if (seen == true || !mounted || _currentVms.isNotEmpty) return;
+    // The conf scan can miss VMs the backend still knows about (conf
+    // outside the working dir) — don't onboard over a real library.
+    final known = await ListVms(_backend)();
+    if (!mounted) return;
+    if (known case Ok(:final value) when value.isNotEmpty) return;
+    _prefs.set(prefOnboardingDone, true);
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.t('Welcome to Quickgui')),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _onboardStep(
+                context,
+                '1',
+                context.t('Pick where machines live'),
+                context.t(
+                  'Set the working directory — VMs, disks and ISOs all go there.',
+                ),
+              ),
+              _onboardStep(
+                context,
+                '2',
+                context.t('Create or download a machine'),
+                context.t(
+                  'Use Create to fetch any of ~950 OS images with sensible defaults.',
+                ),
+              ),
+              _onboardStep(
+                context,
+                '3',
+                context.t('Open its console'),
+                context.t(
+                  'VNC is built in; SPICE viewers are detected automatically.',
+                ),
+              ),
+              _onboardStep(
+                context,
+                '4',
+                context.t('Protect it'),
+                context.t(
+                  'Snapshots, verified backups and a restorable trash live in the VM menu.',
+                ),
+              ),
+              _onboardStep(
+                context,
+                '5',
+                context.t('Automate installs'),
+                context.t(
+                  'The Automation page installs, provisions and verifies machines hands-free — credentials stay in your keyring.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              context.go('/automation');
+            },
+            child: Text(context.t('Open Automation')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.t('Get started')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _setNewVmName() async {
     _newVmNames =
         await _prefs.getAs<List<String>>(prefNewlyInstalledVms) ?? <String>[];
@@ -223,9 +442,7 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   /// Edits one or more `key="value"` entries of a VM .conf file.
   VmInfo _parseVmInfo(String name) {
     final VmInfo info = VmInfo();
-    final File portsFile = File(
-      path.join(ref.read(workingDirectoryProvider), name, '$name.ports'),
-    );
+    final File portsFile = File(path.join(_vmDir(name), '$name.ports'));
     if (portsFile.existsSync()) {
       final List<String> lines = portsFile.readAsLinesSync();
       for (final line in lines) {
@@ -248,51 +465,86 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     return info;
   }
 
-  bool _isValidConf(String conf) {
-    // Route through the config store — a single parser and the
-    // fingerprint-aware read path, no raw file scans here.
+  /// Re-entrancy guard for the 5s poll: under host memory pressure a
+  /// single refresh can outlive the interval, and overlapping refreshes
+  /// pile up subprocess spawns that make the pressure worse — skip the
+  /// tick instead of stacking.
+  bool _getVmsInFlight = false;
+
+  void _getVms() async {
+    if (_getVmsInFlight) {
+      // ACT-002: a latched refresh means the data is going stale — but
+      // skipping without a rebuild would keep the banner from ever
+      // appearing (build() only re-runs on dirty widgets). Nudge one
+      // rebuild per poll cycle once past the stale threshold; before
+      // that, skipping stays free.
+      final ref = _refreshedAt;
+      if (ref != null &&
+          _refreshError == null &&
+          DateTime.now().difference(ref) > managerStaleThreshold) {
+        setState(() {});
+      }
+      return;
+    }
+    _getVmsInFlight = true;
     try {
-      final value = ref.read(vmConfigStoreProvider).read(conf, 'guest_os');
-      return value != null && value.isNotEmpty;
-    } catch (_) {
-      return false;
+      await _getVmsBody();
+    } catch (e) {
+      // ACT-002: a throwing refresh must not freeze the list — keep
+      // the last good data and surface the failure in the banner.
+      if (mounted) {
+        setState(() => _refreshError = '$e');
+      }
+    } finally {
+      _getVmsInFlight = false;
     }
   }
 
-  void _getVms() async {
+  Future<void> _getVmsBody() async {
     final List<String> currentVms = [];
     final Map<String, String> vmConfFiles = {};
     final Map<String, VmInfo> activeVms = {};
     final Map<String, String> vmStates = {};
 
+    // ACT-002: probe once per refresh — the canonical availability
+    // check. When the backend is gone we skip every doomed spawn
+    // (inventory/inspect/ListVms would each fail anyway) and keep the
+    // local conf-scan so the list still reflects files on disk; the
+    // banner explains the degraded mode.
+    final backendUp = await _backend.checkAvailability();
+    if (!mounted) return;
+    _backendLink = backendUp
+        ? BackendLinkState.connected
+        : BackendLinkState.disconnected;
     // One inventory call for the whole registry instead of a per-VM
     // inspect spawn (QG-022). The registry is quickemu's own source of
-    // truth; an empty registry (pre-launch or legacy backend) degrades
+    // truth; an empty registry (pre-launch or a backend without
+    // registry support) degrades
     // to the structured per-VM inspect, then the pid-file scan.
-    _backendCaps ??= await _backend.getCapabilities();
     final Map<String, String> backendStates = {};
-    final caps = _backendCaps?['capabilities'];
-    if (caps is Map && caps['structuredStatus'] == true) {
-      try {
-        final inventory = await _backend.listInventory();
-        for (final entry in inventory.values) {
-          if (entry is Map &&
-              entry['vm'] is String &&
-              entry['state'] is String) {
-            backendStates['${entry['vm']}'] = '${entry['state']}';
+    if (backendUp) {
+      _backendCaps ??= await _backend.getCapabilities();
+      final caps = _backendCaps?.capabilities;
+      if (caps?['structuredStatus'] == true) {
+        try {
+          final inventory = await _backend.listInventory();
+          for (final entry in inventory.values) {
+            if (entry.vm != null && entry.state != null) {
+              backendStates[entry.vm!] = entry.state!;
+            }
           }
+        } catch (_) {
+          // Inventory unsupported/failed: fall through to inspect.
         }
-      } catch (_) {
-        // Inventory unsupported/failed: fall through to inspect.
-      }
-      if (backendStates.isEmpty) {
-        for (final name in switch (await ListVms(_backend)()) {
-          Ok(:final value) => value,
-          Err() => const <String>[],
-        }) {
-          final inspected = await InspectVm(_backend)(name);
-          if (inspected case Ok(:final value)) {
-            backendStates[name] = '${value['state']}';
+        if (backendStates.isEmpty) {
+          for (final name in switch (await ListVms(_backend)()) {
+            Ok(:final value) => value,
+            Err() => const <String>[],
+          }) {
+            final inspected = await InspectVm(_backend)(name);
+            if (inspected case Ok(:final value)) {
+              backendStates[name] = '${value.state}';
+            }
           }
         }
       }
@@ -302,82 +554,136 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     // testWidgets/FakeAsync, where real async IO never gets drained. A
     // deleted working directory degrades to an empty list instead of a
     // PathNotFoundException (QGUI-M-005).
-    final workingRoot = Directory(ref.read(workingDirectoryProvider));
-    for (final entity
-        in workingRoot.existsSync()
-            ? workingRoot.listSync()
-            : const <FileSystemEntity>[]) {
-      if ((entity.path.endsWith('.conf')) && (_isValidConf(entity.path))) {
-        final String name = path.basenameWithoutExtension(entity.path);
-        currentVms.add(name);
-        vmConfFiles[name] = entity.path;
-        var running = backendStates[name] == 'running';
-        var state = backendStates[name] ?? 'stopped';
-        // Per-VM fallback: absent from the registry (or no registry at
-        // all) → verify the pid file locally, zero process spawns.
-        if (!backendStates.containsKey(name)) {
-          final File pidFile = File(
-            path.join(workingRoot.path, name, '$name.pid'),
-          );
-          if (pidFile.existsSync()) {
-            final int? pid = int.tryParse(pidFile.readAsStringSync().trim());
-            // Ask the host probe whether the recorded process is still
-            // alive (kill -0 on the host — works inside Flatpak too).
-            running = pid != null && await _probe.isPidAlive(pid);
-            // A pid file with a dead process means the VM crashed or was
-            // killed outside the app — surface it instead of "stopped".
-            state = running ? 'running' : 'stale';
-          } else {
-            state = 'stopped';
-          }
+    final store = ref.read(vmConfigStoreProvider);
+    // STO-04: every registered pool is a library root — the primary
+    // working directory first, extras after, deduplicated.
+    final extras = parseLibraryDirPref(
+      await ref
+          .read(preferencesRepositoryProvider)
+          .getAs<String>(prefExtraLibraryDirs),
+    );
+    final poolRoots = [
+      for (final poolPath in libraryPoolPaths(
+        ref.read(workingDirectoryProvider),
+        extras,
+      ))
+        if (Directory(poolPath).existsSync()) Directory(poolPath),
+    ];
+    for (final poolRoot in poolRoots) {
+      for (final entity in poolRoot.listSync()) {
+        if (!entity.path.endsWith('.conf')) continue;
+        // One file pass for the gate + the detail keys — read() re-reads
+        // the conf per key, which cost ~9 file reads per VM per refresh.
+        final Map<String, String?> details;
+        try {
+          details = store.readKeys(entity.path, _detailKeys);
+        } catch (_) {
+          continue;
         }
-        if (running) {
-          if (_activeVms.containsKey(name)) {
-            activeVms[name] = _activeVms[name]!;
-          } else {
-            activeVms[name] = _parseVmInfo(name);
+        final guestOs = details['guest_os'];
+        if (guestOs == null || guestOs.isEmpty) continue;
+        {
+          final String name = path.basenameWithoutExtension(entity.path);
+          currentVms.add(name);
+          vmConfFiles[name] = entity.path;
+          var running = backendStates[name] == 'running';
+          var state = backendStates[name] ?? 'stopped';
+          // Per-VM fallback: absent from the registry (or no registry at
+          // all) → verify the pid file locally, zero process spawns.
+          if (!backendStates.containsKey(name)) {
+            final File pidFile = File(
+              path.join(poolRoot.path, name, '$name.pid'),
+            );
+            if (pidFile.existsSync()) {
+              final int? pid = int.tryParse(pidFile.readAsStringSync().trim());
+              // Ask the host probe whether the recorded process is still
+              // alive (kill -0 on the host — works inside Flatpak too).
+              running = pid != null && await _probe.isPidAlive(pid);
+              // A pid file with a dead process means the VM crashed or was
+              // killed outside the app — surface it instead of "stopped".
+              state = running ? 'running' : 'stale';
+            } else {
+              state = 'stopped';
+            }
           }
+          if (running) {
+            if (_activeVms.containsKey(name)) {
+              activeVms[name] = _activeVms[name]!;
+            } else {
+              activeVms[name] = _parseVmInfo(name);
+            }
+          }
+          vmStates[name] = state;
+          _vmDetails[name] = details;
         }
-        vmStates[name] = state;
-        final store = ref.read(vmConfigStoreProvider);
-        _vmDetails[name] = {
-          for (final k in _detailKeys) k: store.read(entity.path, k),
-        };
       }
     }
     // Surface VMs the backend knows about that our scan missed
-    // (e.g. conf outside CWD or naming edge cases).
+    // (e.g. conf outside CWD or naming edge cases) — check every pool.
     for (final name in backendStates.keys) {
-      if (!currentVms.contains(name) &&
-          backendStates[name] == 'running' &&
-          File(path.join(workingRoot.path, '$name.conf')).existsSync()) {
-        currentVms.add(name);
-        vmConfFiles[name] = '$name.conf';
-        activeVms[name] = _parseVmInfo(name);
+      if (currentVms.contains(name) || backendStates[name] != 'running') {
+        continue;
+      }
+      for (final poolRoot in poolRoots) {
+        final conf = path.join(poolRoot.path, '$name.conf');
+        if (File(conf).existsSync()) {
+          currentVms.add(name);
+          vmConfFiles[name] = conf;
+          activeVms[name] = _parseVmInfo(name);
+          break;
+        }
       }
     }
     // A migrated VM prefers its .toml - the backend consumes it when
     // both files exist, so every call must point at the newer format.
     for (final name in vmConfFiles.keys.toList()) {
       final toml = '$name.toml';
-      if (File(path.join(workingRoot.path, toml)).existsSync()) {
-        vmConfFiles[name] = toml;
+      // Check next to the resolved conf — with pools the sibling may
+      // live outside the primary working directory.
+      final confDir = path.dirname(vmConfFiles[name]!);
+      final tomlPath = path.join(confDir, toml);
+      if (File(tomlPath).existsSync()) {
+        vmConfFiles[name] = tomlPath;
       }
     }
     currentVms.sort();
+    // SEC-04: refresh the app-level lock set alongside the inventory so
+    // the menu shows lock/unlock correctly.
+    final prefs = ref.read(preferencesRepositoryProvider);
+    _lockedVms.removeWhere((n) => !currentVms.contains(n));
+    for (final name in currentVms) {
+      if (VmLock.isLocked(await prefs.get(VmLock.keyFor(name)))) {
+        _lockedVms.add(name);
+      }
+    }
     if (!mounted) return;
     setState(() {
       _refreshedAt = DateTime.now();
+      _refreshError = null;
       _selection.removeWhere((name) => !currentVms.contains(name));
       _currentVms = currentVms;
       _vmConfFiles = vmConfFiles;
       _activeVms = activeVms;
+      // GUEST-04: scheduled guest commands — one tick per minute with
+      // the freshly probed running set.
+      final now = DateTime.now();
+      if (_lastScheduleTick == null ||
+          now.difference(_lastScheduleTick!).inSeconds >= 60) {
+        _lastScheduleTick = now;
+        unawaited(
+          ref
+              .read(guestSchedulerProvider.notifier)
+              .tick(_activeVms.keys.toSet()),
+        );
+        unawaited(_tickIdleWatcher());
+      }
       _vmStates = vmStates;
       _vmDetails.removeWhere((name, _) => !currentVms.contains(name));
       if (_selectedVm == null || !currentVms.contains(_selectedVm)) {
         _selectedVm = currentVms.isEmpty ? null : currentVms.first;
       }
     });
+    unawaited(_maybeOnboard());
   }
 
   Future<bool> _detectSsh(int port) => _probe.isSshAlive(port);
@@ -408,169 +714,26 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
         child: Scaffold(
           appBar: AppBar(
             title: Text(context.t('Machines')),
-            actions: [
-              IconButton(
-                tooltip: context.t('Select multiple'),
-                icon: const Icon(Icons.checklist),
-                onPressed: () => setState(() {
-                  _selectionMode = !_selectionMode;
-                  if (!_selectionMode) _selection.clear();
-                }),
-              ),
-              IconButton(
-                tooltip: context.t('Switch view'),
-                icon: Icon(_cards ? Icons.view_list : Icons.grid_view),
-                onPressed: () => setState(() => _cards = !_cards),
-              ),
-              IconButton(
-                tooltip: context.t('Edit tags'),
-                icon: const Icon(Icons.label_outline),
-                onPressed: _selectedVm == null
-                    ? null
-                    : () => _editTags([_selectedVm!]),
-              ),
-              IconButton(
-                tooltip: _refreshedAt == null
-                    ? context.t('Refresh')
-                    : context.t(
-                        'Last refreshed: {0}',
-                        args: [
-                          _refreshedAt!.toLocal().toString().substring(11, 19),
-                        ],
-                      ),
-                icon: const Icon(Icons.refresh),
-                onPressed: _getVms,
-              ),
-              IconButton(
-                tooltip: context.t('Trash'),
-                icon: const Icon(Icons.delete_outline),
-                onPressed: _showTrash,
-              ),
-              // At narrow widths or large text scales the labelled button
-              // cannot fit next to the title and the other actions — fall
-              // back to an icon with the same action and a tooltip.
-              if (GoRouter.maybeOf(context) != null)
-                if (MediaQuery.sizeOf(context).width < 850 ||
-                    MediaQuery.textScalerOf(context).scale(1) > 1.5)
-                  IconButton(
-                    tooltip: context.t('New machine'),
-                    icon: const Icon(Icons.add),
-                    onPressed: () => context.go('/create'),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: FilledButton.icon(
-                      onPressed: () => context.go('/create'),
-                      icon: const Icon(Icons.add),
-                      label: Text(context.t('New machine')),
-                    ),
-                  ),
-              // M-12: sort keeps a visible label whenever the width
-              // allows it; compact mode keeps the tooltip + semantics
-              // and the active sort is shown, not just the affordance.
-              if (MediaQuery.sizeOf(context).width < 700 ||
-                  MediaQuery.textScalerOf(context).scale(1) > 1.5)
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.sort),
-                  tooltip: _vmSort == 'name'
-                      ? context.t('Sort: by name')
-                      : context.t('Sort: running first'),
-                  onSelected: (v) => setState(() => _vmSort = v),
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: 'name',
-                      child: Text(context.t('Sort by name')),
-                    ),
-                    PopupMenuItem(
-                      value: 'running',
-                      child: Text(context.t('Running first')),
-                    ),
-                  ],
-                )
-              else
-                PopupMenuButton<String>(
-                  tooltip: context.t('Sort machines'),
-                  onSelected: (v) => setState(() => _vmSort = v),
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: 'name',
-                      child: Text(context.t('Sort by name')),
-                    ),
-                    PopupMenuItem(
-                      value: 'running',
-                      child: Text(context.t('Running first')),
-                    ),
-                  ],
-                  child: TextButton.icon(
-                    onPressed: null,
-                    icon: const Icon(Icons.sort, size: 18),
-                    label: Text(
-                      _vmSort == 'name'
-                          ? context.t('Sort: name')
-                          : context.t('Sort: running first'),
-                    ),
-                  ),
-                ),
-            ],
+            actions: _appBarActions(),
           ),
           body: LayoutBuilder(
             builder: (context, constraints) {
               final vm = _selectedVm;
-              // Persistent details pane (VISTA S-01): at desktop widths it
-              // shows the selected VM summary like VirtualBox/virt-manager;
-              // under ~1000px the list keeps the full width as before.
-              if (constraints.maxWidth < 1000 || vm == null) {
-                return _buildVmList();
-              }
-              final state = _vmStates[vm] ?? 'stopped';
-              final active = state == 'running' || state == 'paused';
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // Persistent details pane (VISTA S-01): at expanded+
+              // widths it shows the selected VM summary like
+              // VirtualBox/virt-manager; below that the list keeps the
+              // full width and tapping a row pushes the detail route.
+              final content =
+                  !AppBreakpoints.isExpandedUp(constraints.maxWidth) ||
+                      vm == null
+                  ? _buildVmList()
+                  : _detailsPane(vm);
+              final banner = _backendBanner();
+              if (banner == null) return content;
+              return Column(
                 children: [
-                  Expanded(flex: 5, child: _buildVmList()),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    flex: 6,
-                    child: VmDetailsPane(
-                      name: vm,
-                      state: state,
-                      conf: _vmDetails[vm] ?? const {},
-                      onStart: active ? null : () => _startVm(vm),
-                      onStop: active ? () => _stopVm(vm) : null,
-                      onOpenDetails: GoRouter.maybeOf(context) == null
-                          ? null
-                          : () => context.push(
-                              '/machines/${Uri.encodeComponent(vm)}',
-                            ),
-                      onConfigure: () {
-                        if (GoRouter.maybeOf(context) != null) {
-                          context.push(
-                            '/machines/${Uri.encodeComponent(vm)}/settings',
-                          );
-                        } else {
-                          _editVmSettings(vm);
-                        }
-                      },
-                      onSnapshots: () => showSnapshotsDialog(
-                        context,
-                        vm: vm,
-                        confPath: _vmConfFiles[vm] ?? '$vm.conf',
-                      ),
-                      onDelete: () => _confirmDeleteVm(context, vm),
-                      onConsole: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => VmConsolePage(
-                            vm: vm,
-                            confPath: path.join(
-                              ref.read(workingDirectoryProvider),
-                              '$vm.conf',
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  banner,
+                  Expanded(child: content),
                 ],
               );
             },

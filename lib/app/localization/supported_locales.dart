@@ -16,6 +16,12 @@
  * but are present in fr.po, the missing translations will not be picked up from fr.po,
  * and thus will show up in english.
  */
+// Community catalogs below ~4% coverage (cy/gd/oc/tr ship ~60
+// msgstrs of ~1600) stay disabled: gettext files are not merged,
+// so a sparse .po would render 96% English anyway — worse than a
+// consistently English UI. Policy: a locale joins the list when
+// its catalog passes the same completeness bar the i18n test
+// enforces for maintained locales.
 final supportedLocales = [
   'cs_CZ',
   //'cy',
@@ -37,6 +43,23 @@ final supportedLocales = [
   'sv',
   'pt_BR',
 ];
+
+/// I18N-001: honest support tiers. Measured against quickgui.pot
+/// (2026-11): en tracks 100%, es ~99%; every community catalog only
+/// carries the legacy base-UI subset (~530 msgids of ~2400) and only
+/// ~11–16% of those have a real msgstr — effective coverage ≈3% of
+/// the UI, the rest falls back to English. Those locales stay
+/// selectable (partial translation beats none) but the picker must
+/// not present them as fully supported.
+enum LocaleTier { stable, experimental }
+
+/// Locales whose catalogs cover the whole .pot. Everything else in
+/// [supportedLocales] is [LocaleTier.experimental].
+const stableLocales = {'en', 'es'};
+
+LocaleTier localeTier(String locale) => stableLocales.contains(locale)
+    ? LocaleTier.stable
+    : LocaleTier.experimental;
 
 /// Language names shown in the settings picker, keyed by
 /// [supportedLocales] entry. Each name is the endonym — the language's

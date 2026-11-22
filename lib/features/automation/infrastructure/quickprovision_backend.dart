@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:quickgui/features/automation/application/ports/automation_backend.dart';
+import 'package:quickgui/features/automation/domain/profile_validation.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/infrastructure/process/process_runner.dart';
 import 'package:quickgui/infrastructure/process/running_proc.dart';
@@ -29,20 +31,83 @@ class QuickprovisionBackend implements AutomationBackend {
   }
 
   @override
-  Future<Map<String, dynamic>?> plan(String profilePath) async {
+  Future<AutomationPlanResult> plan(
+    String profilePath, {
+    Map<String, String>? environment,
+  }) async {
     try {
       final r = await _runner.run(quickprovisionBinary, [
         'plan',
         '--profile',
         profilePath,
-      ]);
-      if (r.exitCode != 0) return null;
+      ], environment: environment);
       final decoded = jsonDecode('${r.stdout}');
-      if (decoded is! Map) return null;
-      // v1 envelope: {name, data: {...}} — accept a bare map too so a
-      // pre-envelope binary still yields its payload.
-      final data = decoded['data'] ?? decoded;
-      return data is Map ? Map<String, dynamic>.from(data) : null;
+      if (decoded is! Map) {
+        return AutomationPlanResult(
+          error: r.exitCode == 0 ? 'empty plan output' : 'plan failed',
+        );
+      }
+      // v1 envelope: {data: {...}} on success, {errors: [...]} on
+      // failure — a null `data` must NOT fall through to the bare-map
+      // fallback or the error envelope itself becomes a "plan".
+      final data = decoded['data'];
+      if (data is Map) {
+        return AutomationPlanResult(
+          plan: ProvisionPlan(Map<String, dynamic>.from(data)),
+        );
+      }
+      final err = _envelopeError(decoded);
+      if (err != null ||
+          decoded['success'] == false ||
+          decoded.containsKey('data')) {
+        return AutomationPlanResult(error: err ?? 'plan failed');
+      }
+      // Pre-envelope binary: the whole map IS the payload.
+      return AutomationPlanResult(
+        plan: ProvisionPlan(Map<String, dynamic>.from(decoded)),
+      );
+    } on ProcessException {
+      return const AutomationPlanResult(error: 'quickprovision not found');
+    } on FormatException {
+      return const AutomationPlanResult(error: 'unparseable plan output');
+    }
+  }
+
+  @override
+  Future<AutomationValidationResult?> validate(String profilePath) async {
+    try {
+      final r = await _runner.run(quickprovisionBinary, [
+        'validate',
+        '--profile',
+        profilePath,
+      ]);
+      final decoded = jsonDecode('${r.stdout}');
+      // v1 envelope only — a pre-envelope/older binary prints usage
+      // text (unknown command) which fails to decode → null, and the
+      // caller falls back to plan's own BAD_PROFILE surface.
+      final data = decoded is Map ? decoded['data'] : null;
+      if (data is! Map) return null;
+      final raw = data['issues'];
+      final issues = <ProfileIssue>[];
+      if (raw is List) {
+        for (final it in raw) {
+          if (it is! Map) continue;
+          issues.add(
+            ProfileIssue(
+              code: '${it['code'] ?? ''}',
+              field: '${it['field'] ?? ''}',
+              message: '${it['message'] ?? ''}',
+              parameters: it['parameters'] is Map
+                  ? Map<String, Object?>.from(it['parameters'] as Map)
+                  : const {},
+            ),
+          );
+        }
+      }
+      return AutomationValidationResult(
+        valid: data['valid'] == true,
+        issues: issues,
+      );
     } on ProcessException {
       return null;
     } on FormatException {
@@ -50,21 +115,88 @@ class QuickprovisionBackend implements AutomationBackend {
     }
   }
 
-  @override
-  Future<RunningProc> startRun(String profilePath, String workDir) async =>
-      SystemRunningProc(
-        await _runner.start(quickprovisionBinary, [
-          'run',
-          '--profile',
-          profilePath,
-          '--dir',
-          workDir,
-        ]),
-      );
+  /// Extracts a human-readable message from a v1 error envelope —
+  /// {"errors":[{code,message}]} or {"error":{...}} shapes.
+  static String? _envelopeError(Map<dynamic, dynamic> decoded) {
+    final errs = decoded['errors'];
+    if (errs is List && errs.isNotEmpty) {
+      final e0 = errs.first;
+      if (e0 is Map) {
+        final code = '${e0['code'] ?? ''}';
+        final msg = '${e0['message'] ?? e0['error'] ?? ''}';
+        return code.isEmpty ? msg : '$code: $msg';
+      }
+    }
+    final err = decoded['error'];
+    if (err is Map) {
+      final code = '${err['code'] ?? ''}';
+      final msg = '${err['message'] ?? err['error'] ?? ''}';
+      return code.isEmpty ? msg : '$code: $msg';
+    }
+    if (err is String) return err;
+    return null;
+  }
 
   @override
-  Future<RunningProc> resumeRun(String vmDir) async => SystemRunningProc(
-    await _runner.start(quickprovisionBinary, ['resume', '--vmdir', vmDir]),
+  Future<RunningProc> startRun(
+    String profilePath,
+    String workDir, {
+    Map<String, String>? environment,
+  }) async => SystemRunningProc(
+    await _runner.start(quickprovisionBinary, [
+      'run',
+      '--profile',
+      profilePath,
+      '--dir',
+      workDir,
+    ], environment: environment),
+  );
+
+  @override
+  Future<RunningProc> startAttachRun(
+    String profilePath,
+    String workDir,
+    String attachTarget, {
+    Map<String, String>? environment,
+  }) async => SystemRunningProc(
+    await _runner.start(quickprovisionBinary, [
+      'run',
+      '--profile',
+      profilePath,
+      '--dir',
+      workDir,
+      '--attach',
+      attachTarget,
+    ], environment: environment),
+  );
+
+  @override
+  Future<RunningProc> resumeRun(
+    String vmDir, {
+    Map<String, String>? environment,
+  }) async => SystemRunningProc(
+    await _runner.start(quickprovisionBinary, [
+      'resume',
+      '--vmdir',
+      vmDir,
+    ], environment: environment),
+  );
+
+  @override
+  Future<RunningProc> reconfigureRun(
+    String profilePath,
+    String vmDir, {
+    Map<String, String>? environment,
+    String runId = '',
+  }) async => SystemRunningProc(
+    await _runner.start(quickprovisionBinary, [
+      'reconfigure',
+      '--profile',
+      profilePath,
+      '--vmdir',
+      vmDir,
+      if (runId.isNotEmpty) ...['--run', runId],
+    ], environment: environment),
   );
 
   @override
@@ -77,5 +209,70 @@ class QuickprovisionBackend implements AutomationBackend {
       operationId,
     ]);
     return ProcResult(r.exitCode, r.stdout, r.stderr);
+  }
+
+  @override
+  Future<AutomationOpStatus?> status(String vmDir, String operationId) async {
+    try {
+      final r = await _runner.run(quickprovisionBinary, [
+        'status',
+        '--vmdir',
+        vmDir,
+        '--id',
+        operationId,
+      ]);
+      if (r.exitCode != 0) return null;
+      final decoded = jsonDecode('${r.stdout}');
+      // The journal prints one JSON object; tolerate a v1 envelope too.
+      final data = decoded is Map && decoded['data'] is Map
+          ? decoded['data']
+          : decoded;
+      return AutomationOpStatus.fromJson(data);
+    } on ProcessException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<AutomationRunSummary>> listRuns(String vmDir) async {
+    try {
+      final r = await _runner.run(quickprovisionBinary, [
+        'list',
+        '--vmdir',
+        vmDir,
+      ]);
+      if (r.exitCode != 0) return const [];
+      final decoded = jsonDecode('${r.stdout}');
+      if (decoded is! List) return const [];
+      return [for (final item in decoded) ?AutomationRunSummary.fromJson(item)];
+    } on ProcessException {
+      return const [];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<AutomationIntegrityResult?> verifyArtifacts(
+    String artifactsDir,
+  ) async {
+    try {
+      final r = await _runner.run(quickprovisionBinary, [
+        'verify-artifacts',
+        '--dir',
+        artifactsDir,
+      ]);
+      // rc=1 also carries a valid verdict (bad>0) — parse stdout either
+      // way; only transport/parse failures yield null.
+      if (r.stdout.toString().trim().isEmpty) return null;
+      final decoded = jsonDecode('${r.stdout}');
+      return AutomationIntegrityResult.fromJson(decoded);
+    } on ProcessException {
+      return null;
+    } on FormatException {
+      return null;
+    }
   }
 }

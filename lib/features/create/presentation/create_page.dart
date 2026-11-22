@@ -16,6 +16,7 @@ import 'package:quickgui/features/create/application/import_image.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/create/presentation/create_wizard_page.dart';
 import 'package:quickgui/features/create/presentation/download_controls.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/logo.dart';
 
 /// Classifies a dropped file path for [CreatePage]: 'conf' registers an
@@ -90,8 +91,7 @@ class _CreatePageState extends ConsumerState<CreatePage> {
           );
         } catch (e) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('$e')));
+          showAppFailureSnackBar(context, e);
         }
       case 'archive':
         final okMessage = context.t('Virtual machine imported');
@@ -150,53 +150,8 @@ class _CreatePageState extends ConsumerState<CreatePage> {
           child: SingleChildScrollView(
             child: Column(
               children: [
-                const Logo(height: 160),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        // Wraps to a second line at large text scales
-                        // instead of truncating mid-sentence (VISTA-027).
-                        child: Text(
-                          "${context.t('Directory where the machines are stored')}:",
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        flex: 2,
-                        child: Tooltip(
-                          message: ref.watch(workingDirectoryProvider),
-                          child: OutlinedButton(
-                            // Neutral styling — accent-colored path text
-                            // reads as an error at first glance.
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface,
-                            ),
-                            onPressed: () async {
-                              final folder = await FilePicker.getDirectoryPath(
-                                dialogTitle: context.t('Pick a folder'),
-                              );
-                              if (folder != null && folder.isNotEmpty) {
-                                await ref
-                                    .read(workingDirectoryProvider.notifier)
-                                    .set(folder);
-                              }
-                            },
-                            child: Text(
-                              ref.watch(workingDirectoryProvider),
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                const Logo(height: 56),
+                _workingDirectoryRow(),
                 const Divider(),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -211,12 +166,16 @@ class _CreatePageState extends ConsumerState<CreatePage> {
                             padding: const EdgeInsets.all(8.0),
                             child: Text(
                               context.t(
-                                'Pick an operating system and a version, or drop a disk image anywhere on this page.',
+                                'Pick an operating system and a version, or import an existing image.',
                               ),
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           ),
+                          // Persistent dashed target — the drop affordance
+                          // was invisible until a drag was already over
+                          // the page; now it is always advertised.
+                          _dropHint(),
                           const DownloadControls(),
                         ],
                       ),
@@ -224,28 +183,7 @@ class _CreatePageState extends ConsumerState<CreatePage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.upload_file),
-                      label: Text(context.t('Import a disk image')),
-                      onPressed: _importImage,
-                    ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.auto_fix_high),
-                      label: Text(context.t('Guided creation')),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          fullscreenDialog: true,
-                          builder: (context) => const CreateWizardPage(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                _importActions(),
               ],
             ),
           ),
@@ -253,4 +191,155 @@ class _CreatePageState extends ConsumerState<CreatePage> {
       ),
     );
   }
+
+  /// Working-directory label + folder picker button — wraps to a
+  /// second line at large text scales instead of truncating
+  /// mid-sentence (VISTA-027); neutral styling so the path doesn't
+  /// read as an error.
+  Widget _workingDirectoryRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              "${context.t('Directory where the machines are stored')}:",
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 2,
+            child: Tooltip(
+              message: ref.watch(workingDirectoryProvider),
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                ),
+                onPressed: () async {
+                  final folder = await FilePicker.getDirectoryPath(
+                    dialogTitle: context.t('Pick a folder'),
+                  );
+                  if (folder != null && folder.isNotEmpty) {
+                    await ref
+                        .read(workingDirectoryProvider.notifier)
+                        .set(folder);
+                  }
+                },
+                child: Text(
+                  ref.watch(workingDirectoryProvider),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Always-visible dashed drop target — highlights while a drag is
+  /// over the page.
+  Widget _dropHint() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CustomPaint(
+        painter: _DashedRRectPainter(
+          color: _dragging
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context).colorScheme.outline,
+          borderRadius: 12,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.file_download_outlined,
+                size: 20,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  context.t(
+                    'Drop a disk image, .conf or exported archive here',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Import image + guided-creation buttons.
+  Widget _importActions() {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        OutlinedButton.icon(
+          icon: const Icon(Icons.upload_file),
+          label: Text(context.t('Import a disk image')),
+          onPressed: _importImage,
+        ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.auto_fix_high),
+          label: Text(context.t('Guided creation')),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              fullscreenDialog: true,
+              builder: (context) => const CreateWizardPage(),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dashed rounded-rect stroke for the drag-and-drop target — the
+/// universal "drop zone" affordance.
+class _DashedRRectPainter extends CustomPainter {
+  _DashedRRectPainter({required this.color, required this.borderRadius});
+
+  final Color color;
+  final double borderRadius;
+
+  static const double _dash = 6;
+  static const double _gap = 4;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Offset.zero & size,
+          Radius.circular(borderRadius),
+        ),
+      );
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = (distance + _dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance = end + _gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedRRectPainter old) =>
+      old.color != color || old.borderRadius != borderRadius;
 }

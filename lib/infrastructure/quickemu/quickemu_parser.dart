@@ -1,68 +1,9 @@
 import 'dart:convert';
 
-import 'package:quickgui/infrastructure/quickemu/quickemu_contract.dart';
+import 'package:quickgui/features/create/domain/artifact_probe.dart';
 
-/// Pure decoders for the structured CLI contract payloads (schemas/v1)
-/// plus the legacy text fallbacks for older quickemu versions.
-
-/// `--capabilities` payload; null when absent or malformed (older quickemu).
-Map<String, dynamic>? parseCapabilitiesPayload(String stdout) {
-  try {
-    final decoded = jsonDecode(stdout.trim());
-    return decoded is Map<String, dynamic> ? decoded : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/// `--list-vms --format json` payload; null when malformed.
-List<String>? parseVmListPayload(String stdout) {
-  try {
-    final decoded = jsonDecode(stdout.trim());
-    if (decoded is Map && decoded[contractKeyVms] is List) {
-      return [
-        for (final v in decoded[contractKeyVms] as List)
-          '${(v as Map)[contractKeyVmName]}',
-      ];
-    }
-  } catch (_) {}
-  return null;
-}
-
-/// `quickemu --vm x.conf --status --format json` payload; null when malformed.
-Map<String, dynamic>? parseVmStatusPayload(String stdout) {
-  try {
-    final decoded = jsonDecode(stdout.trim());
-    return decoded is Map<String, dynamic> ? decoded : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/// `--snapshot list --format json` payload (v1 vm-snapshots contract);
-/// null when malformed. Returns the normalized snapshot maps verbatim.
-List<Map<String, dynamic>>? parseVmSnapshotsPayload(String stdout) {
-  try {
-    final decoded = jsonDecode(stdout.trim());
-    if (decoded is Map && decoded['snapshots'] is List) {
-      return [
-        for (final s in decoded['snapshots'] as List)
-          Map<String, dynamic>.from(s as Map),
-      ];
-    }
-  } catch (_) {}
-  return null;
-}
-
-/// Legacy `running <pid>` / `stopped` text status.
-Map<String, dynamic> parseLegacyVmStatus(String vm, String stdout) {
-  final text = stdout.trim();
-  return {
-    'name': vm,
-    'state': text.startsWith('running') ? 'running' : 'stopped',
-    'pid': int.tryParse(text.split(' ').last),
-  };
-}
+/// Pure decoders for the quickget catalogue payloads (`--list-json` /
+/// `--list-csv`, both still emitted by the Go quickget).
 
 /// `quickget --list-json` payload; null when absent or malformed.
 List<List<String>>? parseOsCatalogueJson(String stdout) {
@@ -76,6 +17,7 @@ List<List<String>>? parseOsCatalogueJson(String stdout) {
           '${e['Release']}',
           '${e['Option']}',
           '${e['Downloader']}',
+          if (e['Metadata'] is Map) jsonEncode(e['Metadata']),
         ],
     ];
   } catch (_) {
@@ -83,7 +25,36 @@ List<List<String>>? parseOsCatalogueJson(String stdout) {
   }
 }
 
-/// `quickget --list-csv` legacy catalogue (header row skipped).
+/// `quickget --check-json` envelope → per-artifact probes; null when the
+/// payload is absent or `data.results` is not a list.
+List<ArtifactProbe>? parseCheckJsonResults(String stdout) {
+  if (stdout.trim().isEmpty) return null;
+  try {
+    final root = jsonDecode(stdout);
+    if (root is! Map) return null;
+    final data = root['data'];
+    if (data is! Map) return null;
+    final results = data['results'];
+    if (results is! List) return null;
+    return [
+      for (final e in results)
+        if (e is Map)
+          ArtifactProbe(
+            os: '${e['os'] ?? ''}',
+            release: '${e['release'] ?? ''}',
+            edition: '${e['edition'] ?? ''}',
+            arch: '${e['arch'] ?? ''}',
+            status: '${e['status'] ?? ''}',
+            url: '${e['url'] ?? ''}',
+            reason: '${e['reason'] ?? ''}',
+          ),
+    ];
+  } catch (_) {
+    return null;
+  }
+}
+
+/// `quickget --list-csv` catalogue (header row skipped).
 List<List<String>> parseOsCatalogueCsv(String stdout) => stdout
     .split('\n')
     .skip(1)

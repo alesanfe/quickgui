@@ -24,6 +24,16 @@ class UiPreferencesController extends Notifier<UiPreferences> {
       confirmRiskyActions:
           await prefs.getAs<bool>(prefConfirmRiskyActions) ?? true,
       advancedConfig: await prefs.getAs<bool>(prefAdvancedConfig) ?? false,
+      vmDefaultRam: await prefs.getAs<String>(prefVmDefaultRam) ?? '',
+      vmDefaultCpuCores: await prefs.getAs<String>(prefVmDefaultCpuCores) ?? '',
+      vmDefaultDiskSize: await prefs.getAs<String>(prefVmDefaultDiskSize) ?? '',
+      fontScale: await prefs.getAs<double>(prefFontScale) ?? 1.0,
+      highContrast: await prefs.getAs<bool>(prefHighContrast) ?? false,
+      liveThumbnails: await prefs.getAs<bool>(prefLiveThumbnails) ?? true,
+      idlePauseMinutes: await prefs.getAs<int>(prefIdlePauseMinutes) ?? 0,
+      activityRetentionDays:
+          await prefs.getAs<int>(prefActivityRetentionDays) ?? 30,
+      activityMaxEntries: await prefs.getAs<int>(prefActivityMaxEntries) ?? 100,
     );
   }
 
@@ -42,6 +52,33 @@ class UiPreferencesController extends Notifier<UiPreferences> {
   Future<void> setAdvancedConfig(bool enabled) =>
       _save(state.copyWith(advancedConfig: enabled));
 
+  Future<void> setVmDefaultRam(String value) =>
+      _save(state.copyWith(vmDefaultRam: value.trim()));
+
+  Future<void> setVmDefaultCpuCores(String value) =>
+      _save(state.copyWith(vmDefaultCpuCores: value.trim()));
+
+  Future<void> setVmDefaultDiskSize(String value) =>
+      _save(state.copyWith(vmDefaultDiskSize: value.trim()));
+
+  Future<void> setFontScale(double scale) =>
+      _save(state.copyWith(fontScale: scale.clamp(0.5, 3.0)));
+
+  Future<void> setHighContrast(bool enabled) =>
+      _save(state.copyWith(highContrast: enabled));
+
+  Future<void> setLiveThumbnails(bool enabled) =>
+      _save(state.copyWith(liveThumbnails: enabled));
+
+  Future<void> setIdlePauseMinutes(int minutes) =>
+      _save(state.copyWith(idlePauseMinutes: minutes));
+
+  Future<void> setActivityRetentionDays(int days) =>
+      _save(state.copyWith(activityRetentionDays: days));
+
+  Future<void> setActivityMaxEntries(int entries) =>
+      _save(state.copyWith(activityMaxEntries: entries));
+
   Future<void> _save(UiPreferences next) async {
     state = next;
     final prefs = ref.read(preferencesRepositoryProvider);
@@ -50,6 +87,15 @@ class UiPreferencesController extends Notifier<UiPreferences> {
     await prefs.set(prefNotifyOnComplete, next.notifyOnComplete);
     await prefs.set(prefConfirmRiskyActions, next.confirmRiskyActions);
     await prefs.set(prefAdvancedConfig, next.advancedConfig);
+    await prefs.set(prefVmDefaultRam, next.vmDefaultRam);
+    await prefs.set(prefVmDefaultCpuCores, next.vmDefaultCpuCores);
+    await prefs.set(prefVmDefaultDiskSize, next.vmDefaultDiskSize);
+    await prefs.set(prefFontScale, next.fontScale);
+    await prefs.set(prefHighContrast, next.highContrast);
+    await prefs.set(prefLiveThumbnails, next.liveThumbnails);
+    await prefs.set(prefIdlePauseMinutes, next.idlePauseMinutes);
+    await prefs.set(prefActivityRetentionDays, next.activityRetentionDays);
+    await prefs.set(prefActivityMaxEntries, next.activityMaxEntries);
   }
 }
 

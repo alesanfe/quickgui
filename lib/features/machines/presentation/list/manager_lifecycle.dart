@@ -1,0 +1,218 @@
+// Extension members on _ManagerState are part of the same library, but
+// `setState` is @protected on State and the analyzer does not treat
+// extension code as State instance members. The split is mechanical —
+// calls behave exactly as before.
+// ignore_for_file: invalid_use_of_protected_member
+part of 'manager.dart';
+
+extension on _ManagerState {
+  Future<void> _startVm(String currentVm) async {
+    if (!await _revalidateVm(currentVm, stateSensitive: true) || !mounted) {
+      return;
+    }
+    final Map<String, VmInfo> activeVms = _activeVms;
+    final List<String> command = ['quickemu', '--vm', '$currentVm.conf'];
+    // Respect a display= setting in the .conf; fall back
+    // to the SPICE toggle.
+    final confDisplay = ref
+        .read(vmConfigStoreProvider)
+        .read(_vmConfFiles[currentVm] ?? '$currentVm.conf', 'display');
+    if (confDisplay != null && confDisplay.isNotEmpty) {
+      if (confDisplay != 'none') {
+        command.addAll(['--display', confDisplay]);
+      }
+    } else if (_spicy) {
+      command.addAll(['--display', 'spice']);
+    }
+    final startResult = await _runVmOpRaw(
+      OperationKind.start,
+      currentVm,
+      () => StartVm(_backend)(
+        currentVm,
+        display: command.contains('--display')
+            ? command[command.indexOf('--display') + 1]
+            : null,
+      ),
+    );
+    if (!mounted || startResult == null) return;
+    if (startResult is Err) {
+      _showProcessOutput([ProcResult(1, '', startResult.failure.message)]);
+      // A failed start must not mark the VM running — the row would
+      // show a phantom green state and offer console/stop for a
+      // process that never launched (VISTA-040 chaos pass).
+      return;
+    }
+    final VmInfo info = _parseVmInfo(currentVm);
+    activeVms[currentVm] = info;
+    setState(() {
+      _activeVms = activeVms;
+      _vmStates[currentVm] = 'running';
+    });
+  }
+
+  /// Card quick-action (QG-031): pause a running VM or resume a
+  /// paused one — the batch path already proves the command pair.
+  Future<void> _pauseResumeVm(String currentVm) async {
+    if (!await _revalidateVm(currentVm, stateSensitive: true) || !mounted) {
+      return;
+    }
+    final paused = _vmStates[currentVm] == 'paused';
+    final r = await _runVmOp(
+      OperationKind.command,
+      currentVm,
+      paused ? 'resume' : 'pause',
+      [
+        '--vm',
+        _vmConfFiles[currentVm] ?? '$currentVm.conf',
+        if (paused) '--resume' else '--pause',
+      ],
+    );
+    if (!mounted || r == null) return;
+    _showProcessOutput([r], command: lastVmCommandLine);
+    if (r.exitCode == 0) {
+      setState(() => _vmStates[currentVm] = paused ? 'running' : 'paused');
+    }
+  }
+
+  Future<void> _stopVm(String currentVm) async {
+    if (!await _revalidateVm(currentVm, stateSensitive: true) || !mounted) {
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) {
+        final error = Theme.of(context).colorScheme.error;
+        return AlertDialog(
+          title: Text(context.t('Shut down {0}?', args: [currentVm])),
+          content: Text(
+            context.t(
+              'Shut down {0} gracefully, or force it to stop? A graceful shutdown lets the guest save its state and usually takes a few seconds. Forcing discards unsaved changes in the guest.',
+              args: [currentVm],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'cancel'),
+              child: Text(context.t('Cancel')),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: error),
+              onPressed: () => Navigator.pop(context, 'kill'),
+              child: Text(context.t('Force stop')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'shutdown'),
+              child: Text(context.t('Shut down')),
+            ),
+          ],
+        );
+      },
+    );
+    if (choice == 'shutdown') {
+      // ACPI powerdown via the QEMU monitor socket; the
+      // VM keeps running until the guest OS finishes.
+      final r = await _runVmOp(OperationKind.stop, currentVm, 'monitor-cmd', [
+        '--vm',
+        _vmConfFiles[currentVm] ?? '$currentVm.conf',
+        '--monitor-cmd',
+        'system_powerdown',
+      ]);
+      if (!mounted || r == null) return;
+      _showProcessOutput([r], command: lastVmCommandLine);
+      // QGUI-STOP-002: a graceful powerdown request does not mean the
+      // machine is off — offer a visible force-stop path for guests
+      // that ignore ACPI instead of leaving the user guessing.
+      if (r.exitCode == 0 && mounted) {
+        // VMSTOP-02: the guest may ignore ACPI — after a configurable
+        // grace period a still-running VM is force-stopped, warned
+        // about data loss, and the outcome is recorded in the journal.
+        final timeout = await _prefs.getAs<int>(prefStopForceTimeoutSec) ?? 15;
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.t(
+                'Shutdown requested — {0} will be forced to stop in {1} s if the guest does not finish.',
+                args: [currentVm, '$timeout'],
+              ),
+            ),
+            duration: Duration(seconds: timeout),
+            action: SnackBarAction(
+              label: context.t('Force now'),
+              onPressed: () => _forceStopVm(currentVm),
+            ),
+          ),
+        );
+        Timer(Duration(seconds: timeout), () {
+          // Only force while the VM is still active — a guest that shut
+          // down on its own must not see a spurious kill.
+          if (!mounted || !_activeVms.containsKey(currentVm)) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                context.t(
+                  '{0} did not shut down — forcing stop (unsaved changes in the guest may be lost).',
+                  args: [currentVm],
+                ),
+              ),
+            ),
+          );
+          unawaitedLogged(
+            _forceStopVm(currentVm),
+            AppLog.vmLifecycle,
+            'auto force stop $currentVm',
+          );
+        });
+      }
+    } else if (choice == 'kill') {
+      await _forceStopVm(currentVm);
+    }
+  }
+
+  /// Immediate termination path shared by the confirmation dialog and
+  /// the post-shutdown snackbar action (QGUI-STOP-002).
+  Future<void> _forceStopVm(String currentVm) async {
+    {
+      // If Quickemu is newer than 4.9.6, use the new --kill option
+      // which is macOS compatible.
+      final quickemuVersion = Version.parse(await _backend.version());
+      if (quickemuVersion >= Version(4, 9, 6)) {
+        final r = await _runVmOpRaw(
+          OperationKind.stop,
+          currentVm,
+          () => StopVm(_backend)(currentVm),
+        );
+        if (!mounted) return;
+        if (r is Err) {
+          _showProcessOutput([ProcResult(1, '', r.failure.message)]);
+          // A failed force stop must not fake 'stopped' — the guest
+          // is still running (chaos pass, VISTA-040).
+          return;
+        }
+      } else {
+        // Same honesty for the kill path — it was previously
+        // fire-and-forget, so a failed kill silently marked the VM
+        // stopped too.
+        final r = await _runVmOpRaw(
+          OperationKind.stop,
+          currentVm,
+          () => _backend.killVmProcess(currentVm),
+        );
+        if (!mounted) return;
+        if (r != null && r.exitCode != 0) {
+          _showProcessOutput([r], command: 'quickemu --kill $currentVm');
+          return;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _activeVms.remove(currentVm);
+        _vmStates[currentVm] = 'stopped';
+      });
+    }
+  }
+
+  /// Single structured editor for every conf surface (QGUI-ALLSET-006):
+  /// the sectioned VmSettingsPage is pushed as a full route, with
+  /// [section] filtering it to the domain group the menu named.
+}

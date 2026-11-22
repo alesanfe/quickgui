@@ -7,7 +7,11 @@ import 'dart:ui' as ui;
 
 /// Decodes a binary PPM (P6) framebuffer. QEMU screendump emits
 /// `P6 <w> <h> <maxval>` followed by w*h*3 bytes of RGB.
-Future<ui.Image?> decodePpm(Uint8List bytes) async {
+///
+/// [maxDimension] caps the decoded image's longest side (thumbnail
+/// callers pass ~256 so a 1080p screendump doesn't pin an 8 MB
+/// texture per VM); full-size callers (console) omit it.
+Future<ui.Image?> decodePpm(Uint8List bytes, {int? maxDimension}) async {
   var i = 0;
   final tokens = <int>[];
   while (tokens.length < 3 && i < bytes.length) {
@@ -37,16 +41,38 @@ Future<ui.Image?> decodePpm(Uint8List bytes) async {
     if (i != start) tokens.add(v);
   }
   if (tokens.length < 3 || tokens[0] != -1) return null;
-  final w = tokens[1];
-  final h = tokens[2];
+  var w = tokens[1];
+  var h = tokens[2];
   i++; // single whitespace after maxval
   if (w <= 0 || h <= 0 || i + w * h * 3 > bytes.length) return null;
-  final rgba = Uint8List(w * h * 4);
+  var rgba = Uint8List(w * h * 4);
   for (var s = 0, d = 0; d < rgba.length; s += 3, d += 4) {
     rgba[d] = bytes[i + s];
     rgba[d + 1] = bytes[i + s + 1];
     rgba[d + 2] = bytes[i + s + 2];
     rgba[d + 3] = 0xff;
+  }
+  if (maxDimension != null && (w > maxDimension || h > maxDimension)) {
+    final scale = maxDimension / (w > h ? w : h);
+    final rw = (w * scale).round().clamp(1, w);
+    final rh = (h * scale).round().clamp(1, h);
+    final small = Uint8List(rw * rh * 4);
+    // Nearest-neighbour downscale — thumbnails don't need filtering.
+    for (var y = 0; y < rh; y++) {
+      final sy = (y * h / rh).floor();
+      for (var x = 0; x < rw; x++) {
+        final sx = (x * w / rw).floor();
+        final s = (sy * w + sx) * 4;
+        final d = (y * rw + x) * 4;
+        small[d] = rgba[s];
+        small[d + 1] = rgba[s + 1];
+        small[d + 2] = rgba[s + 2];
+        small[d + 3] = 0xff;
+      }
+    }
+    rgba = small;
+    w = rw;
+    h = rh;
   }
   final c = Completer<ui.Image>();
   ui.decodeImageFromPixels(rgba, w, h, ui.PixelFormat.rgba8888, c.complete);

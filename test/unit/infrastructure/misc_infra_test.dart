@@ -4,10 +4,41 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/infrastructure/networking/quickgui_releases.dart';
+import 'package:quickgui/infrastructure/settings/json_preferences_repository.dart';
 import 'package:quickgui/infrastructure/settings/shared_preferences_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  group('JsonFilePreferencesRepository', () {
+    test(
+      'round-trips types in the plugin layout and survives corrupt JSON',
+      () async {
+        final tmp = await Directory.systemTemp.createTemp('qg-prefs');
+        final file = File('${tmp.path}/shared_preferences.json');
+        final repo = JsonFilePreferencesRepository(file);
+        await repo.set('s', 'text');
+        await repo.set('i', 7);
+        await repo.set('l', <String>['a']);
+        // Same layout the desktop plugin + the CLI manipulate.
+        final onDisk = jsonDecode(await file.readAsString()) as Map;
+        expect(onDisk['flutter.s'], 'text');
+        expect(await repo.get('i'), 7);
+        expect(await repo.get('l'), ['a']);
+        // Interop: values the CLI wrote with prefs set are read back.
+        await file.writeAsString(
+          jsonEncode({'flutter.workingDirectory': '/vms'}),
+        );
+        expect(await repo.get('workingDirectory'), '/vms');
+        // Corrupt file degrades to empty, then the next write heals it.
+        await file.writeAsString('{"flutter.s":');
+        expect(await repo.get('s'), isNull);
+        await repo.set('s', 'healed');
+        expect(await repo.get('s'), 'healed');
+        await tmp.delete(recursive: true);
+      },
+    );
+  });
+
   group('SharedPreferencesRepository', () {
     test('round-trips every supported type', () async {
       SharedPreferences.setMockInitialValues({});
@@ -46,11 +77,23 @@ void main() {
       expect(r.errorKind, 'response');
     });
 
-    test('flags a "service" error on non-200 HTTP status', () async {
+    test('flags a "rejected" error on 4xx HTTP status', () async {
       final r = await HttpOverrides.runZoned(
         fetchLatestQuickguiRelease,
         createHttpClient: (_) =>
             _FakeHttpClient('rate limited', statusCode: 429),
+      );
+      expect(r.version, isEmpty);
+      // 4xx is a rejected request, not a temporary outage — the dialog
+      // must not call it "temporarily unavailable" (UPD-102).
+      expect(r.errorKind, 'rejected');
+    });
+
+    test('flags a "service" error on 5xx HTTP status', () async {
+      final r = await HttpOverrides.runZoned(
+        fetchLatestQuickguiRelease,
+        createHttpClient: (_) =>
+            _FakeHttpClient('server error', statusCode: 503),
       );
       expect(r.version, isEmpty);
       expect(r.errorKind, 'service');

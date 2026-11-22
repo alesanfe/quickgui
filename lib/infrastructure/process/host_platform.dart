@@ -7,6 +7,22 @@ class HostPlatform {
   static bool get isFlatpak =>
       File('/.flatpak-info').existsSync() ||
       Platform.environment.containsKey('FLATPAK_ID');
+
+  /// Display server the desktop session runs on, from
+  /// `XDG_SESSION_TYPE` with `WAYLAND_DISPLAY`/`DISPLAY` fallbacks
+  /// ('wayland' | 'x11' | 'tty' | other value | '' when headless or
+  /// undeterminable). GTK picks its backend automatically — this
+  /// reports the *session*, not which GDK backend was selected.
+  static String get sessionType => detectSessionType(Platform.environment);
+
+  /// Pure variant of [sessionType] for tests.
+  static String detectSessionType(Map<String, String> env) {
+    final t = env['XDG_SESSION_TYPE']?.toLowerCase() ?? '';
+    if (t.isNotEmpty) return t;
+    if ((env['WAYLAND_DISPLAY'] ?? '').isNotEmpty) return 'wayland';
+    if ((env['DISPLAY'] ?? '').isNotEmpty) return 'x11';
+    return '';
+  }
 }
 
 /// Returns true if a temporary file can be created in [path].

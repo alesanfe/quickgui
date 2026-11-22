@@ -104,6 +104,33 @@ void main() {
         8.0,
       );
     });
+
+    test('devicePixels maps one fb pixel to one physical pixel', () {
+      // DISP-06: on a 2x display the logical scale is 0.5 — each
+      // framebuffer pixel occupies exactly one physical pixel.
+      final t = consoleTransform(
+        fbSize: fb,
+        viewport: box,
+        mode: ConsoleScaleMode.devicePixels,
+        devicePixelRatio: 2.0,
+      );
+      expect(t.scale, 0.5);
+      expect(t.scrollable, isTrue);
+      // Default dpr keeps the 1:1 behaviour of "native".
+      expect(
+        consoleTransform(
+          fbSize: fb,
+          viewport: box,
+          mode: ConsoleScaleMode.devicePixels,
+        ).scale,
+        1.0,
+      );
+    });
+
+    test('devicePixels survives a round-trip through name/parse', () {
+      const mode = ConsoleScaleMode.devicePixels;
+      expect(consoleScaleModeParse(consoleScaleModeName(mode)), mode);
+    });
   });
 
   group('consolePointToFb', () {

@@ -31,7 +31,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/machines',
-                builder: (context, state) => const Manager(),
+                builder: (context, state) => Manager(
+                  // ?status=running|stale|… pre-applies the row filter —
+                  // dashboard metric cards deep-link to the filtered list.
+                  initialStatus: state.uri.queryParameters['status'],
+                ),
                 routes: [
                   GoRoute(
                     path: ':name',

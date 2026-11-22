@@ -10,6 +10,7 @@ import 'package:quickgui/app/theme/app_theme.dart';
 import 'package:quickgui/features/diagnostics/presentation/diagnostics_page.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 
+import '../support/fakes/fake_backend_preflight.dart';
 import '../support/fakes/fake_host_probe.dart';
 import '../support/fakes/fake_virtualization_backend.dart';
 import '../support/harness/test_app.dart';
@@ -27,6 +28,15 @@ Widget _page({required bool dark, bool backendAvailable = true}) =>
             },
         ),
         hostProbeProvider.overrideWithValue(FakeHostProbe()),
+        // The real probe shells out to `which` per tool — inside the
+        // golden's FakeAsync zone that leaves a pending timer. A fake
+        // keeps the capture deterministic and process-free.
+        backendPreflightProbeProvider.overrideWithValue(
+          FakeBackendPreflightProbe(),
+        ),
+        // Same FakeAsync constraint as the preflight probe — the
+        // manifest asset never resolves inside goldenTest's zone.
+        capabilityManifestProvider.overrideWith((ref) async => null),
       ],
       child: testApp(
         theme: dark ? AppTheme.dark() : AppTheme.light(),

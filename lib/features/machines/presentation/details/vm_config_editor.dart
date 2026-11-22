@@ -13,6 +13,7 @@ import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/shared/dialogs/conf_conflict.dart';
 import 'package:quickgui/shared/widgets/lined_text_field.dart';
 import 'package:quickgui/shared/widgets/scroll_dialog.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
 
 class VmConfigEditorDialog extends ConsumerStatefulWidget {
   final String vmName;
@@ -35,7 +36,7 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
   String get _conf => p.isAbsolute(widget.confPath)
       ? widget.confPath
       : p.join(ref.read(workingDirectoryProvider), widget.confPath);
-  final TextEditingController _editorController = TextEditingController();
+  final TextEditingController _editorController = _ConfSyntaxController();
   final FocusNode _editorFocus = FocusNode(debugLabel: 'conf-editor');
   bool _loading = true;
 
@@ -61,6 +62,19 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
 
   String _initialContent = '';
   String _fingerprint = '';
+
+  /// Parses `key="value"` lines (comments/blanks ignored) into an
+  /// ordered map — the basis of the semantic diff shown by
+  /// [_previewChanges].
+  static Map<String, String> _parseKeys(String text) => {
+    for (final line in text.split('\n'))
+      if (line.trim().isNotEmpty &&
+          !line.trim().startsWith('#') &&
+          line.contains('='))
+        line.substring(0, line.indexOf('=')).trim(): line
+            .substring(line.indexOf('=') + 1)
+            .trim(),
+  };
 
   /// PopScope flag — set once the user explicitly accepts leaving
   /// (discard or successful save) so internal pops are not re-blocked.
@@ -262,6 +276,133 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
     }
   }
 
+  /// Compact live diff summary — added/changed/removed key counts.
+  Widget _changeSummary(BuildContext context) {
+    final before = _parseKeys(_initialContent);
+    final after = _parseKeys(_editorController.text);
+    final added = after.keys.where((k) => !before.containsKey(k)).length;
+    final removed = before.keys.where((k) => !after.containsKey(k)).length;
+    final changed = after.keys
+        .where((k) => before.containsKey(k) && before[k] != after[k])
+        .length;
+    final parts = <String>[
+      if (added > 0) context.t('{0} added', args: ['$added']),
+      if (changed > 0) context.t('{0} changed', args: ['$changed']),
+      if (removed > 0) context.t('{0} removed', args: ['$removed']),
+    ];
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Icon(
+            Icons.difference_outlined,
+            size: 16,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              context.t('Unsaved: {0}', args: [parts.join(' · ')]),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Semantic diff of the pending edits before saving: added /
+  /// changed / removed keys with their old and new values — far more
+  /// readable than a raw line diff for a `key="value"` file.
+  Future<void> _previewChanges() {
+    final before = _parseKeys(_initialContent);
+    final after = _parseKeys(_editorController.text);
+    final removed = [
+      for (final k in before.keys)
+        if (!after.containsKey(k)) (k, before[k]!),
+    ];
+    final added = [
+      for (final k in after.keys)
+        if (!before.containsKey(k)) (k, after[k]!),
+    ];
+    final changed = [
+      for (final k in after.keys)
+        if (before.containsKey(k) && before[k] != after[k])
+          (k, before[k]!, after[k]!),
+    ];
+    final scheme = Theme.of(context).colorScheme;
+    const mono = TextStyle(fontFamily: 'monospace', fontSize: 12.5);
+    Widget section(String label, List<Widget> rows) => rows.isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 4),
+                ...rows,
+              ],
+            ),
+          );
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.t('Pending changes')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (removed.isEmpty && added.isEmpty && changed.isEmpty)
+                Text(
+                  context.t('No key changes — only comments or whitespace.'),
+                ),
+              section(context.t('Added'), [
+                for (final (k, v) in added)
+                  Text('+ $k=$v', style: mono.copyWith(color: scheme.primary)),
+              ]),
+              section(context.t('Changed'), [
+                for (final (k, oldV, newV) in changed)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '− $k=$oldV',
+                        style: mono.copyWith(color: scheme.error),
+                      ),
+                      Text(
+                        '+ $k=$newV',
+                        style: mono.copyWith(color: scheme.primary),
+                      ),
+                    ],
+                  ),
+              ]),
+              section(context.t('Removed'), [
+                for (final (k, v) in removed)
+                  Text('− $k=$v', style: mono.copyWith(color: scheme.error)),
+              ]),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.t('Close')),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              _save();
+            },
+            child: Text(context.t('Save')),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _openDocs() async {
     const url =
         'https://github.com/quickemu-project/quickemu/blob/master/docs/quickemu_conf.5.md';
@@ -294,25 +435,13 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       onPopInvokedWithResult: (_, _) => _onPopAttempt(),
       child: QDialog(
         title: context.t('Edit VM: {0}', args: [widget.vmName]),
-        width: 720,
+        width: 900,
         trailing: TextButton.icon(
           icon: const Icon(Icons.help_outline, size: 18),
           onPressed: _openDocs,
           label: Text(context.t('Config documentation')),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.t('Cancel')),
-          ),
-          if (VmConfigFileStore.listBackups(_conf).isNotEmpty)
-            TextButton.icon(
-              onPressed: _restoreBackup,
-              icon: const Icon(Icons.restore),
-              label: Text(context.t('Restore backup')),
-            ),
-          FilledButton(onPressed: _save, child: Text(context.t('Save'))),
-        ],
+        actions: _editorActions(),
         child: _loading
             ? const SizedBox(
                 height: 100,
@@ -322,39 +451,7 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Path at AA contrast, copyable, elided in the middle
-                  // for long working directories (QGUI-CONF-001).
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Tooltip(
-                          message: _conf,
-                          child: Text(
-                            _conf,
-                            overflow: TextOverflow.ellipsis,
-                            style: mono.copyWith(
-                              fontSize: 12,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: context.t('Copy path'),
-                        icon: const Icon(Icons.copy, size: 16),
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: _conf));
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(context.t('Copied'))),
-                            );
-                          }
-                        },
-                      ),
-                    ],
-                  ),
+                  _pathRow(mono),
                   const SizedBox(height: 8),
                   SizedBox(
                     height: editorHeight,
@@ -363,65 +460,171 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
                       focusNode: _editorFocus,
                       style: mono,
                       errorLines: _badLines.toSet(),
-                      onChanged: (_) {
-                        // Rebuild either way: clearing the error and
-                        // recomputing the adaptive height both need it.
+                      onChanged: (v) {
+                        // Live format feedback: malformed key="value"
+                        // lines highlight in the gutter and list below
+                        // while typing, not only after Save.
                         setState(() {
                           _error = null;
-                          _badLines = const [];
+                          _badLines = _invalidLines(v);
                         });
                       },
                     ),
                   ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.error_outline,
-                                size: 16,
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  _error!,
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          for (final line in _badLines)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: InkWell(
-                                onTap: () => _goToLine(line),
-                                child: Text(
-                                  context.t(
-                                    'Line {0}: expected key="value" — click to jump',
-                                    args: ['$line'],
-                                  ),
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                    decoration: TextDecoration.underline,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                  // Live change summary vs the saved file — a compact
+                  // semantic count, so "what did I touch?" is answered
+                  // without opening the full Preview diff (VISTA-036).
+                  if (_isDirty) _changeSummary(context),
+                  if (_error != null || _badLines.isNotEmpty) _errorBlock(),
                 ],
               ),
       ),
     );
+  }
+
+  /// Path at AA contrast, copyable, elided for long working
+  /// directories (QGUI-CONF-001).
+  Widget _pathRow(TextStyle mono) {
+    return Row(
+      children: [
+        Expanded(
+          child: Tooltip(
+            message: _conf,
+            child: Text(
+              _conf,
+              overflow: TextOverflow.ellipsis,
+              style: mono.copyWith(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: context.t('Copy path'),
+          icon: labeledIcon(
+            const Icon(Icons.copy, size: 16),
+            context.t('Copy path'),
+          ),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: _conf));
+            if (mounted) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(context.t('Copied'))));
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Save error / malformed-line block — each bad line is a jump
+  /// link into the editor.
+  Widget _errorBlock() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: 16,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _error ??
+                      context.t(
+                        '{0} malformed line(s) — expected key="value"',
+                        args: ['${_badLines.length}'],
+                      ),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ],
+          ),
+          for (final line in _badLines)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: InkWell(
+                onTap: () => _goToLine(line),
+                child: Text(
+                  context.t(
+                    'Line {0}: expected key="value" — click to jump',
+                    args: ['$line'],
+                  ),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Dialog actions — restore/preview appear only when relevant.
+  List<Widget> _editorActions() {
+    return [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(context.t('Cancel')),
+      ),
+      if (VmConfigFileStore.listBackups(_conf).isNotEmpty)
+        TextButton.icon(
+          onPressed: _restoreBackup,
+          icon: const Icon(Icons.restore),
+          label: Text(context.t('Restore backup')),
+        ),
+      if (_isDirty)
+        TextButton.icon(
+          onPressed: _previewChanges,
+          icon: const Icon(Icons.difference_outlined, size: 18),
+          label: Text(context.t('Preview changes')),
+        ),
+      FilledButton(onPressed: _save, child: Text(context.t('Save'))),
+    ];
+  }
+}
+
+/// Lightweight syntax highlighting for quickemu `key="value"` conf
+/// files: keys in the primary colour, comments dimmed, values and the
+/// rest in the base style. Caret/selection math stays intact because
+/// the rendered text is byte-identical to the plain text.
+class _ConfSyntaxController extends TextEditingController {
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    required bool withComposing,
+    TextStyle? style,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final commentStyle = style?.copyWith(
+      color: scheme.onSurfaceVariant,
+      fontStyle: FontStyle.italic,
+    );
+    final keyStyle = style?.copyWith(color: scheme.primary);
+    final lines = text.split('\n');
+    final spans = <InlineSpan>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final suffix = i < lines.length - 1 ? '\n' : '';
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('#')) {
+        spans.add(TextSpan(text: '$line$suffix', style: commentStyle));
+      } else if (line.contains('=')) {
+        final eq = line.indexOf('=');
+        spans.add(TextSpan(text: line.substring(0, eq), style: keyStyle));
+        spans.add(TextSpan(text: '${line.substring(eq)}$suffix'));
+      } else {
+        spans.add(TextSpan(text: '$line$suffix'));
+      }
+    }
+    return TextSpan(style: style, children: spans);
   }
 }

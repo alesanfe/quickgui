@@ -28,7 +28,13 @@ class ViewerSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = controller.text.trim();
-    final values = {'', ..._known, if (current.isNotEmpty) current};
+    final raw = {'', ..._known, if (current.isNotEmpty) current};
+    // Installed viewers first — the "not installed" options sink to
+    // the bottom of the list so the workable picks lead (VISTA-035).
+    final values = [
+      ...raw.where((v) => !available.containsKey(v) || available[v]!),
+      ...raw.where((v) => available.containsKey(v) && !available[v]!),
+    ];
     return DropdownButtonFormField<String>(
       initialValue: current.isEmpty ? '' : current,
       decoration: InputDecoration(

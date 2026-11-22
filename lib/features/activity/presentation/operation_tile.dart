@@ -30,6 +30,16 @@ String formatOperationAgo(BuildContext context, DateTime when) {
   return context.t('{0} d ago', args: ['${d.inDays}']);
 }
 
+/// Locale-aware absolute timestamp ('22 nov 2026, 14:35') — replaces
+/// the raw `toLocal().toString()` substring so dates follow the app
+/// language instead of ISO-ish machine format (ACT-002).
+String formatOperationAbsolute(BuildContext context, DateTime when) {
+  final ml = MaterialLocalizations.of(context);
+  final local = when.toLocal();
+  return '${ml.formatMediumDate(local)} '
+      '${ml.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+}
+
 /// Public tile rendering a finished [OperationHistoryEntry], used by the
 /// activity centre and the per-VM activity tab.
 class HistoryEntryTile extends StatelessWidget {
@@ -62,8 +72,7 @@ class HistoryEntryTile extends StatelessWidget {
         context.t('Interrupted'),
       ),
     };
-    final s = entry.completedAt.toLocal().toString();
-    final when = s.length >= 16 ? s.substring(0, 16) : s;
+    final when = formatOperationAbsolute(context, entry.completedAt);
     // H-08: absolute time primary, duration and relative time as
     // secondary context — every row carries machine, operation, result.
     final duration = formatOperationDuration(

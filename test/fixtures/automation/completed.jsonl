@@ -1,0 +1,20 @@
+{"seq":0,"ts":"2026-02-01T10:00:00Z","event":"protocol","run":"","vm":"","data":{"name":"quickprovision-jsonl","version":1,"producerVersion":"5.0.0"}}
+{"seq":1,"ts":"2026-02-01T10:00:01Z","event":"run.started","run":"run-abc","vm":"myvm","data":{"profile":"myvm","os":"alpine","release":"3.21","provider":"serial","steps":["acquire-image","launch","install","provision","verify","seal"],"reuse":false}}
+{"seq":2,"ts":"2026-02-01T10:00:02Z","event":"plan.resolved","run":"run-abc","vm":"myvm","data":{"conf":"/tmp/wd/myvm/myvm.conf","sshPort":2222,"steps":["acquire-image","launch","install","provision","verify","seal"],"vmDir":"/tmp/wd/myvm","opId":""}}
+{"seq":3,"ts":"2026-02-01T10:00:03Z","event":"step.started","run":"run-abc","vm":"myvm","data":{"step":"acquire-image","index":1,"total":6}}
+{"seq":4,"ts":"2026-02-01T10:00:05Z","event":"step.completed","run":"run-abc","vm":"myvm","data":{"step":"acquire-image","index":1,"total":6,"progress":0.1667}}
+{"seq":5,"ts":"2026-02-01T10:00:06Z","event":"run.identity","run":"run-abc","vm":"myvm","data":{"vmDir":"/tmp/wd/myvm","opId":"op-abc123"}}
+{"seq":6,"ts":"2026-02-01T10:00:05Z","event":"step.started","run":"run-abc","vm":"myvm","data":{"step":"launch","index":2,"total":6}}
+{"seq":7,"ts":"2026-02-01T10:00:08Z","event":"step.progress","run":"run-abc","vm":"myvm","data":{"step":"launch","message":"qemu up"}}
+{"seq":8,"ts":"2026-02-01T10:01:00Z","event":"step.completed","run":"run-abc","vm":"myvm","data":{"step":"launch","index":2,"total":6,"progress":0.3333}}
+{"seq":9,"ts":"2026-02-01T10:01:00Z","event":"step.started","run":"run-abc","vm":"myvm","data":{"step":"install","index":3,"total":6}}
+{"seq":10,"ts":"2026-02-01T10:05:00Z","event":"step.completed","run":"run-abc","vm":"myvm","data":{"step":"install","index":3,"total":6,"progress":0.5}}
+{"seq":11,"ts":"2026-02-01T10:05:00Z","event":"step.started","run":"run-abc","vm":"myvm","data":{"step":"provision","index":4,"total":6}}
+{"seq":12,"ts":"2026-02-01T10:05:20Z","event":"step.completed","run":"run-abc","vm":"myvm","data":{"step":"provision","index":4,"total":6,"progress":0.6667}}
+{"seq":13,"ts":"2026-02-01T10:05:20Z","event":"step.started","run":"run-abc","vm":"myvm","data":{"step":"verify","index":5,"total":6}}
+{"seq":14,"ts":"2026-02-01T10:05:30Z","event":"verify.result","run":"run-abc","vm":"myvm","data":{"name":"ssh-ping","pass":true,"rc":0,"output":"pong"}}
+{"seq":15,"ts":"2026-02-01T10:05:31Z","event":"step.completed","run":"run-abc","vm":"myvm","data":{"step":"verify","index":5,"total":6,"progress":0.8333}}
+{"seq":16,"ts":"2026-02-01T10:05:31Z","event":"step.started","run":"run-abc","vm":"myvm","data":{"step":"seal","index":6,"total":6}}
+{"seq":17,"ts":"2026-02-01T10:05:40Z","event":"artifacts","run":"run-abc","vm":"myvm","data":{"directory":"/tmp/wd/myvm/.quickprovision/run-abc/artifacts","sealed":true,"files":[{"path":"events.jsonl","type":"event-log","size":4200,"sha256":"aa11"},{"path":"serial.log","type":"serial-log","size":12000,"sha256":"bb22"},{"path":"http.log","type":"http-log","size":800,"sha256":"cc33"},{"path":"SHA256SUMS","type":"checksums","size":256},{"path":"summary.txt","type":"summary","size":512,"sha256":"dd44"},{"path":"screen-final.ppm","type":"screenshot","size":90000,"sha256":"ee55"}]}}
+{"seq":18,"ts":"2026-02-01T10:05:45Z","event":"step.completed","run":"run-abc","vm":"myvm","data":{"step":"seal","index":6,"total":6,"progress":1.0}}
+{"seq":19,"ts":"2026-02-01T10:05:45Z","event":"run.completed","run":"run-abc","vm":"myvm","data":{"vm":"myvm","dir":"/tmp/wd/myvm","artifacts":"/tmp/wd/myvm/.quickprovision/run-abc/artifacts"}}

@@ -71,6 +71,17 @@ Future<bool> showDeleteVmDialog(
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            // Escape hatch: deleting is final, exporting is not — offer
+            // the safer path explicitly before the destructive choices.
+            Text(
+              context.t(
+                'Tip: use Export from the machine menu first if you may need a copy later.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -78,8 +89,14 @@ Future<bool> showDeleteVmDialog(
             child: Text(context.t('Cancel')),
             onPressed: () => Navigator.pop(context, 'cancel'),
           ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: error),
+          // Deleting the disk destroys the user's data too — it must
+          // read as destructive as deleting the whole VM, just lower
+          // in the hierarchy (filled tonal, not a quiet text button).
+          FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.errorContainer,
+              foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
+            ),
             onPressed: () => Navigator.pop(context, 'disk'),
             child: Text(context.t('Delete disk image')),
           ),

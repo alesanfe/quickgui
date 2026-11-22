@@ -1,25 +1,40 @@
 import 'dart:async';
 import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
+import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/domain/guest_xrandr.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_connection_view.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/infrastructure/media/recording_rotation.dart';
+import 'package:quickgui/infrastructure/media/video_encoder.dart';
+import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/vnc/console_scale.dart';
 import 'package:quickgui/infrastructure/vnc/keymap.dart';
 import 'package:quickgui/infrastructure/vnc/ppm.dart';
 import 'package:quickgui/infrastructure/vnc/reconnect_policy.dart';
 import 'package:quickgui/infrastructure/vnc/rfb_client.dart';
 import 'package:quickgui/infrastructure/vnc/sendkey_names.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
 import 'package:window_manager/window_manager.dart';
+
+part 'vm_console_input.dart';
+part 'vm_console_ui.dart';
 
 /// Embedded console: prefers a live RFB/VNC stream (full physical
 /// keyboard, pointer, clipboard sync, scaling, fullscreen, reconnection
@@ -70,11 +85,32 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   final _scrollX = ScrollController();
   final _scrollY = ScrollController();
 
+  // DISP-04: auto-resize the guest to the viewport via the guest agent
+  // (`xrandr --fb` — virtio-gpu only; silently skipped when absent).
+  bool _autoResize = false;
+  int? _guestDpi;
+  Size _lastRequestedSize = Size.zero;
+  Timer? _resizeDebounce;
+  bool _resizeInFlight = false;
+
+  // DISP-07: console recording — framebuffer snapshots downscaled to
+  // ≤640px wide, ~2.5fps, capped at 150 frames (~1min) → animated GIF.
+  bool _recording = false;
+  bool _recPaused = false;
+  bool _ffmpegAvailable = false;
+  Timer? _recTimer;
+  final _recFrames = <img.Image>[];
+  static const _recMaxFrames = 150;
+  static const _recIntervalMs = 400;
+  static const _recMaxWidth = 640;
+  static const _recordingsKeep = 10;
+
   // Clipboard (QG-005).
   bool _clipboardSync = true;
 
   // Fullscreen (QG-003).
   bool _fullscreen = false;
+  bool _dropping = false;
   bool _overlayVisible = true;
   Timer? _overlayTimer;
 
@@ -102,6 +138,11 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     WidgetsBinding.instance.addObserver(this);
     _loadPrefs();
     _init();
+    unawaited(
+      commandAvailable('ffmpeg').then((v) {
+        if (mounted) setState(() => _ffmpegAvailable = v);
+      }),
+    );
   }
 
   /// Console preferences — grab/clipboard toggles are global, the scale
@@ -113,11 +154,15 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     final scale = await prefs.getAs<String>(
       '$prefConsoleScaleMode${widget.vm}',
     );
+    final ar = await prefs.getAs<bool>('$prefConsoleAutoResize${widget.vm}');
+    final dpi = await prefs.getAs<int>('$prefConsoleGuestDpi${widget.vm}');
     if (!mounted) return;
     setState(() {
       _prefGrab = grab ?? true;
       _clipboardSync = clip ?? true;
       _scaleMode = consoleScaleModeParse(scale);
+      _autoResize = ar ?? false;
+      _guestDpi = dpi;
     });
   }
 
@@ -139,40 +184,7 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   /// Resolves the (host, port) pair QEMU's `-vnc host:display` maps to:
   /// TCP 5900 + display number. Published as `vnc,port,host` in
   /// `<vm>.ports` by quickemu; falls back to `vnc_listen` in the conf.
-  (String, int)? _vncEndpoint() {
-    final dir = p.dirname(widget.confPath);
-    final ports = File(p.join(dir, '${widget.vm}.ports'));
-    if (ports.existsSync()) {
-      for (final line in ports.readAsLinesSync()) {
-        final parts = line.split(',');
-        if (parts.length >= 2 && parts[0] == 'vnc') {
-          final port = int.tryParse(parts[1]);
-          if (port != null) {
-            return (parts.length > 2 ? parts[2] : '127.0.0.1', port);
-          }
-        }
-      }
-    }
-    final conf = File(widget.confPath);
-    if (!conf.existsSync()) return null;
-    String? display;
-    String? listen;
-    for (final line in conf.readAsLinesSync()) {
-      final m = RegExp(r'^(\w+)\s*=\s*"?([^"#]*)"?').firstMatch(line);
-      if (m == null) continue;
-      if (m.group(1) == 'display') display = m.group(2);
-      if (m.group(1) == 'vnc_listen') listen = m.group(2);
-    }
-    if (display != 'vnc') return null;
-    listen ??= '127.0.0.1:0';
-    final i = listen.lastIndexOf(':');
-    final disp = int.tryParse(i >= 0 ? listen.substring(i + 1) : listen);
-    if (disp == null) return null;
-    final host = (i > 0 && listen.substring(0, i).isNotEmpty)
-        ? listen.substring(0, i)
-        : '127.0.0.1';
-    return (host, 5900 + disp);
-  }
+  (String, int)? _vncEndpoint() => vncEndpointFor(widget.confPath, widget.vm);
 
   // ------------------------------------------------------------------
   // Connection + reconnection (QG-006)
@@ -196,6 +208,306 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
       }),
     );
   }
+
+  // ------------------------------------------------------------------
+  // Guest auto-resize (DISP-04)
+  // ------------------------------------------------------------------
+
+  /// Debounced viewport→guest resolution. Called from the viewport's
+  /// LayoutBuilder; fires `xrandr --fb` through the guest agent when the
+  /// size settles — virtio-gpu guests re-scanout, others silently no-op.
+  void _maybeResizeGuest(Size viewport) {
+    if (!_autoResize || !_vncActive) return;
+    final w = viewport.width.round().clamp(640, 4096);
+    final h = viewport.height.round().clamp(480, 4096);
+    final target = Size(w.toDouble(), h.toDouble());
+    if ((_lastRequestedSize.width - target.width).abs() < 8 &&
+        (_lastRequestedSize.height - target.height).abs() < 8) {
+      return;
+    }
+    _lastRequestedSize = target;
+    _resizeDebounce?.cancel();
+    _resizeDebounce = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted || _resizeInFlight) return;
+      _resizeInFlight = true;
+      ref
+          .read(backendProvider)
+          .guestExec(widget.confPath, [
+            'sh',
+            '-c',
+            'xrandr --fb ${w}x$h 2>/dev/null || xrandr -s ${w}x$h 2>/dev/null || true',
+          ])
+          .whenComplete(() => _resizeInFlight = false);
+    });
+  }
+
+  /// DISP-06: guest font/UI scale — `xrandr --dpi` through the agent
+  /// makes Qt/GTK-aware guests render bigger on HiDPI hosts. "Auto"
+  /// matches the host devicePixelRatio; "Off" leaves the guest alone.
+  Future<void> _pickGuestDpi() async {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final picked = await showDialog<int?>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(dialogContext.t('Guest DPI')),
+        children: [
+          for (final dpi in const [96, 120, 144, 168, 192])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, dpi),
+              child: Text('$dpi'),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, (96 * dpr).round()),
+            child: Text(dialogContext.t('Match host (×{0})', args: ['$dpr'])),
+          ),
+          const Divider(),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, -2),
+            child: Text(dialogContext.t('Monitor setup…')),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, -1),
+            child: Text(dialogContext.t('Guest-managed (off)')),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    if (picked == -2) {
+      // Per-monitor branch — DPI stays untouched.
+      await _showGuestMonitors();
+      return;
+    }
+    setState(() => _guestDpi = picked < 0 ? null : picked);
+    _savePref('$prefConsoleGuestDpi${widget.vm}', _guestDpi);
+    if (picked > 0) _applyGuestDpi(picked);
+  }
+
+  void _applyGuestDpi(int dpi) {
+    if (!_vncActive) return;
+    ref.read(backendProvider).guestExec(widget.confPath, [
+      'sh',
+      '-c',
+      'xrandr --dpi $dpi 2>/dev/null || true',
+    ]);
+  }
+
+  /// DISP-06 multi-monitor: per-output controls — the agent runs
+  /// `xrandr`, the dialog lists connected outputs and offers primary
+  /// selection plus per-output scale (--scale), which is the X11 way
+  /// to scale a single monitor without touching the global DPI.
+  Future<void> _showGuestMonitors() async {
+    if (!_vncActive) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _GuestMonitorsDialog(
+        backend: ref.read(backendProvider),
+        confPath: widget.confPath,
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Console recording (DISP-07)
+  // ------------------------------------------------------------------
+
+  /// Toggles frame capture: periodic ui.Image→img.Image snapshots
+  /// (downscaled) while recording; on stop encodes an animated GIF via
+  /// the `image` package and asks where to save it.
+  Future<void> _toggleRecording() async {
+    if (_recording) {
+      _stopRecording();
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _recPaused = false;
+      _recFrames.clear();
+    });
+    _captureFrame();
+    _recTimer = Timer.periodic(
+      const Duration(milliseconds: _recIntervalMs),
+      (_) => _captureFrame(),
+    );
+  }
+
+  /// Pause keeps captured frames but stops grabbing new ones; resume
+  /// restarts the ticker where it left off. A paused recording still
+  /// encodes whatever was captured on stop.
+  void _togglePauseRecording() {
+    if (!_recording) return;
+    setState(() => _recPaused = !_recPaused);
+    if (_recPaused) {
+      _recTimer?.cancel();
+      _recTimer = null;
+    } else {
+      _recTimer = Timer.periodic(
+        const Duration(milliseconds: _recIntervalMs),
+        (_) => _captureFrame(),
+      );
+    }
+  }
+
+  void _stopRecording() {
+    _recTimer?.cancel();
+    _recTimer = null;
+    setState(() {
+      _recording = false;
+      _recPaused = false;
+    });
+    unawaited(_saveRecording());
+  }
+
+  /// One snapshot per tick — ui.Image → RGBA bytes → img.Image,
+  /// downscaled so a long capture stays in tens of MB, not GB.
+  Future<void> _captureFrame() async {
+    final frame = _frame;
+    if (frame == null || _recFrames.length >= _recMaxFrames) {
+      if (_recFrames.length >= _recMaxFrames) _stopRecording();
+      return;
+    }
+    final data = await frame.toByteData();
+    if (data == null || !mounted) return;
+    var f = img.Image.fromBytes(
+      width: frame.width,
+      height: frame.height,
+      bytes: data.buffer,
+      numChannels: 4,
+    );
+    if (f.width > _recMaxWidth) {
+      f = img.copyResize(
+        f,
+        width: _recMaxWidth,
+        interpolation: img.Interpolation.average,
+      );
+    }
+    f.frameDuration = _recIntervalMs ~/ 10; // GIF delay is centiseconds
+    _recFrames.add(f);
+    setState(() {});
+  }
+
+  Future<void> _saveRecording() async {
+    final frames = List<img.Image>.of(_recFrames);
+    _recFrames.clear();
+    if (frames.length < 2 || !mounted) return;
+    // ffmpeg opens real video formats; without it GIF is the only path.
+    var format = 'gif';
+    if (_ffmpegAvailable) {
+      format = await _pickRecordingFormat() ?? 'gif';
+      if (!mounted) return;
+    }
+    Uint8List? bytes;
+    var ext = 'gif';
+    var mime = 'image/gif';
+    if (format != 'gif') {
+      final encoded = await const VideoEncoder().encode(frames, format: format);
+      if (encoded != null) {
+        bytes = Uint8List.fromList(encoded);
+        ext = format;
+        mime = format == 'mp4' ? 'video/mp4' : 'video/webm';
+      }
+      // ffmpeg failure falls through to the GIF path below.
+    }
+    if (bytes == null) {
+      final anim = img.Image(
+        width: frames.first.width,
+        height: frames.first.height,
+      )..frames.addAll(frames);
+      // GIF encode is CPU-heavy — run it off the UI isolate.
+      bytes = await Future<Uint8List>(
+        () => img.encodeGif(anim, samplingFactor: 20),
+      );
+      ext = 'gif';
+      mime = 'image/gif';
+    }
+    if (!mounted) return;
+    // DISP-07 rotation: "VM folder" writes under <vmdir>/recordings/
+    // and keeps only the newest _recordingsKeep files per format;
+    // "Choose location" preserves the saveFile flow untouched.
+    final dest = await _pickRecordingDest();
+    if (dest == null || !mounted) return;
+    if (dest == 'vm') {
+      final recDir = Directory(
+        p.join(p.dirname(widget.confPath), 'recordings'),
+      );
+      await recDir.create(recursive: true);
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '')
+          .split('.')
+          .first;
+      final target = p.join(recDir.path, '${widget.vm}-console-$stamp.$ext');
+      await File(target).writeAsBytes(bytes);
+      final pruned = rotateRecordings(recDir, ext, keep: _recordingsKeep);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            pruned > 0
+                ? context.t(
+                    'Saved to {0} — {1} old recording(s) rotated out',
+                    args: [target, '$pruned'],
+                  )
+                : context.t('Saved to {0}', args: [target]),
+          ),
+        ),
+      );
+      return;
+    }
+    // file_picker 12: saveFile writes the bytes itself, returns the URI.
+    final target = await FilePicker.saveFile(
+      dialogTitle: context.t('Save recording'),
+      fileName: '${widget.vm}-console.$ext',
+      bytes: bytes,
+      mimeType: mime,
+    );
+    if (target == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.t('Saved to {0}', args: ['$target']))),
+    );
+  }
+
+  Future<String?> _pickRecordingDest() => showDialog<String>(
+    context: context,
+    builder: (dialogContext) => SimpleDialog(
+      title: Text(dialogContext.t('Save recording')),
+      children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialogContext, 'vm'),
+          child: Text(
+            dialogContext.t(
+              'VM folder — auto-rotates, keeps last {0}',
+              args: ['$_recordingsKeep'],
+            ),
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialogContext, 'file'),
+          child: Text(dialogContext.t('Choose location…')),
+        ),
+      ],
+    ),
+  );
+
+  /// Format chooser shown once per recording stop when ffmpeg exists —
+  /// GIF keeps zero dependencies, MP4/WebM trade size for quality.
+  Future<String?> _pickRecordingFormat() => showDialog<String>(
+    context: context,
+    builder: (dialogContext) => SimpleDialog(
+      title: Text(dialogContext.t('Recording format')),
+      children: [
+        for (final f in const ['gif', 'mp4', 'webm'])
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, f),
+            child: Text(
+              f == 'gif'
+                  ? 'GIF — ${dialogContext.t('no ffmpeg needed')}'
+                  : '${f.toUpperCase()} — ${dialogContext.t('smaller, needs ffmpeg')}',
+            ),
+          ),
+      ],
+    ),
+  );
 
   Future<bool> _connectVnc(String host, int port) async {
     final vnc = RfbClient();
@@ -223,6 +535,8 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
       _retryAttempt = 0;
       _vncState = VncConnectionState.connected;
     });
+    final dpi = _guestDpi;
+    if (dpi != null) _applyGuestDpi(dpi);
     return true;
   }
 
@@ -298,95 +612,6 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     _timer ??= Timer.periodic(const Duration(seconds: 2), (_) => _grab());
   }
 
-  /// Guest pushed text via ServerCutText → host clipboard.
-  Future<void> _onGuestCutText(String text) async {
-    if (!_clipboardSync || text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-  }
-
-  // ------------------------------------------------------------------
-  // Physical keyboard (QG-001/QG-002)
-  // ------------------------------------------------------------------
-
-  /// Handles a hardware key event while the console has focus.
-  /// Returns handled so nothing bubbles to app shortcuts while grabbed.
-  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
-    final key = event.logicalKey;
-
-    // Release combo Ctrl+Alt+G — checked before forwarding so it never
-    // reaches the guest (QG-002). Either left/right Ctrl counts.
-    if (key == LogicalKeyboardKey.keyG &&
-        event is KeyDownEvent &&
-        (_keyTracker.isHeld(LogicalKeyboardKey.controlLeft) ||
-            _keyTracker.isHeld(LogicalKeyboardKey.controlRight)) &&
-        (_keyTracker.isHeld(LogicalKeyboardKey.altLeft) ||
-            _keyTracker.isHeld(LogicalKeyboardKey.altRight))) {
-      _releaseGrab();
-      return KeyEventResult.handled;
-    }
-
-    // F11 toggles fullscreen host-side; everything else goes to the
-    // guest (QG-003).
-    if (key == LogicalKeyboardKey.f11 && event is KeyDownEvent) {
-      _toggleFullscreen();
-      return KeyEventResult.handled;
-    }
-
-    // In fullscreen the only way out besides F11 is Esc *when the
-    // keyboard is not grabbed* — grabbed Esc belongs to the guest.
-    if (key == LogicalKeyboardKey.escape &&
-        _fullscreen &&
-        !_grabbed &&
-        event is KeyDownEvent) {
-      _setFullscreen(false);
-      return KeyEventResult.handled;
-    }
-
-    if (!_grabbed || !_vncActive) return KeyEventResult.ignored;
-
-    final keysym = rfbKeysymFor(event);
-    if (keysym == null || keysym < 0) return KeyEventResult.handled;
-
-    final vnc = _vnc;
-    if (vnc == null) return KeyEventResult.ignored;
-
-    if (event is KeyDownEvent || event is KeyRepeatEvent) {
-      vnc.sendKey(_keyTracker.recordDown(key, keysym), down: true);
-    } else if (event is KeyUpEvent) {
-      final held = _keyTracker.release(key);
-      vnc.sendKey(held ?? keysym, down: false);
-    }
-    return KeyEventResult.handled;
-  }
-
-  /// Sends key-up for every tracked key — prevents "stuck" guest keys
-  /// (QG-001 acceptance: release on focus loss and console close).
-  void _releaseAllKeys() {
-    final vnc = _vnc;
-    if (vnc == null) {
-      _keyTracker.releaseAll();
-      return;
-    }
-    for (final keysym in _keyTracker.releaseAll()) {
-      vnc.sendKey(keysym, down: false);
-    }
-  }
-
-  /// Ctrl+Alt+G (or losing the window) drops the grab: release the
-  /// guest keys first, then unfocus so host shortcuts work again.
-  void _releaseGrab() {
-    _releaseAllKeys();
-    setState(() => _grabbed = false);
-    _keyFocus.unfocus();
-  }
-
-  void _requestGrab() {
-    if (!_prefGrab || !_vncActive) return;
-    _keyFocus.requestFocus();
-    setState(() => _grabbed = true);
-    _armOverlayTimer();
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Minimise/background while a key is held would stick it guest-side
@@ -403,221 +628,6 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
 
   /// Applies one FramebufferUpdate to the pixel buffer and refreshes the
   /// decoded frame at most once per pending decode.
-  void _composite(List<RfbRect> rects) {
-    final fb = _fb;
-    final vnc = _vnc;
-    if (fb == null || vnc == null) return;
-    final w = vnc.width;
-    for (final r in rects) {
-      if (r.isCopyRect) {
-        // Region copy inside the framebuffer.
-        for (var row = 0; row < r.height; row++) {
-          final src = ((r.srcY! + row) * w + r.srcX!) * 4;
-          final dst = ((r.y + row) * w + r.x) * 4;
-          fb.setRange(dst, dst + r.width * 4, fb, src);
-        }
-      } else {
-        final px = r.pixels!;
-        for (var row = 0; row < r.height; row++) {
-          final dst = ((r.y + row) * w + r.x) * 4;
-          final src = row * r.width * 4;
-          fb.setRange(dst, dst + r.width * 4, px, src);
-          // QEMU's unused byte may be 0 — force opaque alpha.
-          for (var i = dst + 3; i < dst + r.width * 4; i += 4) {
-            fb[i] = 0xff;
-          }
-        }
-      }
-    }
-    if (_decoding) return;
-    _decoding = true;
-    ui.decodeImageFromPixels(fb, w, vnc.height, ui.PixelFormat.bgra8888, (
-      image,
-    ) {
-      _decoding = false;
-      if (!mounted) {
-        image.dispose();
-        return;
-      }
-      setState(() {
-        _frame?.dispose();
-        _frame = image;
-      });
-    });
-  }
-
-  /// Forwards a PointerEvent to the guest. The GestureDetector lives
-  /// inside the framebuffer-sized child, so [pos] already arrives in
-  /// framebuffer coordinates regardless of the active scale mode —
-  /// FittedBox performs the display transform.
-  void _pointer(int mask, Offset pos) {
-    final vnc = _vnc;
-    if (vnc == null) return;
-    _pointerMask = mask;
-    vnc.sendPointer(
-      mask,
-      pos.dx.round().clamp(0, vnc.width - 1),
-      pos.dy.round().clamp(0, vnc.height - 1),
-    );
-  }
-
-  // ------------------------------------------------------------------
-  // Fullscreen (QG-003)
-  // ------------------------------------------------------------------
-
-  Future<void> _toggleFullscreen() => _setFullscreen(!_fullscreen);
-
-  Future<void> _setFullscreen(bool value) async {
-    if (_fullscreen == value) return;
-    setState(() => _fullscreen = value);
-    try {
-      await windowManager.setFullScreen(value);
-    } catch (e) {
-      AppLog.vmLifecycle.warning('setFullScreen($value) failed: $e');
-    }
-    _armOverlayTimer();
-  }
-
-  /// Fullscreen overlay auto-hides after a few idle seconds; any
-  /// pointer activity re-arms it so the release shortcut stays visible.
-  void _armOverlayTimer() {
-    _overlayTimer?.cancel();
-    setState(() => _overlayVisible = true);
-    _overlayTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _overlayVisible = false);
-    });
-  }
-
-  // ------------------------------------------------------------------
-  // Clipboard (QG-005)
-  // ------------------------------------------------------------------
-
-  /// Host → guest: pushes clipboard text as ClientCutText. Multi-line
-  /// content asks for confirmation first — pasting several lines into a
-  /// console can execute commands unintentionally.
-  Future<void> _pasteClipboard() async {
-    final data = await Clipboard.getData('text/plain');
-    final text = data?.text;
-    if (!mounted || text == null || text.isEmpty) return;
-    final risky = await ref
-        .read(preferencesRepositoryProvider)
-        .getAs<bool>(prefConfirmRiskyActions);
-    if (text.contains('\n') && (risky ?? true)) {
-      if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(context.t('Paste into console')),
-          content: Text(
-            context.t(
-              'The clipboard contains {0} lines. Sending them will type '
-              'each line into the guest — continue?',
-              args: ['\n'.allMatches(text).length + 1],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(context.t('Paste')),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    _vnc?.sendCutText(text);
-  }
-
-  static const _chordConfirmPrefixes = {'ctrl-alt-delete'};
-
-  /// QEMU `sendkey` chords — sensitive ones ask first (QG-005).
-  Future<void> _sendChord(String chord) async {
-    if (_chordConfirmPrefixes.contains(chord)) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(context.t('Send {0}', args: [chord])),
-          content: Text(
-            context.t(
-              'This sends a system-level key combination to the guest. '
-              'Continue?',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(context.t('Send')),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    await _send('sendkey $chord');
-  }
-
-  // ------------------------------------------------------------------
-  // Screendump fallback (unchanged behaviour)
-  // ------------------------------------------------------------------
-
-  String get _tmpShot =>
-      p.join(Directory.systemTemp.path, 'quickgui-console-${widget.vm}.ppm');
-
-  Future<void> _grab() async {
-    if (_busy) return;
-    _busy = true;
-    try {
-      // QEMU screendump is an HMP monitor command — going through the
-      // port's monitorCommand keeps presentation off the raw-argv path.
-      final result = await ref
-          .read(backendProvider)
-          .monitorCommand(widget.vm, 'screendump $_tmpShot');
-      if (!mounted) return;
-      if (result.exitCode == 0 && File(_tmpShot).existsSync()) {
-        final bytes = await File(_tmpShot).readAsBytes();
-        final image = await decodePpm(bytes);
-        if (!mounted) {
-          image?.dispose();
-          return;
-        }
-        setState(() {
-          _frame?.dispose();
-          _frame = image;
-          _running = image != null;
-          _error = image == null ? context.t('Unsupported framebuffer') : null;
-        });
-      } else {
-        setState(() {
-          _running = false;
-          _frame?.dispose();
-          _frame = null;
-        });
-      }
-    } finally {
-      _busy = false;
-    }
-  }
-
-  Future<void> _send(String command) async {
-    final result = await ref
-        .read(backendProvider)
-        .monitorCommand(widget.vm, command);
-    if (!mounted) return;
-    if (result.exitCode != 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${result.stdout}${result.stderr}'.trim())),
-      );
-    }
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -625,6 +635,8 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     _releaseAllKeys(); // QG-001: never leave keys held in the guest
     _timer?.cancel();
     _overlayTimer?.cancel();
+    _resizeDebounce?.cancel();
+    _recTimer?.cancel();
     _vncSub?.cancel();
     _cutSub?.cancel();
     unawaitedLogged(_vnc?.dispose(), AppLog.vmLifecycle, 'dispose vnc');
@@ -643,6 +655,103 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   // UI
   // ------------------------------------------------------------------
 
+  /// Visual affordance shown while files hover the console (S-12).
+  Widget _dropOverlay(BuildContext context, ColorScheme scheme) {
+    return IgnorePointer(
+      child: ColoredBox(
+        color: scheme.primary.withValues(alpha: 0.15),
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: scheme.primary, width: 2),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.upload_file, size: 40, color: scheme.primary),
+                const SizedBox(height: 8),
+                Text(context.t('Drop files to send them to the guest')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Files dropped on the console → guest-agent push (S-12).
+  /// Asks for the destination directory once, then pushes each file
+  /// sequentially via `guest transfer` and reports per-file results.
+  Future<void> _acceptDrop(List<DropItem> items) async {
+    setState(() => _dropping = false);
+    final files = items.where((i) => File(i.path).existsSync()).toList();
+    if (files.isEmpty || !mounted) return;
+    final dest = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        final ctrl = TextEditingController(text: '/tmp/');
+        return AlertDialog(
+          title: Text(
+            context.t(
+              'Send {0} file(s) to {1}',
+              args: ['${files.length}', widget.vm],
+            ),
+          ),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: context.t('Guest destination directory'),
+              helperText: context.t('Guest agent must be running in the VM.'),
+            ),
+            onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(context.t('Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: Text(context.t('Send')),
+            ),
+          ],
+        );
+      },
+    );
+    if (dest == null || dest.isEmpty || !mounted) return;
+    final dir = dest.endsWith('/') ? dest : '$dest/';
+    final backend = ref.read(backendProvider);
+    var ok = 0;
+    final failed = <String>[];
+    for (final f in files) {
+      final name = p.basename(f.path);
+      try {
+        final r = await backend.guestTransfer(
+          widget.confPath,
+          push: true,
+          localPath: f.path,
+          guestPath: dir + name,
+        );
+        if (r != null) {
+          ok++;
+        } else {
+          failed.add(name);
+        }
+      } catch (_) {
+        failed.add(name);
+      }
+      if (!mounted) return;
+    }
+    final msg = failed.isEmpty
+        ? context.t('Sent {0} file(s) to {1}', args: ['$ok', dir])
+        : context.t('Sent {0}, failed: {1}', args: ['$ok', failed.join(', ')]);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -660,18 +769,24 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
               onHover: (_) {
                 if (_fullscreen) _armOverlayTimer();
               },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _consoleBody(context, scheme),
-                  if (_fullscreen) _fullscreenOverlay(context),
-                  if (_vncActive && _grabbed) _grabIndicator(context),
-                  if (_vncActive && _scaleMode == ConsoleScaleMode.manual)
-                    _zoomControls(context),
-                  if (_vncState == VncConnectionState.reconnecting ||
-                      _vncState == VncConnectionState.starting)
-                    _reconnectBanner(context),
-                ],
+              child: DropTarget(
+                onDragDone: (d) => _acceptDrop(d.files),
+                onDragEntered: (_) => setState(() => _dropping = true),
+                onDragExited: (_) => setState(() => _dropping = false),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _consoleBody(context, scheme),
+                    if (_fullscreen) _fullscreenOverlay(context),
+                    if (_vncActive && _grabbed) _grabIndicator(context),
+                    if (_vncActive && _scaleMode == ConsoleScaleMode.manual)
+                      _zoomControls(context),
+                    if (_vncState == VncConnectionState.reconnecting ||
+                        _vncState == VncConnectionState.starting)
+                      _reconnectBanner(context),
+                    if (_dropping) _dropOverlay(context, scheme),
+                  ],
+                ),
               ),
             ),
           ),
@@ -680,453 +795,196 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
       ),
     );
   }
+}
 
-  List<Widget> _consoleActions(BuildContext context) {
-    return [
-      // Keyboard-grab toggle (QG-002) — visible state at all times.
-      IconButton(
-        tooltip: _grabbed
-            ? context.t('Release keyboard (Ctrl+Alt+G)')
-            : context.t('Capture keyboard input'),
-        isSelected: _grabbed,
-        icon: Icon(_grabbed ? Icons.keyboard : Icons.keyboard_outlined),
-        onPressed: _vncActive ? (_grabbed ? _releaseGrab : _requestGrab) : null,
-      ),
-      // Scaling mode picker (QG-004).
-      PopupMenuButton<ConsoleScaleMode>(
-        tooltip: context.t('Console scaling'),
-        icon: const Icon(Icons.aspect_ratio),
-        initialValue: _scaleMode,
-        onSelected: (mode) {
-          setState(() => _scaleMode = mode);
-          _savePref(
-            '$prefConsoleScaleMode${widget.vm}',
-            consoleScaleModeName(mode),
-          );
-        },
-        itemBuilder: (context) => [
-          _scaleItem(ConsoleScaleMode.fit, context.t('Fit to window')),
-          _scaleItem(ConsoleScaleMode.stretch, context.t('Stretch')),
-          _scaleItem(ConsoleScaleMode.native, context.t('Native size')),
-          _scaleItem(ConsoleScaleMode.integer, context.t('Integer scale')),
-          _scaleItem(ConsoleScaleMode.manual, context.t('Manual zoom')),
-        ],
-      ),
-      // Clipboard sync + paste (QG-005).
-      IconButton(
-        tooltip: context.t('Paste clipboard into guest'),
-        icon: const Icon(Icons.paste),
-        onPressed: _vncActive && _clipboardSync ? _pasteClipboard : null,
-      ),
-      IconButton(
-        tooltip: _clipboardSync
-            ? context.t('Clipboard sync: on')
-            : context.t('Clipboard sync: off'),
-        isSelected: _clipboardSync,
-        icon: Icon(_clipboardSync ? Icons.sync : Icons.sync_disabled),
-        onPressed: () {
-          setState(() => _clipboardSync = !_clipboardSync);
-          _savePref(prefConsoleClipboardSync, _clipboardSync);
-        },
-      ),
-      IconButton(
-        tooltip: context.t('Fullscreen (F11)'),
-        icon: const Icon(Icons.fullscreen),
-        onPressed: _toggleFullscreen,
-      ),
-      IconButton(
-        tooltip: context.t('Refresh'),
-        icon: const Icon(Icons.refresh),
-        onPressed: _grab,
-      ),
-      IconButton(
-        tooltip: context.t('Open external viewer'),
-        icon: const Icon(Icons.open_in_new),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) =>
-                VmConnectionView(vm: widget.vm, confPath: widget.confPath),
-          ),
-        ),
-      ),
-    ];
+/// DISP-06 multi-monitor: lists the guest's connected X11 outputs via
+/// `xrandr` and applies per-output settings — primary selection and
+/// per-output scale — leaving the global DPI alone.
+class _GuestMonitorsDialog extends StatefulWidget {
+  const _GuestMonitorsDialog({required this.backend, required this.confPath});
+  final VirtualizationBackend backend;
+  final String confPath;
+
+  @override
+  State<_GuestMonitorsDialog> createState() => _GuestMonitorsDialogState();
+}
+
+class _GuestMonitorsDialogState extends State<_GuestMonitorsDialog> {
+  List<XrandrOutput> _outputs = const [];
+  String? _error;
+  bool _busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
   }
 
-  PopupMenuItem<ConsoleScaleMode> _scaleItem(
-    ConsoleScaleMode mode,
-    String label,
-  ) {
-    return PopupMenuItem(
-      value: mode,
-      child: Row(
-        children: [
-          if (_scaleMode == mode)
-            const Icon(Icons.check, size: 18)
-          else
-            const SizedBox(width: 18),
-          const SizedBox(width: 8),
-          Text(label),
-        ],
-      ),
-    );
-  }
+  Future<GuestExecResult?> _xrandr(List<String> argv) =>
+      widget.backend.guestExec(widget.confPath, argv);
 
-  /// Visible keyboard-grab indicator with the release combination
-  /// spelled out (QG-002).
-  Widget _grabIndicator(BuildContext context) {
-    return Positioned(
-      top: 8,
-      left: 8,
-      child: Semantics(
-        label: context.t('Keyboard captured'),
-        child: Chip(
-          avatar: const Icon(Icons.keyboard, size: 16),
-          label: Text(context.t('Keyboard captured — Ctrl+Alt+G to release')),
-          visualDensity: VisualDensity.compact,
-        ),
-      ),
-    );
-  }
-
-  /// Manual zoom controls (QG-004) — only visible in manual mode.
-  Widget _zoomControls(BuildContext context) {
-    return Positioned(
-      top: 8,
-      right: 8,
-      child: Card(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: context.t('Zoom out'),
-              icon: const Icon(Icons.zoom_out, size: 18),
-              visualDensity: VisualDensity.compact,
-              onPressed: () =>
-                  setState(() => _zoom = (_zoom - 0.25).clamp(0.25, 8.0)),
-            ),
-            SizedBox(
-              width: 44,
-              child: Text(
-                '${(_zoom * 100).round()}%',
-                textAlign: TextAlign.center,
-              ),
-            ),
-            IconButton(
-              tooltip: context.t('Zoom in'),
-              icon: const Icon(Icons.zoom_in, size: 18),
-              visualDensity: VisualDensity.compact,
-              onPressed: () =>
-                  setState(() => _zoom = (_zoom + 0.25).clamp(0.25, 8.0)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Reconnection state (QG-006): "VM starting" for the first attempt,
-  /// "connection lost" once a session had been established.
-  Widget _reconnectBanner(BuildContext context) {
-    final starting = _vncState == VncConnectionState.starting;
-    return Positioned(
-      top: 8,
-      left: 0,
-      right: 0,
-      child: Center(
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  starting
-                      ? context.t('Waiting for the display to come up…')
-                      : context.t(
-                          'Connection lost — reconnecting ({0})…',
-                          args: ['$_retryAttempt'],
-                        ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: _fallbackToScreendump,
-                  child: Text(context.t('Cancel')),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Minimal overlay while fullscreen: release hint + exit button, auto
-  /// hidden after idle (QG-003).
-  Widget _fullscreenOverlay(BuildContext context) {
-    return AnimatedPositioned(
-      duration: const Duration(milliseconds: 200),
-      top: _overlayVisible ? 8 : -64,
-      left: 0,
-      right: 0,
-      child: Center(
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _grabbed
-                      ? context.t('Ctrl+Alt+G releases the keyboard')
-                      : context.t('F11 or Esc exits fullscreen'),
-                ),
-                IconButton(
-                  tooltip: context.t('Exit fullscreen'),
-                  icon: const Icon(Icons.fullscreen_exit),
-                  onPressed: () => _setFullscreen(false),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _consoleBody(BuildContext context, ColorScheme scheme) {
-    return Container(
-      color: Colors.black,
-      width: double.infinity,
-      // Live region: screen readers learn when the console is
-      // live vs the VM having stopped.
-      child: Semantics(
-        liveRegion: true,
-        label: _running
-            ? context.t('Live console')
-            : context.t('Machine is not running'),
-        child: _running
-            ? (_frame == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : _vncActive
-                  ? _vncViewport(context)
-                  : InteractiveViewer(
-                      child: Center(child: RawImage(image: _frame)),
-                    ))
-            : Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.monitor,
-                      size: 64,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _error ??
-                          context.t(
-                            'The machine is not running — start it to use the console.',
-                          ),
-                      style: TextStyle(color: scheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-      ),
-    );
-  }
-
-  /// Interactive VNC viewport: physical keyboard via [Focus], pointer
-  /// via gestures, scale mode via [consoleTransform]. Clicking the
-  /// framebuffer grabs the keyboard (QG-002).
-  Widget _vncViewport(BuildContext context) {
-    final vnc = _vnc;
-    if (vnc == null) return const SizedBox.shrink();
-    return Focus(
-      focusNode: _keyFocus,
-      onKeyEvent: _onKeyEvent,
-      onFocusChange: (hasFocus) {
-        // Losing focus must never leave keys held guest-side.
-        if (!hasFocus) {
-          _releaseAllKeys();
-          if (_grabbed) setState(() => _grabbed = false);
-        }
-        setState(() {});
-      },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final t = consoleTransform(
-            fbSize: Size(vnc.width.toDouble(), vnc.height.toDouble()),
-            viewport: constraints.biggest,
-            mode: _scaleMode,
-            zoom: _zoom,
-          );
-          final image = GestureDetector(
-            onTapDown: (d) => _pointer(1, d.localPosition),
-            onTapUp: (d) => _pointer(0, d.localPosition),
-            onSecondaryTapDown: (d) => _pointer(4, d.localPosition),
-            onSecondaryTapUp: (d) => _pointer(0, d.localPosition),
-            onPanUpdate: (d) => _pointer(_pointerMask, d.localPosition),
-            onTap: _grabbed ? null : _requestGrab,
-            child: MouseRegion(
-              cursor: _grabbed
-                  ? SystemMouseCursors.none
-                  : SystemMouseCursors.basic,
-              child: RawImage(image: _frame),
-            ),
-          );
-          return Container(
-            decoration: BoxDecoration(
-              border: Border.all(
-                // Visible focus indicator (QG-001 acceptance).
-                color: _grabbed
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            child: t.scrollable
-                ? Scrollbar(
-                    controller: _scrollX,
-                    thumbVisibility: true,
-                    notificationPredicate: (n) => n.depth == 1,
-                    child: Scrollbar(
-                      controller: _scrollY,
-                      thumbVisibility: true,
-                      notificationPredicate: (n) => n.depth == 0,
-                      child: SingleChildScrollView(
-                        controller: _scrollX,
-                        scrollDirection: Axis.horizontal,
-                        child: SingleChildScrollView(
-                          controller: _scrollY,
-                          child: SizedBox(
-                            width: vnc.width * t.scale,
-                            height: vnc.height * t.scale,
-                            child: FittedBox(
-                              fit: BoxFit.fill,
-                              child: SizedBox(
-                                width: vnc.width.toDouble(),
-                                height: vnc.height.toDouble(),
-                                child: image,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                : Center(
-                    child: SizedBox(
-                      width: t.dst.width,
-                      height: t.dst.height,
-                      child: FittedBox(
-                        fit: BoxFit.fill,
-                        child: SizedBox(
-                          width: vnc.width.toDouble(),
-                          height: vnc.height.toDouble(),
-                          child: image,
-                        ),
-                      ),
-                    ),
-                  ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _controlsBar(BuildContext context) {
-    return Material(
-      elevation: 4,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _text,
-                    enabled: _running,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: const OutlineInputBorder(),
-                      labelText: context.t('Type text into the machine'),
-                    ),
-                    onSubmitted: (_) => _typeText(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _running ? _typeText : null,
-                  child: Text(context.t('Type')),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final chord in _keyChords)
-                  ActionChip(
-                    label: Text(chord),
-                    onPressed: _running ? () => _sendChord(chord) : null,
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _typeText() {
-    final t = _text.text;
-    if (t.isEmpty) return;
-    _text.clear();
-    for (final ch in t.split('')) {
-      if (_vncActive) {
-        _typeRfb(ch);
-      } else {
-        // --type maps chars to sendkey chords; do the same here via HMP.
-        _send('sendkey ${keyName(ch)}');
+  Future<void> _refresh() async {
+    setState(() => _busy = true);
+    try {
+      final r = await _xrandr(['xrandr']);
+      if (!mounted) return;
+      if (r == null || r.exitCode != 0) {
+        setState(() {
+          _busy = false;
+          _error = r == null
+              ? context.t('Guest agent not available')
+              : '${r.stdout}${r.stderr}'.trim();
+        });
+        return;
+      }
+      final parsed = parseXrandrOutputs(r.stdout);
+      setState(() {
+        _busy = false;
+        _outputs = parsed ?? const [];
+        _error = parsed == null
+            ? context.t(
+                'No X11 outputs — Wayland guests manage monitors themselves',
+              )
+            : null;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
       }
     }
   }
 
-  /// Typed text goes through RFB KeyEvents — Latin-1 maps 1:1; C0
-  /// controls and higher code points take the special/Unicode paths.
-  void _typeRfb(String ch) {
-    final vnc = _vnc;
-    if (vnc == null) return;
-    final c = ch.codeUnitAt(0);
-    int? keysym;
-    var shift = false;
-    if (ch == '\n') {
-      keysym = Keysyms.enter;
-    } else if (ch == '\t') {
-      keysym = Keysyms.tab;
-    } else if (c >= 0x20 && c <= 0x7e) {
-      keysym = c;
-      // Shifted ASCII symbols and uppercase need Shift held.
-      shift = (c >= 0x41 && c <= 0x5a) || r'!@#$%^&*()_+{}|:"<>?~'.contains(ch);
-    } else if (c > 0x7e) {
-      // Latin-1 direct; higher → UCS keysym (QEMU drops unknowns).
-      keysym = c <= 0xff ? c : 0x01000000 | c;
+  Future<void> _apply(List<String> argv) async {
+    setState(() => _busy = true);
+    final r = await _xrandr(argv);
+    if (!mounted) return;
+    if (r != null && r.exitCode != 0) {
+      setState(() {
+        _busy = false;
+        _error = '${r.stdout}${r.stderr}'.trim();
+      });
+      return;
     }
-    if (keysym == null) return;
-    if (shift) vnc.sendKey(Keysyms.shiftL, down: true);
-    vnc
-      ..sendKey(keysym, down: true)
-      ..sendKey(keysym, down: false);
-    if (shift) vnc.sendKey(Keysyms.shiftL, down: false);
+    await _refresh();
   }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.t('Guest monitors')),
+    content: SizedBox(
+      width: 420,
+      child: _busy
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                for (final o in _outputs)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      o.primary ? Icons.monitor : Icons.monitor_outlined,
+                    ),
+                    title: Text(o.name),
+                    subtitle: Text('${o.width}×${o.height} +${o.x},${o.y}'),
+                    trailing: Wrap(
+                      spacing: 4,
+                      children: [
+                        if (!o.primary)
+                          TextButton(
+                            onPressed: () => _apply([
+                              'xrandr',
+                              '--output',
+                              o.name,
+                              '--primary',
+                            ]),
+                            child: Text(context.t('Set primary')),
+                          ),
+                        PopupMenuButton<double>(
+                          tooltip: context.t('Scale'),
+                          onSelected: (s) => _apply([
+                            'xrandr',
+                            '--output',
+                            o.name,
+                            '--scale',
+                            '${s}x$s',
+                          ]),
+                          itemBuilder: (context) => [
+                            for (final s in const [0.75, 1.0, 1.25, 1.5, 2.0])
+                              PopupMenuItem(value: s, child: Text('×$s')),
+                          ],
+                          child: const Icon(Icons.zoom_in, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : _refresh,
+        child: Text(context.t('Refresh')),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.t('Close')),
+      ),
+    ],
+  );
+}
+
+/// Resolves the (host, port) pair QEMU's `-vnc host:display` maps to:
+/// TCP 5900 + display number. Published as `vnc,port,host` in
+/// `<vm>.ports` by quickemu; falls back to `vnc_listen` in the conf.
+(String, int)? vncEndpointFor(String confPath, String vm) {
+  final dir = p.dirname(confPath);
+  final ports = File(p.join(dir, '$vm.ports'));
+  if (ports.existsSync()) {
+    for (final line in ports.readAsLinesSync()) {
+      final parts = line.split(',');
+      if (parts.length >= 2 && parts[0] == 'vnc') {
+        final port = int.tryParse(parts[1]);
+        if (port != null) {
+          return (parts.length > 2 ? parts[2] : '127.0.0.1', port);
+        }
+      }
+    }
+  }
+  final conf = File(confPath);
+  if (!conf.existsSync()) return null;
+  String? display;
+  String? listen;
+  for (final line in conf.readAsLinesSync()) {
+    final m = RegExp(r'^(\w+)\s*=\s*"?([^"#]*)"?').firstMatch(line);
+    if (m == null) continue;
+    if (m.group(1) == 'display') display = m.group(2);
+    if (m.group(1) == 'vnc_listen') listen = m.group(2);
+  }
+  if (display != 'vnc') return null;
+  listen ??= '127.0.0.1:0';
+  final i = listen.lastIndexOf(':');
+  final disp = int.tryParse(i >= 0 ? listen.substring(i + 1) : listen);
+  if (disp == null) return null;
+  final host = (i > 0 && listen.substring(0, i).isNotEmpty)
+      ? listen.substring(0, i)
+      : '127.0.0.1';
+  return (host, 5900 + disp);
 }

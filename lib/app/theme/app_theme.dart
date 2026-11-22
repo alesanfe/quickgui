@@ -31,6 +31,35 @@ abstract final class AppTheme {
     true,
   );
 
+  /// Black/white variant for the low-vision toggle: maximum surface
+  /// contrast, no tinted containers, heavier dividers.
+  static ThemeData highContrast({required bool dark}) {
+    final base = dark ? AppTheme.dark() : AppTheme.light();
+    final onBase = dark ? Colors.white : Colors.black;
+    final baseColor = dark ? Colors.black : Colors.white;
+    return base.copyWith(
+      scaffoldBackgroundColor: baseColor,
+      colorScheme: base.colorScheme.copyWith(
+        primary: onBase,
+        onPrimary: baseColor,
+        secondary: onBase,
+        onSecondary: baseColor,
+        surface: baseColor,
+        onSurface: onBase,
+        onSurfaceVariant: onBase,
+        outline: onBase,
+        outlineVariant: onBase,
+      ),
+      appBarTheme: base.appBarTheme.copyWith(backgroundColor: baseColor),
+      cardTheme: base.cardTheme.copyWith(color: baseColor),
+      navigationRailTheme: base.navigationRailTheme.copyWith(
+        backgroundColor: baseColor,
+      ),
+      dividerTheme: base.dividerTheme.copyWith(color: onBase, thickness: 1.5),
+      textTheme: base.textTheme.apply(bodyColor: onBase, displayColor: onBase),
+    );
+  }
+
   static ThemeData _neutral(ThemeData theme, bool dark) {
     final surface = dark ? const Color(0xff191a1e) : const Color(0xfffafafa);
     final panel = dark ? const Color(0xff232429) : const Color(0xfff1f2f4);

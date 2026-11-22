@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/infrastructure/process/host_platform.dart';
+import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/process/system_process_runner.dart';
 
 void main() {
@@ -20,7 +21,7 @@ void main() {
       expect(await process.exitCode, 0, reason: await stderr);
       expect(await stdout, 'literal value ; not a command');
     },
-    skip: Platform.isWindows ? 'requires a POSIX sh' : null,
+    skip: Platform.isWindows ? '[platform] requires a POSIX sh' : null,
   );
 
   test('process runner propagates exit code stdout and stderr', () async {
@@ -31,7 +32,91 @@ void main() {
     expect(result.exitCode, 7);
     expect(result.stdout, 'output');
     expect(result.stderr, 'error');
-  }, skip: Platform.isWindows ? 'requires a POSIX sh' : null);
+  }, skip: Platform.isWindows ? '[platform] requires a POSIX sh' : null);
+
+  group('flatpak sandbox wrapping', () {
+    test('unsandboxed argv runs the binary directly', () {
+      expect(hostArgv('quickemu', ['--vm', 'x.conf'], sandboxed: false), [
+        'quickemu',
+        '--vm',
+        'x.conf',
+      ]);
+    });
+
+    test('sandboxed argv routes through flatpak-spawn --host', () {
+      expect(hostArgv('quickget', ['--list'], sandboxed: true), [
+        'flatpak-spawn',
+        '--host',
+        'quickget',
+        '--list',
+      ]);
+    });
+
+    test('sandboxed argv carries --directory for the host cwd', () {
+      expect(
+        hostArgv(
+          'quickemu',
+          ['--status'],
+          workingDirectory: '/home/u/vm',
+          sandboxed: true,
+        ),
+        [
+          'flatpak-spawn',
+          '--directory=/home/u/vm',
+          '--host',
+          'quickemu',
+          '--status',
+        ],
+      );
+    });
+
+    test('hostWrap prefixes only when sandboxed', () {
+      expect(
+        hostWrapFor('quickemu --vm x', sandboxed: false),
+        'quickemu --vm x',
+      );
+      expect(
+        hostWrapFor('quickemu --vm x', sandboxed: true),
+        'flatpak-spawn --host quickemu --vm x',
+      );
+    });
+
+    test('negative: sandboxed spawn still forwards args verbatim', () {
+      // A backend path with spaces/metachars must reach the host intact —
+      // flatpak-spawn forwards argv, it does not re-parse a shell string.
+      final argv = hostArgv('quickemu', [
+        '--vm',
+        'my vm; rm -rf /',
+      ], sandboxed: true);
+      expect(argv.last, 'my vm; rm -rf /');
+      expect(argv, contains('--host'));
+    });
+  });
+
+  group('session type detection', () {
+    test('honours XDG_SESSION_TYPE when present', () {
+      expect(
+        HostPlatform.detectSessionType({
+          'XDG_SESSION_TYPE': 'wayland',
+          'DISPLAY': ':0',
+        }),
+        'wayland',
+      );
+      expect(
+        HostPlatform.detectSessionType({'XDG_SESSION_TYPE': 'tty'}),
+        'tty',
+      );
+    });
+
+    test('falls back to display markers', () {
+      expect(
+        HostPlatform.detectSessionType({'WAYLAND_DISPLAY': 'wayland-0'}),
+        'wayland',
+      );
+      expect(HostPlatform.detectSessionType({'DISPLAY': ':1'}), 'x11');
+      expect(HostPlatform.detectSessionType(const {}), '');
+    });
+  });
 
   group('writable directory probe', () {
     late Directory directory;
