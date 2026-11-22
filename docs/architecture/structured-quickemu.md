@@ -31,24 +31,26 @@ The v1 envelope is decoded and checked in `resolve()`:
 - `command` mismatch → `COMMAND_MISMATCH`.
 - Backend-reported failure → `COMMAND_FAILED` with the envelope's
   error list.
-- Missing/malformed envelope → the four envelope-absence codes
-  (`EMPTY_RESPONSE`, `MALFORMED_JSON`, `UNEXPECTED_SHAPE`,
-  `MISSING_SCHEMA_VERSION`) that `isBackendEnvelopeMissing` recognises.
+- Missing/malformed envelope → a typed `AppFailure`
+  (`kind: backendContract`) carrying one of the envelope-absence
+  codes (`EMPTY_RESPONSE`, `MALFORMED_JSON`, `UNEXPECTED_SHAPE`,
+  `MISSING_SCHEMA_VERSION`). There is no text-protocol fallback:
+  quickemu is Go-only and the v1 envelope is the single contract.
 
-## Legacy fallback policy
+## Single-protocol policy
 
-`runVmActionOrLegacy` is the single call-site policy:
+`runVmAction` (`lib/features/machines/application/structured_action.dart`)
+is the single call-site policy for UI actions that display command
+output:
 
-- Envelope-absence → `LegacyTelemetry.record(command, code)` + legacy
-  `runAction` call.
-- **Any other defect propagates as `AppFailure`** — an incoherent or
-  broken modern response never degrades silently.
-- `LegacyPolicy` (`lib/core/telemetry/legacy_policy.dart`) pins the
-  supported window: minimum structured Quickemu version, commands that
-  may fall back, and contract-only commands (`capabilities`,
-  `list-vms`, `status`) that never do.
-- Diagnostics shows fallback count, affected commands and last use;
-  `AppLog.event` records `legacy=true` on fallback executions.
+- Calls `VirtualizationBackend.runVmJson` and projects `data` onto a
+  `ProcResult` (`data.reply`/`data.message`, compact JSON otherwise).
+- **Any `AppFailure` propagates as a failed `ProcResult`** with the
+  typed `userMessage` — an incoherent or missing envelope never
+  degrades into ad-hoc text parsing.
+- Read-only queries that do not display output call `runVmJson`
+  (or a typed port method) directly; mutating lifecycle operations go
+  through `trackedBackendProvider`, which journals them for Activity.
 
 ## Typed failures → Activity
 
@@ -57,12 +59,12 @@ The v1 envelope is decoded and checked in `resolve()`:
 `cancelled` and persists `failureCode`/`retryable` in history, plus a
 safe `RetrySpec` (logical command, normalised args, `regeneratesPlan`,
 `requiresConfirmation`, `idempotent`). Retry re-dispatches through
-`runVmActionOrLegacy` — destructive operations regenerate the delete
-plan and re-ask for confirmation.
+`runVmJson` — destructive operations regenerate the delete plan and
+re-ask for confirmation.
 
 ## IDs and observability
 
 `AppLog.event` writes structured records (`requestId`, `operationId`,
-`vm`, `command`, `durationMs`, `exitCode`, `legacy`, `failureCode`)
-into `LogStore` — a bounded local ring (200) exported by the
-diagnostics report together with `LegacyTelemetry` entries.
+`vm`, `command`, `durationMs`, `exitCode`, `failureCode`) into
+`LogStore` — a bounded local ring (200) exported by the diagnostics
+report.

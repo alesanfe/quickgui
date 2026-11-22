@@ -1,0 +1,73 @@
+{
+  "capturedAt": "2025-11-18",
+  "captureMethod": "quickemu/bin/quickget --list-json | dart run tool/dump_catalog_tags.dart | 9-dimension audit projection",
+  "catalog": {
+    "systems": 387,
+    "coveredSystems": 387,
+    "dimensions": 9,
+    "mandatoryDimensionsCovered": [
+      "family",
+      "base",
+      "purpose",
+      "audience",
+      "desktop",
+      "architecture",
+      "install",
+      "status"
+    ],
+    "editorialCoverage": 39,
+    "invalidIds": 0,
+    "missingMandatoryDimensions": 0,
+    "emittedTagIds": 314,
+    "emittedTagIdsWithExplicitLabel": 314,
+    "vocabularyIds": 1616,
+    "vocabularyIdsViaHumanizedFallback": 1162,
+    "unmappedStructuredCategories": {
+      "licensing": ["redistributable"],
+      "resources": ["bios-only"],
+      "releaseModel": ["rolling-release", "atomic", "transactional"],
+      "technology": ["non-systemd", "ostree"]
+    }
+  },
+  "tests": {
+    "focusedTestsGreen": 98,
+    "suites": [
+      "test/widget/catalog_filters_test.dart",
+      "test/widget/catalog_workflows_test.dart",
+      "test/unit/features/catalog_metadata_test.dart",
+      "test/unit/features/automation/",
+      "test/widget/automation_page_test.dart",
+      "test/i18n"
+    ],
+    "analyzeIssues": 0,
+    "formatClean": true
+  },
+  "knownIssues": {
+    "p0": [],
+    "p1": [
+      "editionTagsFor maps editions by string matching with no drift detection (E4)",
+      "catalogTags single-category map can silently shadow multi-category ids (E3)",
+      "tag-vocabulary.json and _vocabulary are two sources that already diverged once (E3/E7)"
+    ],
+    "unrelatedFailures": ["golden-capture", "vm-stats"]
+  },
+  "resolvedIssues": {
+    "p0": [
+      "customize dialog offers --unattended/--cloud-init for all OSes without consulting installation-capability tags — resolved E1 (typed capabilities + gating + builder defence)",
+      "engine rule (expect on silent check types unless routeros-gated) not mirrored in GUI — resolved E2 (coded validation + shared fixtures)"
+    ],
+    "p1": [
+      "guest_platforms.dart is a manual mirror of runner_provision.go without drift test — resolved E5 (guest_platform_cases.json contractual fixture)",
+      "dev_purposes.dart mirrors purposes.go without drift test — resolved E5 (purpose_catalogue.json contractual fixture)",
+      "audit tooling lives in /tmp, not the repository — resolved E6 (tool/audit_catalog.dart + CI baseline gate)"
+    ]
+  },
+  "selfAssessedScores": {
+    "catalog": 8.5,
+    "download": 6.5,
+    "postProvision": 7.0,
+    "backendGuiContract": 7.0,
+    "transversal": 8.0,
+    "note": "catalog superseded by tool/quality_scorecard.dart computed score; other areas provisional until E7–E11 land automated evidence"
+  }
+}

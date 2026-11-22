@@ -89,13 +89,14 @@ Generated from `assets/capabilities/capability_manifest.json` by `tool/generate_
 | `launch.netTuning` | launch | `--ssh-port, --spice-port, --ssh-access, --access` | vm_settings.network_extra_keys | 1 | Sí |
 | `launch.hwTuning` | launch | `--monitor, --monitor-telnet-host, --monitor-telnet-port, --serial, --serial-telnet-host, --serial-telnet-port, --keyboard, --keyboard_layout, --mouse, --usb-controller, --keyboard-layout` | vm_settings.console_input_keys | 1 | Sí |
 | `launch.quirks` | launch | `--cpu-pinning, --braille, --ignore-msrs-always, --ignore-tsc-warning, --extra-args` | vm_settings.tuning_keys | 1 | Sí |
-| `launch.extraArgs` | launch | `--extra_args` | vm_settings.tuning_keys | 1 | Sí |
+| `launch.extraArgs` | launch | `--extra_args, --cli.extra-args` | vm_settings.tuning_keys | 1 | Sí |
 | `vm.autostart` | desktop | `--autostart` | vm_page.advanced.autostart | 1 | Sí |
 | `catalog.list` | catalog | `--list-json, --list, --list-csv` | create.catalog, home.quick_create | 2 | Sí |
 | `catalog.show` | catalog | `--show` | catalog.os_details.show | 1 | Sí |
 | `download.image` | downloads | `--download` | create.download, download_tasks | 1 | Sí |
-| `download.check` | downloads | `--check` | create.download.preflight, download_controls.check | 1 | Sí |
+| `download.check` | downloads | `--check, --check-json` | create.download.preflight, download_controls.check | 1 | Sí |
 | `download.checkAllArch` | downloads | `--check-all-arch` | catalog.version.check_all_arch | 1 | Sí |
+| `download.checkArtifact` | downloads | `--check-artifact, --check-artifact-json` | — | 0 | Justificada |
 | `download.createConfig` | downloads | `--create-config` | create.import.flow | 1 | Sí |
 | `download.arch` | downloads | `--arch` | create.customize.architecture | 1 | Sí |
 | `download.unattended` | downloads | `--unattended, --disable-unattended` | create.customize.unattended, create.customize.disable_unattended | 2 | Sí |
@@ -109,7 +110,7 @@ Generated from `assets/capabilities/capability_manifest.json` by `tool/generate_
 | `library.state.refresh` | library | `VmLibraryProvider` | machines.list.state_badges | 1 | Sí |
 | `activity.auditTrail` | operations | `ActivityProvider` | activity.list, activity.operation_tile | 1 | Sí |
 | `app.downloadNotifications` | operations | `AppShell` | system.desktop_notification | 1 | Sí |
-| `vm.guest.agent` | guest | `guest ping, guest info, guest exec, guest push, guest pull, guest shutdown, guest reboot, guest halt, guest fsfreeze` | vm_menu.guest_agent | 2 | Sí |
+| `vm.guest.agent` | guest | `guest ping, guest info, guest exec, guest push, guest pull, guest shutdown, guest reboot, guest halt, guest fsfreeze, --shell, --force` | vm_menu.guest_agent | 2 | Sí |
 | `vm.lifecycle.suspend` | lifecycle | `--suspend` | vm_menu.suspend | 2 | Sí |
 | `vm.console.serial` | console | `--serial-console` | vm_menu.serial_console | 1 | Sí |
 | `vm.console.monitor` | console | `--monitor-console` | vm_menu.monitor_console | 1 | Sí |
@@ -120,14 +121,27 @@ Generated from `assets/capabilities/capability_manifest.json` by `tool/generate_
 | `vm.snapshot.live_options` | snapshots | `--memory, --quiesce, --snapshot-desc` | vm_snapshots.create_options | 1 | Sí |
 | `vm.ssh.client` | network | `ssh, scp, ssh-forget` | vm_connect.ssh | 1 | Sí |
 | `download.minimumTrust` | downloads | `--minimum-trust` | create.customize.minimum_trust | 1 | Sí |
+| `download.macosSupport` | download | `macos-support` | — | 0 | Justificada |
+| `vm.power.powerdown` | lifecycle | `--powerdown` | vm_list.batch.stop, vm_details.stop_dialog.powerdown | 2 | Sí |
+| `vm.power.wakeOnLan` | lifecycle | `--wol` | vm_menu.wol | 1 | Sí |
+| `vm.disk.healthCheck` | disks | `--disk-check` | vm_details.disk_health.check | 1 | Sí |
+| `vm.disk.healthRepair` | disks | `--disk-repair` | vm_details.disk_health.repair | 1 | Sí |
+| `vm.security.luksRekey` | security | `--luks-rekey` | vm_details.security.luks_rekey | 1 | Sí |
+| `vm.disk.reconnectDisks` | disks | `--reconnect-disks` | vm_details.monitor.disk_io_reconnect, vm_stats.auto_reconnect | 2 | Sí |
+| `vm.media.ovaExport` | migration | `--ova-export` | vm_menu.ova_export | 1 | Sí |
+| `vm.media.ovaImport` | migration | `--ova-import, --into` | create.import.ova | 1 | Sí |
+| `vm.guest.execModifiers` | guest | `--env, --hold, --iface, --ipv4, --ipv6, --max-output, --max-size, --no-wait, --restricted, --timeout, --unsafe` | — | 0 | No |
+| `vm.ssh.clientModifiers` | network | `--ansible, --host, --jump, --port, --user, --verbose` | — | 0 | No |
+| `vm.config.toolOptions` | config | `--file, --history` | — | 0 | No |
+| `vm.migration.live` | migration | `--migrate, --migrate-status, --migrate-blk, --incoming` | — | 0 | No |
 
 ## Metrics
 
 | Metric | Value |
 |---|---|
-| Capabilities | 116 |
-| implemented | 108 |
-| unsupported | 1 |
-| notApplicable | 7 |
-| Weighted coverage score | 99.7% |
+| Capabilities | 130 |
+| implemented | 116 |
+| unsupported | 5 |
+| notApplicable | 9 |
+| Weighted coverage score | 98.4% |
 

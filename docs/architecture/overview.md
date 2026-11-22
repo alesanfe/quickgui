@@ -12,7 +12,7 @@ lib/
     errors/                     Failure, AppFailure (typed backend codes)
     result/                     Result/Ok/Err
     logging/                    AppLog + LogStore (structured, local-only)
-    telemetry/                  LegacyTelemetry, LegacyPolicy
+    telemetry/                  PerfReporter (local frame timing)
     constants/                  preference_keys.dart
     extensions/                 PreferencesRepositoryX (getAs<T>)
   features/
@@ -33,7 +33,7 @@ lib/
                                 host_process.dart (runHost/hostWrap,
                                 flatpak-spawn escape)
     quickemu/                   QuickemuBackend, StructuredQuickemu,
-                                structured_or_legacy, vm envelope parsing
+                                v1 envelope parsing (single protocol)
     storage/                    VmConfigFileStore (atomic writes,
                                 fingerprint, backups, ConfDocument merge)
     settings/                   SharedPreferencesRepository

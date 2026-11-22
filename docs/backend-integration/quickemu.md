@@ -33,8 +33,9 @@ presentation ──> VirtualizationBackend (interface)
 
 - `quickemu --capabilities` reports `schemaVersion` and capability
   flags; quickgui branches on capabilities, not versions.
-- Required minimum: any quickemu with `--vm`, `--kill`, `--delete-*`
-  (pre-schema releases still work via text fallbacks).
+- Required minimum: a quickemu release that emits the v1 JSON envelope
+  (`--format json`); non-envelope output is a typed contract failure,
+  never reinterpreted as text.
 - Exit codes: 0 = success, 1 = failure (documented in quickemu's
   `docs/architecture/public-cli-contract.md`).
 

@@ -45,8 +45,8 @@ lib/
 assets/                     # images/, icons/quickemu/, translations/ (.po + .pot),
                             #   themes/, resources/ (packaging files)
 test/
-  unit/ widget/ golden/ contract/ architecture/ integration/ capture/ support/
-integration_test/           # backend-absence e2e checks (needs device/host)
+  unit/ widget/ golden/ contract/ architecture/ backend/ capture/ support/
+integration_test/           # device e2e via flutter drive (needs device/host)
 flatpak/                    # Flatpak manifest + metainfo + build docs
 docs/                       # architecture/, backend-integration/, screenshots/
 ```
@@ -77,8 +77,16 @@ VM .conf files are key="value" files: accessed through `VmConfigFileStore`
 ## i18n
 
 - Strings are wrapped with `context.t('...')`.
-- New msgids must be appended to `assets/translations/quickgui.pot` (msgid + empty
-  msgstr) and ideally translated in the `.po` files.
+- Translation pipeline (single order, QGU-021): after adding/changing
+  `context.t()` strings run `dart run tool/update_localizations.dart`
+  (appends new msgids to `quickgui.pot`, `en.po`, `es.po`), then
+  `dart run tool/validate_localizations.dart` (orphans, completeness of
+  maintained locales, UTF-8), then `flutter test test/i18n` — the
+  freshness test fails if a literal msgid never reached the .pot.
+  Catalog parsing is shared via `tool/i18n_catalog.dart`.
+- Stale .pot entries are kept on purpose so translations are never
+  lost; .po entries whose msgid left the .pot are dead weight and
+  should be removed.
 - Supported locales live in `lib/app/localization/supported_locales.dart`.
 
 ## Code conventions
@@ -90,13 +98,48 @@ VM .conf files are key="value" files: accessed through `VmConfigFileStore`
 - Destructive actions (delete VM/disk) require explicit confirmation dialogs.
 - Conventional Commits: `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`,
   `ci:`, `test:`.
+- Before every commit, decide whether `pubspec.yaml` `version:` should
+  move — it is the single source (package.nix, app_version.dart,
+  release version-check all read it). The project versions against its
+  own upstream line (1.2.x → 2.0.0), never against quickemu's. When it
+  moves, keep `flatpak/*.metainfo.xml <releases>` and
+  `linux/packaging/debian/changelog` in step.
 
 ## Testing
 
 - `flutter analyze` → 0 issues; `flutter test` → all passing.
+- Test layout: `test/<kind>/` groups by test kind (unit mirrors `lib/`
+  layers, widget = widget tests, backend = real-backend boundary,
+  contract/golden/capture/property/performance/security/resilience/
+  state_machine/capabilities/architecture = cross-cutting kinds);
+  `integration_test/` is the Flutter device-e2e dir — do not confuse the
+  two. File names are `<feature>_<aspect>_test.dart`, snake_case; name by
+  the subject under test, never by campaign/audit round (`*_bugs`,
+  `coverage_boost`, `new_gaps`, `round2` are retired patterns). Bug-
+  confirmation regression tests live in `test/unit/safety/`.
 - For VM-management changes verify the command actually works against a real
   quickemu install (`quickemu --vm x.conf --status`, etc.) — the sibling repo
   quickemu lives in the same parent directory in this workspace.
+- `test/backend/` resolves the newest v1 backend automatically
+  (shared helper `test/support/real_backend_probe.dart`): it prefers
+  `../quickemu/bin/quickemu` — the sibling dev-tree build — then falls
+  back to a PATH `quickemu`, probing each via
+  `--capabilities --format json`. `/usr/bin/quickemu` (4.9.9, shell)
+  lacks the envelope → clean skips, not failures. No PATH override
+  needed: `flutter test` runs the real-backend suites against the dev
+  build when the sibling checkout exists.
+- The live-VM battery test needs a bootable conf (`BATTERY_CONF` or
+  `~/vmboot/alpine-v3.21.conf`); minimal fixture: `guest_os="linux"`,
+  `ram="256M"`, `display="none"` + a `disk.qcow2` over ~1.5 MB (sparse
+  `truncate -s 2M` is enough — quickemu-launch rejects disks ≤197632*8 B as
+  "unused" and demands iso/img).
+- Skip reasons must use the canonical `[kind]` taxonomy
+  (`test/support/skip_reasons.dart`, enforced by
+  `test/support/skip_taxonomy_test.dart`). `QUICKGUI_STRICT_SKIPS=1`
+  turns the backend precondition into a hard failure — set it on jobs
+  where a real quickemu is expected (e2e-ui.yml does). CI publishes a
+  per-suite executed/skipped/failed summary via
+  `tool/test_summary.dart` + `--file-reporter json`.
 
 ## Platform notes
 
@@ -110,6 +153,33 @@ VM .conf files are key="value" files: accessed through `VmConfigFileStore`
   `/usr/local/bin` are probed explicitly in `main()`.
 - The `.conf`-based `display=` setting overrides the UI SPICE toggle at
   launch time.
+
+## Frame profiling on hardware
+
+Widget tests cannot measure real raster — use the drive-based profile run
+(requires a display; pops a window briefly):
+
+```bash
+PKG_CONFIG_PATH=/tmp/gtksysroot/usr/lib/x86_64-linux-gnu/pkgconfig:/tmp/gtksysroot/usr/share/pkgconfig \
+PKG_CONFIG_SYSROOT_DIR=/tmp/gtksysroot \
+CXXFLAGS=-Wno-deprecated-declarations CFLAGS=-Wno-deprecated-declarations \
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/perf_frame_test.dart --profile -d linux
+# FrameTiming JSON → /tmp/quickgui_perf.json + integration_response_data.json
+```
+
+This box has **no `libgtk-3-dev`/`libnotify-dev`/`ayatana` dev packages and
+no root**. The recipe: `apt-get install --download-only libgtk-3-dev
+libnotify-dev libayatana-appindicator3-dev` into `/tmp/gtkdebs`, `dpkg -x`
+each into `/tmp/gtksysroot`, then repoint every broken `lib*.so` symlink
+there to `/usr/lib/x86_64-linux-gnu/` (dev symlinks are relative; the
+runtime `.so.0` lives in system dirs). ayatana ≥0.5.94 marks
+`app_indicator_new` deprecated and tray_manager builds with `-Werror` →
+the `-Wno-deprecated-declarations` flag above silences it at the warning
+level (CXXFLAGS land before `-Werror`, but a suppressed warning never
+fires). Do NOT call `enableFlutterDriverExtension()` in an
+`integration_test` file — the binding already registers `ext.flutter.exit`
+and the app crashes on startup.
 
 ## State, models and UI stack (learned)
 

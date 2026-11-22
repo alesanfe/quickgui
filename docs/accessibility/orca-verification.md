@@ -32,6 +32,11 @@ The widget tests pin these semantics — Orca should announce the same:
 | Icon-only buttons | tooltip → `SemanticsFlag.isButton` + label | "button: refresh" etc. |
 | Text fields | `isTextField` + `labelText` | field purpose on focus |
 | Navigation destinations | selected/enabled flags | current section announced |
+| Console record button | toggle state + "Record console to GIF"/"Stop recording (N frames)" | state + frame count on toggle |
+| Guest file browser | mode toggle ("Read-only"/"Write mode") + per-row actions | mode and action labels |
+| Batch toolbar | disabled actions speak their `DisabledReason` ("Requires a running VM in the selection") | reason, not silence |
+| Hotplug USB picker | list of devices + "Likely webcam" badge | device name + vendor:product + badge |
+| Problem-report dialog | two-step flow; preview is `SelectableText` | step contents readable |
 
 ## Scripted pass (~15 min)
 
@@ -112,6 +117,110 @@ than physical keys.
 What remains genuinely manual: physical keyboard traversal
 (Tab/arrows) audible on the user's own session, braille output, and
 AT event timing under a logged-in compositor.
+
+## Re-run on the live GNOME session — 2026-11-19 (post-E14 build)
+
+The private `dbus-run-session` harness in `tool/atspi_check.sh` was
+fixed the same day: it no longer double-starts `at-spi2-registryd`
+(`at-spi-bus-launcher --launch-immediately` already spawns it — the
+second instance raced it for the bus name and left clients on an
+empty registry, which is what hung the script) and it now kills the
+session helpers + app explicitly under a `timeout` ceiling. Verified:
+`bash tool/atspi_check.sh` → `RESULT: PASS`, exit 0, ~40 s.
+
+On the **real session stack** (`at-spi-bus-launcher` +
+`at-spi2-registryd --use-gnome-session`, running since session start),
+Orca 50.x ran with `--debug-file` while the release build held real
+WM focus (newest window on GNOME Wayland takes focus natively — no
+synthetic input needed). `tool/orca_drive.py` then activated every nav
+destination through its AT-SPI `Tap` action. Captured speech:
+
+```
+11:30:30  Speak 'Inicio — Quickgui'          (window appeared)
+11:30:54  Speak 'Máquinas — Quickgui'
+11:30:55  Speak 'Crear — Quickgui'
+11:30:57  Speak 'Automatización — Quickgui'
+11:30:58  Speak 'Actividad — Quickgui'
+11:31:00  Speak 'Diagnóstico — Quickgui'
+11:31:02  Speak 'Ajustes — Quickgui'
+```
+
+**All 7 section titles announced by real Orca speech** — the earlier
+"needs real WM focus" gap is closed: AT-SPI `Tap` actions change the
+window title (WCAG 2.4.2) and Orca announces it because the window
+genuinely holds keyboard focus.
+
+```bash
+# pyatspi extracted without root: apt-get download python3-pyatspi
+#   && dpkg -x python3-pyatspi_*.deb /tmp/pyatspi
+./build/linux/x64/release/bundle/quickgui &   # takes WM focus
+orca --debug-file=/tmp/orca.log &             # screen reader
+AT_SPI_BUS_ADDRESS=unix:path=/run/user/$UID/at-spi/bus \
+PYTHONPATH=/tmp/pyatspi/usr/lib/python3/dist-packages \
+  python3 tool/orca_drive.py                  # 7/7 nav Tap actions
+grep 'SPEECH: Speak' /tmp/orca.log            # speech evidence
+```
+
+## Physical keyboard Tab traversal — 2026-11-19 (live session)
+
+Every synthetic injection path was tried and is blocked by GNOME
+Wayland's input security model (verified, not assumed): XTEST/xdotool
+swallowed by XWayland (0 events even inside `xev`), AT-SPI
+`generateKeyboardEvent` is a no-op without a virtual-input protocol,
+`/dev/uinput` is root-only, `xdg-desktop-portal` RemoteDesktop crashes
+upstream (1.21.1 `session->token` assert), Mutter's RemoteDesktop
+session objects never export their interfaces, and Mutter implements
+no wlroots virtual-keyboard protocol. The only real keyboard source is
+the physical keyboard — so the verification was run live:
+
+`tool/live_traverse.py` registers an AT-SPI
+`object:state-changed:focused` listener (harness proven against a
+zenary control first — 5 events captured), then a human pressed Tab on
+the focused release build while Orca 50.x ran.
+
+Result — **PASS, 75 distinct focus stops** (153 raw events):
+
+```
++209s  button: Actualizar
++229s  button: Crear una máquina
++229s  button: Importar una imagen de disco
++230s  panel: 0 / Máquinas
++230s  panel: 0 / En ejecución
++230s  panel: 0 / Advertencias
++230s  panel: 158.0 GB / Espacio libre en disco / ...
++230s  button: Diagnóstico
++231s  button: Crea tu primera máquina
++231s  button: Ver todo
++231s  panel: Automatización / Pestaña 4 de 7
++231s  panel: Inicio / Pestaña 1 de 7
++231s  panel: Máquinas / Pestaña 2 de 7
++231s  panel: Crear / Pestaña 3 de 7
++232s  panel: Actividad / Pestaña 5 de 7
++232s  panel: Diagnóstico / Pestaña 6 de 7
++232s  panel: Ajustes / Pestaña 7 de 7
+   ... cycle repeats through content, then Shift+Tab reverses
+   (+242s: Ajustes → Diagnóstico → Actividad → Crear → Máquinas
+   → Inicio → Automatización — clean backward order)
+```
+
+Every stop carries a localized role+name — the same strings Orca
+announces — and Tab wraps the whole window (content → nav rail →
+content) while Shift+Tab walks it backwards. WCAG 2.1.1 Keyboard and
+2.4.3 Focus Order are now verified on the live compositor, not just in
+widget tests.
+
+```bash
+# Re-run (needs a human at the keyboard for ~30 s):
+gtk-launch quickgui-test            # or run the release bundle
+orca &                              # optional: captures speech too
+PYTHONPATH=/tmp/pyatspi/usr/lib/python3/dist-packages \
+  python3 tool/live_traverse.py 150  # press Tab ~12× while it listens
+```
+
+What remains genuinely manual: braille output (no braille device or
+brltty display exists on this host — the AT-SPI semantic tree it would
+consume is the same one verified above) and live-region spot-checks on
+a running VM (needs a booted guest).
 
 ## Sign-off template
 

@@ -50,6 +50,28 @@ documented environment limitation, re-run on bare metal for hardware
 numbers. On real hardware with EGL/Vulkan the healthy targets are
 p50 ≤ 8 ms, p95 ≤ 16.7 ms, jank < 5 %; steady-state already qualifies.
 
+## Dart suite baseline (PERF-001)
+
+`flutter test test/performance/` — assertion thresholds live in the
+tests; the printed medians below are the recorded reference for
+regression comparison. Measured 2026-11 on Linux 7.0.0-43-generic,
+8 CPUs, Dart 3.13.7 (debug test runner, not release):
+
+| Metric | Median | Note |
+|---|---|---|
+| `conf-read-200x3` (200-key conf ×3) | 39 ms | spread 49 % — IO-bound |
+| `conf-write-atomic` (single write) | 37 ms | unstable spread; min 7 ms |
+| `conf-writeAll-50` (batched commit) | 21 ms | spread 5 % — stable |
+| 60-VM library scan (5 ms/inspect inject) | 156 ms | max fan-out 8 |
+| 30-VM / 60-VM scan scaling (10 ms inject) | 57 / 120 ms | ~linear |
+| `catalog-map-all-rows` (2 769 rows) | 73 ms | |
+| `catalog-facet-pass` | 11 ms | |
+| `version-sort-2000` | 33 ms | |
+
+Re-run the same command and compare medians; a >2× median regression
+on a stable metric (spread < 20 %) warrants investigation before
+merging.
+
 ## Budgets
 
 | Metric | Budget | Verified where |
@@ -60,3 +82,44 @@ p50 ≤ 8 ms, p95 ≤ 16.7 ms, jank < 5 %; steady-state already qualifies.
 
 The numbers are also reachable from Diagnostics → log store under the
 `ui.perf` logger, so a support bundle carries them.
+
+## Resource caps (QA-05)
+
+Bounded buffers keep memory and disk usage flat regardless of uptime —
+each has a hard cap verified by unit tests or a code constant:
+
+| Resource | Cap | Where |
+|---|---|---|
+| Metrics history per VM | 120 samples (rolling) | `vm_stats_sampler.dart` |
+| Metrics on-disk history | 120 lines JSONL (rolling) | `vm_stats_sampler.dart` |
+| Metrics poll interval | UI refresh, clamped 2–60 s | `vm_stats_sampler.dart` |
+| Console recording | 150 frames, ≤640 px wide, 400 ms tick (~1 min) | `vm_console_page.dart` |
+| Serial scrollback | 512 KiB, drops oldest quarter | `serial_console.dart` |
+| Conf audit log | ~2000 lines, trims to last 1500 | `vm_config.dart` |
+| Framebuffer decode | one in-flight (`_decoding` gate) | `vm_console_input.dart` |
+| Idle-watch poll | reuses sampler samples, no extra QMP | `vm_idle_watcher.dart` |
+| Library inspect fan-out | 8 concurrent backend spawns | `vm_library_providers.dart` |
+
+## N-VM library scan measurement (QA-05)
+
+`test/performance/library_perf_test.dart` builds a real pool directory
+of N confs and runs `vmLibraryProvider` against a backend with
+injected per-inspect latency, so the concurrency bound and the scaling
+shape are measured rather than assumed:
+
+| Library | Elapsed (10 ms/inspect inject) | Max fan-out |
+|---|---|---|
+| 30 VMs | 53 ms | 8 |
+| 60 VMs | 113 ms (5 ms/inspect inject) | 8 |
+
+Interpretation: the 8-lane batch keeps `inspectVirtualMachine` spawns
+bounded — a 200-VM library cannot fork-bomb the host — and elapsed
+grows ~linearly with conf count (conf parse + directory listing are
+O(n) per file). The dominant real-world cost remains the
+`quickemu --status` spawn per VM (~10–30 ms each), which the lanes
+pipeline: a 60-VM library lands in roughly N/8 spawn rounds plus a
+small constant for IO, matching the observed 113 ms.
+
+Recording a console for longer than the cap needs an external tool
+(`ffmpeg` on the VNC/SPICE socket) — the built-in recorder is for
+short clips, not sessions.

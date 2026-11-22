@@ -109,6 +109,16 @@ The AppImage should work on most Linux distributions.
 * `chmod +x quickgui`
 * `./quickgui`
 
+## macOS
+
+A .dmg is available for both Apple Silicon (`-macos-arm64`) and Intel
+(`-macos-x64`) on our [release page](https://github.com/quickemu-project/quickgui/releases).
+
+* Download the .dmg matching your Mac, open it and drag Quickgui to Applications.
+* The image is unsigned — Gatekeeper will warn on first launch; right-click → **Open** to allow it.
+
+Linux arm64 builds (`-linux-arm64`) of the AppImage, .deb, .rpm and .zip are published alongside the x64 ones.
+
 # Building from source
 
 To compile the Quickgui yourself:

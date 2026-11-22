@@ -32,9 +32,9 @@ accessibility — breadth that exceeds the backend's own test taxonomy.
 
 Fronts the full quickget catalog (~950 OSes), VM lifecycle
 (create/run/stop/SSH/SPICE/snapshot/backup/import/export) and the
-structured `--format json` contract with `structured_or_legacy`
-fallback isolated in one file — the same dual-path strategy the
-backend prescribes for pre-Go consumers.
+structured `--format json` v1 contract as the single protocol —
+quickemu is Go-only, so non-envelope output is a typed contract
+failure rather than a parsed fallback.
 
 ### 1.2 Performance — Strong (A−)
 
@@ -93,7 +93,7 @@ macOS PATH probing for minimal-launch environment is handled.
 |---|---|---|
 | Clean Architecture / Ports & Adapters | `features/*/domain|application|infrastructure|presentation|providers` | enforced by arch_test — rare that the gate exists at all |
 | DI via composition root | `bootstrap()` + `ProviderScope` overrides | single construction site |
-| Strategy | `structured_or_legacy.dart` | JSON contract vs legacy scrape |
+| Strategy | `structured_action.dart` (`runVmAction` → `runVmJson`) | v1 envelope projection onto ProcResult |
 | Repository | `VmConfigFileStore` ← `VmConfigStore` port | .conf access behind interface |
 | Result/Either | `core/result` | typed errors end-to-end |
 | Golden/Contract/Harness testing | `test/golden|contract|support` | test_app harness centralizes pump+i18n |
@@ -103,7 +103,7 @@ macOS PATH probing for minimal-launch environment is handled.
 | Decision | Wins | Costs | Verdict |
 |---|---|---|---|
 | Ports return `dart:io` `Process`/`ProcessResult` | streams live output, no wrapper types | application layer couples to dart:io; port is a thin abstraction | **documented compromise** — arch_test deliberately gates domain-only; keep but record (ADR candidate) |
-| `structured_or_legacy` dual path | works against Bash and Go backends | two code paths to keep in sync | correct — isolated in one file, removable when Bash support drops |
+| ~~`structured_or_legacy` dual path~~ | — | — | **removed** — quickemu is Go-only; the v1 envelope is the single protocol (`runVmAction` → `runVmJson`) |
 | `runHost` for every external tool | flatpak escape is auditable in one file | indirection on every call | correct — this is exactly where the seam belongs |
 | Freezed + build_runner codegen | immutable models, no hand-rolled copyFrom | build step + documented Freezed-3.2 quirk | accepted cost, documented in AGENTS |
 
