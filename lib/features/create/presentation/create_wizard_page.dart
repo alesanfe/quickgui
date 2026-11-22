@@ -17,7 +17,9 @@ import 'package:quickgui/features/catalog/presentation/os_icon.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
 import 'package:quickgui/features/create/application/import_image.dart';
+import 'package:quickgui/features/create/domain/artifact_probe.dart';
 import 'package:quickgui/features/downloads/providers/download_tasks_provider.dart';
+import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
@@ -226,7 +228,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     }
     setState(() => _checking = true);
     final check = await ref.read(backendProvider).runQuickget([
-      '--check',
+      '--check-json',
       _os!.code,
       _version!.version,
       if (_option != null && _option!.option.isNotEmpty) _option!.option,
@@ -234,7 +236,21 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     if (mounted) setState(() => _checking = false);
     if (!mounted) return;
     if (check.exitCode != 0) {
-      await _error('The selected image is currently unavailable.');
+      final probes = parseCheckJsonResults('${check.stdout}');
+      final reason = probes == null
+          ? null
+          : firstBlockingReason(probes) ??
+                (probes.isNotEmpty && probes.first.reason.isNotEmpty
+                    ? probes.first.reason
+                    : null);
+      await _error(
+        reason == null || reason.isEmpty
+            ? context.t('The selected image is currently unavailable.')
+            : context.t(
+                'The selected image is currently unavailable: {0}',
+                args: [reason],
+              ),
+      );
       return;
     }
     ref

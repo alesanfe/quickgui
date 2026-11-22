@@ -10,6 +10,7 @@ class ArtifactProbe {
     this.edition = '',
     this.url = '',
     this.reason = '',
+    this.integrity = '',
   });
 
   final String os;
@@ -24,6 +25,12 @@ class ArtifactProbe {
   /// Machine-facing detail (e.g. "not available for arm64",
   /// "edition required", "http 404") — display as-is.
   final String reason;
+
+  /// Typed integrity state from the catalog probe: "digest" means a
+  /// checksum was resolved alongside the URL, "none" that the
+  /// download cannot be checksum-verified. Empty on rows emitted by
+  /// catalog tools that predate the field — treat as unknown.
+  final String integrity;
 
   /// Only `pass` means the artifact URL answered the probe.
   bool get downloadable => status == 'pass';

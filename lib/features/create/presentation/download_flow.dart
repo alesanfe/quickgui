@@ -68,10 +68,12 @@ extension on _DownloadControlsState {
     }
     // Verify the image is still downloadable before
     // starting the download page. Show progress on the
-    // button — the check does a network round-trip.
+    // button — the check does a network round-trip. --check-json
+    // carries the coded reason (and integrity state) so the error
+    // can say WHY instead of a generic "unavailable".
     setState(() => _checking = true);
     final check = await ref.read(backendProvider).runQuickget([
-      '--check',
+      '--check-json',
       _selectedOperatingSystem!.code,
       _selectedVersion!.version,
       if (_selectedOption != null && _selectedOption!.option.isNotEmpty)
@@ -80,9 +82,21 @@ extension on _DownloadControlsState {
     if (mounted) setState(() => _checking = false);
     if (!context.mounted) return;
     if (check.exitCode != 0) {
+      final probes = parseCheckJsonResults('${check.stdout}');
+      final reason = probes == null
+          ? null
+          : firstBlockingReason(probes) ??
+                (probes.isNotEmpty && probes.first.reason.isNotEmpty
+                    ? probes.first.reason
+                    : null);
       await _showError(
         context,
-        context.t('The selected image is currently unavailable.'),
+        reason == null || reason.isEmpty
+            ? context.t('The selected image is currently unavailable.')
+            : context.t(
+                'The selected image is currently unavailable: {0}',
+                args: [reason],
+              ),
       );
       return;
     }

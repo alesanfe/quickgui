@@ -265,7 +265,7 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Download'));
       await tester.pumpAndSettle();
       expect(backend.quickgetCalls, [
-        ['--check', 'ubuntu', '24.04'],
+        ['--check-json', 'ubuntu', '24.04'],
       ]);
       expect(find.textContaining('currently unavailable'), findsOneWidget);
     });
@@ -284,7 +284,7 @@ void main() {
       await tester.tap(find.text('Ubuntu 24.04'));
       await tester.pumpAndSettle();
       expect(backend.quickgetCalls, [
-        ['--check', 'ubuntu', '24.04'],
+        ['--check-json', 'ubuntu', '24.04'],
       ]);
       expect(find.text('Customise VM (optional)'), findsOneWidget);
       // The recap names the card's pick so the user confirms the right guest.

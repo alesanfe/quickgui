@@ -47,6 +47,7 @@ List<ArtifactProbe>? parseCheckJsonResults(String stdout) {
             status: '${e['status'] ?? ''}',
             url: '${e['url'] ?? ''}',
             reason: '${e['reason'] ?? ''}',
+            integrity: '${e['integrity'] ?? ''}',
           ),
     ];
   } catch (_) {
