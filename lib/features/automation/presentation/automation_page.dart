@@ -34,6 +34,9 @@ import 'package:quickgui/shared/forms/path_picker_field.dart';
 import 'package:quickgui/shared/widgets/disabled_reason.dart';
 part 'automation_cards.dart';
 part 'automation_form.dart';
+part 'automation_form_advanced.dart';
+part 'automation_form_checks.dart';
+part 'automation_form_provision.dart';
 part 'automation_ppm_preview.dart';
 
 /// Automation section: describe a machine, let `quickprovision` obtain,
