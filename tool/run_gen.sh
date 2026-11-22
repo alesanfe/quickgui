@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-export PATH="/home/alesanfe/flutter-sdk/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="/home/alesanfe/sdk/flutter-sdk/bin:/usr/local/bin:/usr/bin:/bin"
 cd /home/alesanfe/quickgui || exit 1
 python3 /mnt/c/Users/alex0/Documents/fyp/quickgui/gen_manifest.py
 cp /mnt/c/Users/alex0/Documents/fyp/quickgui/assets/capabilities/capability_manifest.json assets/capabilities/

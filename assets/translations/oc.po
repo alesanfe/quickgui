@@ -1485,7 +1485,6 @@ msgstr ""
 msgid "VNC viewer"
 msgstr ""
 
-
 msgid "Console — {0}"
 msgstr "Consòla — {0}"
 
@@ -1534,11 +1533,77 @@ msgstr "Dobrir aquesta referéncia d’acorchis"
 msgid "Refresh the machines list"
 msgstr "Actualizar la lista de las maquinas"
 
-msgid "Switch between the six sections"
-msgstr "Bascular entre las sièis seccions"
-
-msgid "Ctrl+1…6"
-msgstr "Ctrl+1…6"
-
 msgid "Unsupported file type for drop: {0}"
 msgstr "Tipe de fichièr pas pres en carga per depausar : {0}"
+
+msgid "A memory snapshot also stores the guest RAM, so it needs roughly the machine's memory size on top of the disk state."
+msgstr ""
+
+msgid "Backend default"
+msgstr ""
+
+msgid "Balanced"
+msgstr ""
+
+msgid "Downloads an OS image, allocates a {0} disk and runs an unattended install — expect several GB and some minutes."
+msgstr ""
+
+msgid "Eject CD/ISO"
+msgstr ""
+
+msgid "Fix the profile TOML — Raw TOML mode shows the parser's line/column — then plan again."
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Performance"
+msgstr ""
+
+msgid "Replace CD/ISO…"
+msgstr ""
+
+msgid "Requires interaction — the run stops at the graphical installer for you to finish it."
+msgstr ""
+
+msgid "Run as (root or empty = SSH user)"
+msgstr ""
+
+msgid "Start fullscreen: off"
+msgstr ""
+
+msgid "Start fullscreen: on"
+msgstr ""
+
+msgid "The file does not exist"
+msgstr ""
+
+msgid "This re-runs the packages, services, files, commands and checks from the profile over SSH on the installed guest. The VM keeps running — nothing is reinstalled."
+msgstr ""
+
+msgid "This re-runs the packages, services, files, commands and checks from the profile over SSH on {0}. The VM keeps running — nothing is reinstalled."
+msgstr ""
+
+msgid "Use nvme or leave empty for the OS default"
+msgstr ""
+
+msgid "Use user, restrict, passt or bridge:<interface>"
+msgstr ""
+
+msgid "Utility"
+msgstr ""
+
+msgid "Without a password or key the guest keeps key-only SSH auth (recommended). The profile file holding these credentials is written readable only by your user."
+msgstr ""
+
+msgid "e.g. before-upgrade"
+msgstr ""
+
+msgid "nvme switches the system disk from virtio-blk to an NVMe controller. Only change it for guests that need it — existing installs may lose their boot device."
+msgstr ""
+
+msgid "vCPUs"
+msgstr ""
+
+msgid "{0} in progress"
+msgstr ""

@@ -1,20 +1,19 @@
 import 'dart:io';
 
+import 'i18n_catalog.dart';
+import 'catalog_translations.dart';
+
 /// Extracts `context.t('...')` msgids from lib/, appends missing ones to
 /// quickgui.pot (empty msgstr), en.po (msgstr = msgid) and es.po (Spanish
 /// translation when known). Run: `dart run tool/update_localizations.dart`.
+/// Catalog parsing/escaping lives in i18n_catalog.dart — shared with
+/// validate_localizations.dart and the freshness test (QGU-021).
 void main() {
-  final used = <String>{};
-  final re = RegExp(r"""\.t\(\s*'((?:[^'\\]|\\.)*)'""");
-  for (final entity in Directory('lib').listSync(recursive: true)) {
-    if (entity is! File || !entity.path.endsWith('.dart')) continue;
-    for (final m in re.allMatches(entity.readAsStringSync())) {
-      used.add(_unescapeDart(m.group(1)!));
-    }
-  }
+  final used = extractSourceMsgids(Directory('lib'));
+  final catalogueIds = extractSourceMsgids(Directory('lib/features/catalog'));
 
   final potFile = File('assets/translations/quickgui.pot');
-  final potIds = _msgids(potFile.readAsStringSync());
+  final potIds = poMsgids(potFile.readAsStringSync());
   final missing = used.where((s) => !potIds.contains(s)).toList()..sort();
 
   if (missing.isEmpty) {
@@ -26,46 +25,56 @@ void main() {
 
   for (final locale in ['en', 'es']) {
     final file = File('assets/translations/$locale.po');
-    final ids = _msgids(file.readAsStringSync());
+    final ids = poMsgids(file.readAsStringSync());
     final absent = used.where((s) => !ids.contains(s)).toList()..sort();
     _append(
       file,
-      absent.map((id) => (id, locale == 'en' ? id : (_es[id] ?? ''))).toList(),
+      absent
+          .map(
+            (id) => (
+              id,
+              locale == 'en'
+                  ? id
+                  : (_es[id] ??
+                        catalogSpanishTranslations[id] ??
+                        (catalogueIds.contains(id) ? id : '')),
+            ),
+          )
+          .toList(),
     );
     stdout.writeln('$locale.po: appended ${absent.length} entries');
   }
+
+  // Backfill: entries appended before a translation existed keep an
+  // empty msgstr — fill them now that _es/catalogue knows the string.
+  // Single-line msgid/msgstr pairs only; multiline entries are left
+  // untouched (none of the appended empties are multiline).
+  final esFile = File('assets/translations/es.po');
+  final esContent = esFile.readAsStringSync();
+  final emptyPair = RegExp(r'msgid "((?:[^"\\]|\\.)*)"\nmsgstr ""');
+  var filled = 0;
+  final updated = esContent.replaceAllMapped(emptyPair, (m) {
+    final id = unescapePo(m.group(1)!);
+    if (id.isEmpty || !used.contains(id)) return m.group(0)!;
+    final tr =
+        _es[id] ??
+        catalogSpanishTranslations[id] ??
+        (catalogueIds.contains(id) ? id : '');
+    if (tr.isEmpty) return m.group(0)!;
+    filled++;
+    return 'msgid "${escapePo(id)}"\nmsgstr "${escapePo(tr)}"';
+  });
+  if (filled > 0) {
+    esFile.writeAsStringSync(updated);
+    stdout.writeln('es.po: filled $filled empty msgstr entries');
+  }
 }
-
-String _unescapeDart(String s) => s
-    .replaceAll(r"\'", "'")
-    .replaceAll(r'\\', r'\')
-    .replaceAll(r'\n', '\n')
-    .replaceAll(r'\t', '\t')
-    .replaceAll(r'\$', r'$')
-    .replaceAll(r'\"', '"');
-
-String _escapePo(String s) => s
-    .replaceAll(r'\', r'\\')
-    .replaceAll('"', r'\"')
-    .replaceAll('\n', r'\n')
-    .replaceAll('\t', r'\t');
-
-Set<String> _msgids(String content) => RegExp(
-  r'^msgid "(.*)"$',
-  multiLine: true,
-).allMatches(content).map((m) => _unescapePo(m.group(1)!)).toSet();
-
-String _unescapePo(String s) => s
-    .replaceAll(r'\n', '\n')
-    .replaceAll(r'\t', '\t')
-    .replaceAll(r'\"', '"')
-    .replaceAll(r'\\', r'\');
 
 void _append(File file, List<(String, String)> entries) {
   if (entries.isEmpty) return;
   final sink = file.openWrite(mode: FileMode.append);
   for (final (id, str) in entries) {
-    sink.writeln('\nmsgid "${_escapePo(id)}"\nmsgstr "${_escapePo(str)}"');
+    sink.writeln('\nmsgid "${escapePo(id)}"\nmsgstr "${escapePo(str)}"');
   }
   sink.close();
 }
@@ -86,6 +95,7 @@ const _es = <String, String>{
   'Create your first machine': 'Crea tu primera máquina',
   'Import a disk image': 'Importar una imagen de disco',
   'Running': 'En ejecución',
+  'Ready': 'Listo',
   'Warnings': 'Advertencias',
   'Free disk space': 'Espacio libre en disco',
   'Backend status': 'Estado del backend',
@@ -289,4 +299,69 @@ const _es = <String, String>{
   'The snapshot {0} of {1} will be permanently deleted. This cannot be undone.': 'La instantánea {0} de {1} se eliminará permanentemente. No se puede deshacer.',
   'The current state of {0} will be replaced by the snapshot {1}. This cannot be undone.': 'El estado actual de {0} será reemplazado por la instantánea {1}. No se puede deshacer.',
   'Settings — {0}': 'Ajustes — {0}',
+  'Backend below minimum version': 'Backend por debajo de la versión mínima',
+  'Degraded backend features': 'Funciones del backend degradadas',
+  'Legacy backend': 'Backend heredado',
+  'Missing backend tool: {0}': 'Herramienta del backend ausente: {0}',
+  'The backend answered but reported no capability matrix — it predates the structured contract, so Quickgui falls back to slower legacy command parsing.': 'El backend respondió pero no informó una matriz de capacidades — es anterior al contrato estructurado, así que Quickgui recurre al análisis más lento de comandos heredados.',
+  'The capability manifest declares features that shell out to this tool, but it is not installed — those actions will fail until it is on PATH.': 'El manifiesto de capacidades declara funciones que usan esta herramienta, pero no está instalada — esas acciones fallarán hasta que esté en el PATH.',
+  'The installed quickemu predates the minimum version this Quickgui build was validated against — update quickemu to restore full capability coverage.': 'El quickemu instalado es anterior a la versión mínima con la que se validó esta compilación de Quickgui — actualiza quickemu para restaurar la cobertura total de capacidades.',
+  'found {0} — requires {1} or newer':
+      'se encontró {0} — se requiere {1} o superior',
+  '{0} implemented capabilities need it':
+      '{0} capacidades implementadas lo necesitan',
+  '{0} reported flags are off': '{0} indicadores reportados están desactivados',
+  'Activity history limit': 'Límite del historial de actividad',
+  'Activity history retention': 'Retención del historial de actividad',
+  'Finished operations older than this are removed — including unresolved failures': 'Las operaciones finalizadas más antiguas que esto se eliminan — incluidos los fallos pendientes de resolver',
+  'Maximum finished operations kept in history':
+      'Máximo de operaciones finalizadas conservadas en el historial',
+  'Until cleared': 'Hasta que se eliminen',
+  'Last refresh: {0} — a backend call may be hanging': 'Última actualización: {0} — puede haber una llamada al backend bloqueada',
+  'Live updates paused for {0} — operations are still tracked to completion': 'Actualizaciones en vivo en pausa durante {0} — las operaciones se siguen registrando hasta completarse',
+  'Refresh failed': 'Error al actualizar',
+  'The backend is not responding — the list shows local files only and actions may fail': 'El backend no responde — la lista muestra solo archivos locales y las acciones pueden fallar',
+  'Updates paused': 'Actualizaciones en pausa',
+  'Connecting to backend…': 'Conectando con el backend…',
+  'Waiting for the first library refresh':
+      'Esperando la primera actualización de las máquinas',
+  'Cannot reach Quickemu': 'No se puede contactar con Quickemu',
+  'experimental': 'experimental',
+  'Declared by the OS catalogue (read-only)':
+      'Declarada por el catálogo del SO (solo lectura)',
+  'Your tag — editable via Edit tags':
+      'Tu etiqueta — editable desde Editar etiquetas',
+  'Input': 'Entrada',
+  'Media': 'Medios',
+  'Power': 'Energía',
+  'State & storage': 'Estado y almacenamiento',
+  'Restore {0} defaults': 'Restaurar valores predeterminados de {0}',
+  'Restore section defaults': 'Restaurar valores de la sección',
+  'Download in progress': 'Descarga en curso',
+  'Downloading': 'Descargando',
+  'Downloading {0}%': 'Descargando {0}%',
+  'Download complete': 'Descarga completada',
+  'Download failed': 'La descarga ha fallado',
+  'Download cancelled': 'Descarga cancelada',
+  'No viewer': 'Sin visor',
+  'A file could not be accessed.': 'No se pudo acceder a un archivo.',
+  'A required program could not be started.':
+      'No se pudo iniciar un programa necesario.',
+  'Check permissions and free space, then retry.':
+      'Comprueba los permisos y el espacio libre, e inténtalo de nuevo.',
+  'Check that the tool is installed and try again.':
+      'Comprueba que la herramienta esté instalada e inténtalo de nuevo.',
+  'Check the details and try again.':
+      'Revisa los datos e inténtalo de nuevo.',
+  'Check your connection and try again.':
+      'Comprueba tu conexión e inténtalo de nuevo.',
+  'Something went wrong.': 'Algo ha salido mal.',
+  'The application is in an unexpected state.':
+      'La aplicación está en un estado inesperado.',
+  'The data received could not be parsed.':
+      'No se pudieron interpretar los datos recibidos.',
+  'The network is unreachable.': 'La red no es accesible.',
+  'The operation timed out.': 'La operación ha expirado.',
+  'Try again — the backend may be busy.':
+      'Inténtalo de nuevo — el backend puede estar ocupado.',
 };

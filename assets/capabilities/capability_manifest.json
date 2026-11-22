@@ -2389,7 +2389,8 @@
         "executable": "quickemu",
         "operation": "--extra_args",
         "flags": [
-          "--extra_args"
+          "--extra_args",
+          "--cli.extra-args"
         ]
       },
       "gui": {
@@ -2533,7 +2534,8 @@
         "executable": "quickget",
         "operation": "--check",
         "flags": [
-          "--check"
+          "--check",
+          "--check-json"
         ]
       },
       "gui": {
@@ -2579,6 +2581,25 @@
         "surfaces": [
           "test/widget/catalog_workflows_test.dart"
         ]
+      }
+    },
+    {
+      "id": "download.checkArtifact",
+      "domain": "downloads",
+      "title": "Artifact magic-byte verification",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickget",
+        "operation": "--check-artifact",
+        "flags": [
+          "--check-artifact",
+          "--check-artifact-json"
+        ]
+      },
+      "gui": {
+        "requirement": "not_applicable",
+        "status": "notApplicable",
+        "justification": "ART-001 staged check is maintainer diagnostics: it returns rc0 only for recognized image magic, so legit artifacts without head signatures (disk images, some containers) would false-negative the pre-download gate. The GUI keeps --check (reachability) pre-download and relies on quickget-vm sha256 verification post-download for integrity"
       }
     },
     {
@@ -2936,7 +2957,9 @@
           "guest shutdown",
           "guest reboot",
           "guest halt",
-          "guest fsfreeze"
+          "guest fsfreeze",
+          "--shell",
+          "--force"
         ]
       },
       "gui": {
@@ -3243,6 +3266,360 @@
         "surfaces": [
           "test/unit/infrastructure/quickemu/quickemu_backend_test.dart"
         ]
+      }
+    },
+    {
+      "id": "download.macosSupport",
+      "domain": "download",
+      "title": "macOS provider support matrix",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickget",
+        "operation": "macos-support",
+        "flags": [
+          "macos-support"
+        ]
+      },
+      "gui": {
+        "requirement": "not_applicable",
+        "status": "notApplicable",
+        "justification": "Live provider matrix (recovery vs golden per release) is maintainer diagnostics; provider viability is already expressed as separate catalogue entries (macos / macos-golden) the user picks between"
+      }
+    },
+    {
+      "id": "vm.power.powerdown",
+      "domain": "lifecycle",
+      "title": "ACPI powerdown",
+      "criticality": "high",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--powerdown",
+        "flags": [
+          "--powerdown"
+        ]
+      },
+      "gui": {
+        "requirement": "required",
+        "status": "implemented",
+        "entry_points": [
+          "vm_list.batch.stop",
+          "vm_details.stop_dialog.powerdown"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/unit/providers/tracked_backend_test.dart",
+          "test/unit/features/machines/api_routing_backend_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.power.wakeOnLan",
+      "domain": "lifecycle",
+      "title": "Wake-on-LAN",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--wol",
+        "flags": [
+          "--wol"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "vm_menu.wol"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/manager_workflows_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.disk.healthCheck",
+      "domain": "disks",
+      "title": "Disk health check",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--disk-check",
+        "flags": [
+          "--disk-check"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "vm_details.disk_health.check"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/coverage_boost_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.disk.healthRepair",
+      "domain": "disks",
+      "title": "Disk health repair",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--disk-repair",
+        "flags": [
+          "--disk-repair"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "vm_details.disk_health.repair"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/coverage_boost_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.security.luksRekey",
+      "domain": "security",
+      "title": "LUKS passphrase rekey",
+      "criticality": "high",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--luks-rekey",
+        "flags": [
+          "--luks-rekey"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "vm_details.security.luks_rekey"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/vm_security_view_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.disk.reconnectDisks",
+      "domain": "disks",
+      "title": "Reconnect failed disks",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--reconnect-disks",
+        "flags": [
+          "--reconnect-disks"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "vm_details.monitor.disk_io_reconnect",
+          "vm_stats.auto_reconnect"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "reconnectDisks"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/monitor_card_test.dart",
+          "test/unit/providers/vm_stats_reconnect_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.media.ovaExport",
+      "domain": "migration",
+      "title": "Export VM as OVA",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--ova-export",
+        "flags": [
+          "--ova-export"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "vm_menu.ova_export"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/manager_workflows_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.media.ovaImport",
+      "domain": "migration",
+      "title": "Import OVA image",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--ova-import",
+        "flags": [
+          "--ova-import",
+          "--into"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "create.import.ova"
+        ]
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/coverage_boost_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "vm.guest.execModifiers",
+      "domain": "guest",
+      "title": "Guest exec/pull modifiers",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "guest exec/pull options",
+        "flags": [
+          "--env",
+          "--hold",
+          "--iface",
+          "--ipv4",
+          "--ipv6",
+          "--max-output",
+          "--max-size",
+          "--no-wait",
+          "--restricted",
+          "--timeout",
+          "--unsafe"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "unsupported",
+        "entry_points": [],
+        "justification": "Per-command env/timeout/interface knobs stay backend defaults — the GUI agent surface uses --shell/--force only"
+      },
+      "architecture": {
+        "adapter_method": "runAction"
+      }
+    },
+    {
+      "id": "vm.ssh.clientModifiers",
+      "domain": "network",
+      "title": "SSH client modifiers",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "ssh/scp/sftp options",
+        "flags": [
+          "--ansible",
+          "--host",
+          "--jump",
+          "--port",
+          "--user",
+          "--verbose"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "unsupported",
+        "entry_points": [],
+        "justification": "quickemu ssh-verb modifiers are not forwarded — the GUI composes its own ssh command line and ssh-config stanza"
+      },
+      "architecture": {
+        "adapter_method": "connectSsh"
+      }
+    },
+    {
+      "id": "vm.config.toolOptions",
+      "domain": "config",
+      "title": "Config subcommand options",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "config migrate/set/get/validate",
+        "flags": [
+          "--file",
+          "--history"
+        ]
+      },
+      "gui": {
+        "requirement": "not_applicable",
+        "status": "unsupported",
+        "entry_points": [],
+        "justification": "`quickemu config` subcommand modifiers — the GUI only migrates its own managed .conf via --migrate-conf"
+      },
+      "architecture": {
+        "adapter_method": "migrateConfToToml"
+      }
+    },
+    {
+      "id": "vm.migration.live",
+      "domain": "migration",
+      "title": "Live block migration",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickemu",
+        "operation": "--migrate family",
+        "flags": [
+          "--migrate",
+          "--migrate-status",
+          "--migrate-blk",
+          "--incoming"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "unsupported",
+        "entry_points": [],
+        "justification": "Live migration needs shared storage and careful fencing — deliberately not surfaced; conf-level --migrate-conf is the exposed migration"
+      },
+      "architecture": {
+        "adapter_method": "runAction"
       }
     }
   ]

@@ -1487,7 +1487,6 @@ msgstr "Required"
 msgid "Value"
 msgstr "Value"
 
-
 msgid "Console — {0}"
 msgstr "Console — {0}"
 
@@ -1535,12 +1534,6 @@ msgstr "Open this shortcuts reference"
 
 msgid "Refresh the machines list"
 msgstr "Refresh the machines list"
-
-msgid "Switch between the six sections"
-msgstr "Switch between the six sections"
-
-msgid "Ctrl+1…6"
-msgstr "Ctrl+1…6"
 
 msgid "Unsupported file type for drop: {0}"
 msgstr "Unsupported file type for drop: {0}"
@@ -2628,7 +2621,6 @@ msgstr "Sharing"
 msgid "Shut down {0}?"
 msgstr "Shut down {0}?"
 
-
 msgid ", and shuts down when done"
 msgstr ", and shuts down when done"
 
@@ -2760,3 +2752,4509 @@ msgstr "{0} is now \"{1}\" — the action no longer applies. The list was refres
 
 msgid "Another operation is already running for {0}"
 msgstr "Another operation is already running for {0}"
+
+msgid "\"{0}\" also generates \"{1}\" — uncheck it first"
+msgstr "\"{0}\" also generates \"{1}\" — uncheck it first"
+
+msgid "(none)"
+msgstr "(none)"
+
+msgid "+{0} more"
+msgstr "+{0} more"
+
+msgid "1 version"
+msgstr "1 version"
+
+msgid "15m"
+msgstr "15m"
+
+msgid "1m"
+msgstr "1m"
+
+msgid "32-bit ARM"
+msgstr "32-bit ARM"
+
+msgid "32-bit x86"
+msgstr "32-bit x86"
+
+msgid "5m"
+msgstr "5m"
+
+msgid "802.1Q tag 1-4094 for the primary NIC on a managed (qenet) network: same-VLAN guests reach each other but are isolated from other VLANs and the gateway — use static IPs or an in-VLAN DHCP server. Ignored/invalid on other modes."
+msgstr "802.1Q tag 1-4094 for the primary NIC on a managed (qenet) network: same-VLAN guests reach each other but are isolated from other VLANs and the gateway — use static IPs or an in-VLAN DHCP server. Ignored/invalid on other modes."
+
+msgid "9front"
+msgstr "9front"
+
+msgid "9legacy"
+msgstr "9legacy"
+
+msgid "A NIC without MAC can only come after the MAC-addressed ones — positions pair 1:1"
+msgstr "A NIC without MAC can only come after the MAC-addressed ones — positions pair 1:1"
+
+msgid "A check named \"{0}\" already exists"
+msgstr "A check named \"{0}\" already exists"
+
+msgid "A file with that name exists locally. Overwrite applies to the rest of this transfer too."
+msgstr "A file with that name exists locally. Overwrite applies to the rest of this transfer too."
+
+msgid "A machine named {0} already exists"
+msgstr "A machine named {0} already exists"
+
+msgid "A memory snapshot also stores the guest RAM (≈{0} for this machine) on top of the disk state, and restores to a running VM."
+msgstr "A memory snapshot also stores the guest RAM (≈{0} for this machine) on top of the disk state, and restores to a running VM."
+
+msgid "A new passphrase will be generated and the disk fully re-encrypted. The VM must be stopped and this can take a while for large disks. Continue?"
+msgstr "A new passphrase will be generated and the disk fully re-encrypted. The VM must be stopped and this can take a while for large disks. Continue?"
+
+msgid "AI & data"
+msgstr "AI & data"
+
+msgid "AI CLI API keys"
+msgstr "AI CLI API keys"
+
+msgid "ARM device"
+msgstr "ARM device"
+
+msgid "ARM64"
+msgstr "ARM64"
+
+msgid "Abandoned"
+msgstr "Abandoned"
+
+msgid "Accessibility"
+msgstr "Accessibility"
+
+msgid "Active project"
+msgstr "Active project"
+
+msgid "Add"
+msgstr "Add"
+
+msgid "Add command"
+msgstr "Add command"
+
+msgid "Add custom check"
+msgstr "Add custom check"
+
+msgid "Add directory"
+msgstr "Add directory"
+
+msgid "Add disk image"
+msgstr "Add disk image"
+
+msgid "Add file"
+msgstr "Add file"
+
+msgid "Add network interface"
+msgstr "Add network interface"
+
+msgid "Add parameter"
+msgstr "Add parameter"
+
+msgid "Add pool"
+msgstr "Add pool"
+
+msgid "Add shared directory"
+msgstr "Add shared directory"
+
+msgid "Add user"
+msgstr "Add user"
+
+msgid "Added"
+msgstr "Added"
+
+msgid "Additional disk images"
+msgstr "Additional disk images"
+
+msgid "Additional disk images attached as virtio-blk drives. Format is optional (qcow2 default); missing files are skipped with a launch warning. Remote URIs also work: iscsi://, rbd:, nbd://, ssh://, gluster:// — credentials stay in the URI options QEMU itself parses. TRIM/discard (unmap) is passed through — guests that support it reclaim freed space."
+msgstr "Additional disk images attached as virtio-blk drives. Format is optional (qcow2 default); missing files are skipped with a launch warning. Remote URIs also work: iscsi://, rbd:, nbd://, ssh://, gluster:// — credentials stay in the URI options QEMU itself parses. TRIM/discard (unmap) is passed through — guests that support it reclaim freed space."
+
+msgid "Additional network interfaces"
+msgstr "Additional network interfaces"
+
+msgid "Adds a sudoers.d NOPASSWD entry"
+msgstr "Adds a sudoers.d NOPASSWD entry"
+
+msgid "Adds an autostart entry for the current user"
+msgstr "Adds an autostart entry for the current user"
+
+msgid "Advanced pick"
+msgstr "Advanced pick"
+
+msgid "Aggregated from {0} machine(s) with collected metrics"
+msgstr "Aggregated from {0} machine(s) with collected metrics"
+
+msgid "All machines are stopped"
+msgstr "All machines are stopped"
+
+msgid "All selected VMs are already running"
+msgstr "All selected VMs are already running"
+
+msgid "All settings"
+msgstr "All settings"
+
+msgid "Allow interactive install fallback"
+msgstr "Allow interactive install fallback"
+
+msgid "Allow password SSH login"
+msgstr "Allow password SSH login"
+
+msgid "AlmaLinux"
+msgstr "AlmaLinux"
+
+msgid "Alpine"
+msgstr "Alpine"
+
+msgid "Alpine-based"
+msgstr "Alpine-based"
+
+msgid "Amazon Web Services"
+msgstr "Amazon Web Services"
+
+msgid "Android"
+msgstr "Android"
+
+msgid "Android Open Source Project"
+msgstr "Android Open Source Project"
+
+msgid "Android interface"
+msgstr "Android interface"
+
+msgid "Android-based"
+msgstr "Android-based"
+
+msgid "Android-x86"
+msgstr "Android-x86"
+
+msgid "Animators"
+msgstr "Animators"
+
+msgid "Anonymity"
+msgstr "Anonymity"
+
+msgid "Another runner still owns this run — wait for it or cancel it before resuming."
+msgstr "Another runner still owns this run — wait for it or cancel it before resuming."
+
+msgid "Answer file"
+msgstr "Answer file"
+
+msgid "Antivirus"
+msgstr "Antivirus"
+
+msgid "Any tag within a category; all selected categories must match."
+msgstr "Any tag within a category; all selected categories must match."
+
+msgid "AppArmor"
+msgstr "AppArmor"
+
+msgid "Apple Silicon"
+msgstr "Apple Silicon"
+
+msgid "Appliance OS"
+msgstr "Appliance OS"
+
+msgid "Appliance image"
+msgstr "Appliance image"
+
+msgid "Applies to new machines without a profile value"
+msgstr "Applies to new machines without a profile value"
+
+msgid "Apply filters"
+msgstr "Apply filters"
+
+msgid "Apply port forwards"
+msgstr "Apply port forwards"
+
+msgid "Arabic"
+msgstr "Arabic"
+
+msgid "Arch"
+msgstr "Arch"
+
+msgid "Arch Linux"
+msgstr "Arch Linux"
+
+msgid "Arch-based"
+msgstr "Arch-based"
+
+msgid "Archetype"
+msgstr "Archetype"
+
+msgid "Archive source"
+msgstr "Archive source"
+
+msgid "Archived"
+msgstr "Archived"
+
+msgid "Artists"
+msgstr "Artists"
+
+msgid "Artix Linux"
+msgstr "Artix Linux"
+
+msgid "At least 4 characters"
+msgstr "At least 4 characters"
+
+msgid "Atomic system updates"
+msgstr "Atomic system updates"
+
+msgid "Atomic updates"
+msgstr "Atomic updates"
+
+msgid "Attach"
+msgstr "Attach"
+
+msgid "Attach to VM"
+msgstr "Attach to VM"
+
+msgid "Attach to an existing VM"
+msgstr "Attach to an existing VM"
+
+msgid "Audio Engineers"
+msgstr "Audio Engineers"
+
+msgid "Audio production"
+msgstr "Audio production"
+
+msgid "Audio working"
+msgstr "Audio working"
+
+msgid "Auditors"
+msgstr "Auditors"
+
+msgid "Authentication required"
+msgstr "Authentication required"
+
+msgid "Authorized SSH keys (one per line)"
+msgstr "Authorized SSH keys (one per line)"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Auto-approve confirm-level repairs"
+msgstr "Auto-approve confirm-level repairs"
+
+msgid "Auto-pause idle machines"
+msgstr "Auto-pause idle machines"
+
+msgid "AutoYaST"
+msgstr "AutoYaST"
+
+msgid "Autoinstall"
+msgstr "Autoinstall"
+
+msgid "Automate installs"
+msgstr "Automate installs"
+
+msgid "Automatic resolves to {0} — your preferred viewer. The change applies on the next start; tools marked \"not installed\" will fail at launch — check Diagnostics."
+msgstr "Automatic resolves to {0} — your preferred viewer. The change applies on the next start; tools marked \"not installed\" will fail at launch — check Diagnostics."
+
+msgid "Automatic snapshots on the chosen cadences, keeping at most N per cadence. Run happens on VM start and via \"Run retention policy now\"."
+msgstr "Automatic snapshots on the chosen cadences, keeping at most N per cadence. Run happens on VM start and via \"Run retention policy now\"."
+
+msgid "Automation broken"
+msgstr "Automation broken"
+
+msgid "Automation untested"
+msgstr "Automation untested"
+
+msgid "Available"
+msgstr "Available"
+
+msgid "Available, unverified"
+msgstr "Available, unverified"
+
+msgid "BIOS compatible"
+msgstr "BIOS compatible"
+
+msgid "BIOS only"
+msgstr "BIOS only"
+
+msgid "BIOS tested"
+msgstr "BIOS tested"
+
+msgid "BSD"
+msgstr "BSD"
+
+msgid "Back up key to keyring"
+msgstr "Back up key to keyring"
+
+msgid "Backup"
+msgstr "Backup"
+
+msgid "Backup server"
+msgstr "Backup server"
+
+msgid "Bare metal"
+msgstr "Bare metal"
+
+msgid "Base system"
+msgstr "Base system"
+
+msgid "Basic"
+msgstr "Basic"
+
+msgid "BeOS"
+msgstr "BeOS"
+
+msgid "Bearer token (optional)"
+msgstr "Bearer token (optional)"
+
+msgid "Beginner friendly"
+msgstr "Beginner friendly"
+
+msgid "Beginner pick"
+msgstr "Beginner pick"
+
+msgid "Beta"
+msgstr "Beta"
+
+msgid "Binary"
+msgstr "Binary"
+
+msgid "Binary (command -v probe)"
+msgstr "Binary (command -v probe)"
+
+msgid "Binary distribution"
+msgstr "Binary distribution"
+
+msgid "Black/white colours for low vision"
+msgstr "Black/white colours for low vision"
+
+msgid "BlackArch"
+msgstr "BlackArch"
+
+msgid "Bliss OS"
+msgstr "Bliss OS"
+
+msgid "Boot failure"
+msgstr "Boot failure"
+
+msgid "Boot manager"
+msgstr "Boot manager"
+
+msgid "Boot repair"
+msgstr "Boot repair"
+
+msgid "Bootable utility"
+msgstr "Bootable utility"
+
+msgid "Boots a ready system — the image is the installed OS, nothing to set up."
+msgstr "Boots a ready system — the image is the installed OS, nothing to set up."
+
+msgid "Boots successfully"
+msgstr "Boots successfully"
+
+msgid "Bridge interface"
+msgstr "Bridge interface"
+
+msgid "Bridged interface…"
+msgstr "Bridged interface…"
+
+msgid "Broken link"
+msgstr "Broken link"
+
+msgid "Browse disk (offline)…"
+msgstr "Browse disk (offline)…"
+
+msgid "Btrfs"
+msgstr "Btrfs"
+
+msgid "Budgie"
+msgstr "Budgie"
+
+msgid "Buildroot"
+msgstr "Buildroot"
+
+msgid "Buildroot-based"
+msgstr "Buildroot-based"
+
+msgid "COSMIC"
+msgstr "COSMIC"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "CPU above 95%"
+msgstr "CPU above 95%"
+
+msgid "CPUs: {0}"
+msgstr "CPUs: {0}"
+
+msgid "CPU{0}"
+msgstr "CPU{0}"
+
+msgid "CachyOS"
+msgstr "CachyOS"
+
+msgid "Calculate Linux"
+msgstr "Calculate Linux"
+
+msgid "Cancelled — {0} file(s) saved to {1}"
+msgstr "Cancelled — {0} file(s) saved to {1}"
+
+msgid "Cannot read screenshot"
+msgstr "Cannot read screenshot"
+
+msgid "Card view"
+msgstr "Card view"
+
+msgid "Catalan"
+msgstr "Catalan"
+
+msgid "Catalog default"
+msgstr "Catalog default"
+
+msgid "Catalogue filters"
+msgstr "Catalogue filters"
+
+msgid "Catalogue metadata"
+msgstr "Catalogue metadata"
+
+msgid "CentOS"
+msgstr "CentOS"
+
+msgid "CentOS Stream"
+msgstr "CentOS Stream"
+
+msgid "Certificates deleted — they will be re-created on the next start"
+msgstr "Certificates deleted — they will be re-created on the next start"
+
+msgid "Changed"
+msgstr "Changed"
+
+msgid "Changes apply on the next boot; TPM state lives in the VM directory and resetting it breaks encrypted guest data."
+msgstr "Changes apply on the next boot; TPM state lives in the VM directory and resetting it breaks encrypted guest data."
+
+msgid "Check Diagnostics and Evidence for details, then Resume if the failure is transient."
+msgstr "Check Diagnostics and Evidence for details, then Resume if the failure is transient."
+
+msgid "Check disk"
+msgstr "Check disk"
+
+msgid "Check guest tools"
+msgstr "Check guest tools"
+
+msgid "Checking host swtpm…"
+msgstr "Checking host swtpm…"
+
+msgid "Checksum"
+msgstr "Checksum"
+
+msgid "Checksum mismatch"
+msgstr "Checksum mismatch"
+
+msgid "Checksum verified"
+msgstr "Checksum verified"
+
+msgid "Children"
+msgstr "Children"
+
+msgid "Chinese"
+msgstr "Chinese"
+
+msgid "Choose download folder"
+msgstr "Choose download folder"
+
+msgid "Choose location…"
+msgstr "Choose location…"
+
+msgid "ChromeOS interface"
+msgstr "ChromeOS interface"
+
+msgid "Chromebook"
+msgstr "Chromebook"
+
+msgid "ChromiumOS"
+msgstr "ChromiumOS"
+
+msgid "ChromiumOS-based"
+msgstr "ChromiumOS-based"
+
+msgid "Cinnamon"
+msgstr "Cinnamon"
+
+msgid "Clear"
+msgstr "Clear"
+
+msgid "Clear stored password"
+msgstr "Clear stored password"
+
+msgid "Clipboard working"
+msgstr "Clipboard working"
+
+msgid "Clone lab — {0}"
+msgstr "Clone lab — {0}"
+
+msgid "Clone lab…"
+msgstr "Clone lab…"
+
+msgid "Cloud"
+msgstr "Cloud"
+
+msgid "Cloud Administrators"
+msgstr "Cloud Administrators"
+
+msgid "Cloud Instances"
+msgstr "Cloud Instances"
+
+msgid "Cloud image"
+msgstr "Cloud image"
+
+msgid "Cloud image format"
+msgstr "Cloud image format"
+
+msgid "Cloud platform"
+msgstr "Cloud platform"
+
+msgid "Command (runs in guest over SSH)"
+msgstr "Command (runs in guest over SSH)"
+
+msgid "Command (runs in the guest)"
+msgstr "Command (runs in the guest)"
+
+msgid "Commands ({0})"
+msgstr "Commands ({0})"
+
+msgid "Commercial"
+msgstr "Commercial"
+
+msgid "Community"
+msgstr "Community"
+
+msgid "Community favorite"
+msgstr "Community favorite"
+
+msgid "Community maintained"
+msgstr "Community maintained"
+
+msgid "Community source"
+msgstr "Community source"
+
+msgid "Compartmentalization"
+msgstr "Compartmentalization"
+
+msgid "Compress the qcow2 image at create time — smaller disk at a small CPU cost (zstd recommended). Applies when the image is created."
+msgstr "Compress the qcow2 image at create time — smaller disk at a small CPU cost (zstd recommended). Applies when the image is created."
+
+msgid "Compressed image"
+msgstr "Compressed image"
+
+msgid "Configuration"
+msgstr "Configuration"
+
+msgid "Configuration history"
+msgstr "Configuration history"
+
+msgid "Configuration history — {0}"
+msgstr "Configuration history — {0}"
+
+msgid "Configure snapshot policy…"
+msgstr "Configure snapshot policy…"
+
+msgid "Configured for LUKS — applies when the disk image is created; it is not encrypted yet."
+msgstr "Configured for LUKS — applies when the disk image is created; it is not encrypted yet."
+
+msgid "Configured — ignored while access is the local unix socket."
+msgstr "Configured — ignored while access is the local unix socket."
+
+msgid "Configured — the per-VM CA and server cert are generated under {0} on first start."
+msgstr "Configured — the per-VM CA and server cert are generated under {0} on first start."
+
+msgid "Configured — type to replace"
+msgstr "Configured — type to replace"
+
+msgid "Configures the display manager (gdm/sddm/lightdm) or Windows autologon so the VM opens on a desktop, not a login screen"
+msgstr "Configures the display manager (gdm/sddm/lightdm) or Windows autologon so the VM opens on a desktop, not a login screen"
+
+msgid "Confirm PIN"
+msgstr "Confirm PIN"
+
+msgid "Connect command copied"
+msgstr "Connect command copied"
+
+msgid "Connected — {0} line(s)"
+msgstr "Connected — {0} line(s)"
+
+msgid "Connection and credentials accepted"
+msgstr "Connection and credentials accepted"
+
+msgid "Console offline"
+msgstr "Console offline"
+
+msgid "Console preview in the machine list (refreshed while running)"
+msgstr "Console preview in the machine list (refreshed while running)"
+
+msgid "Container host"
+msgstr "Container host"
+
+msgid "Container image"
+msgstr "Container image"
+
+msgid "Container native"
+msgstr "Container native"
+
+msgid "Contains (optional substring)"
+msgstr "Contains (optional substring)"
+
+msgid "Contract schema {0} is not supported by this build (expected {1}). Update quickemu or Quickgui."
+msgstr "Contract schema {0} is not supported by this build (expected {1}). Update quickemu or Quickgui."
+
+msgid "Contract schema {0} — fully supported by this build."
+msgstr "Contract schema {0} — fully supported by this build."
+
+msgid "Copies all data — no dependency on the source"
+msgstr "Copies all data — no dependency on the source"
+
+msgid "Copy as Markdown"
+msgstr "Copy as Markdown"
+
+msgid "Copy connect command"
+msgstr "Copy connect command"
+
+msgid "Copy diff"
+msgstr "Copy diff"
+
+msgid "Copy install command"
+msgstr "Copy install command"
+
+msgid "Copy output"
+msgstr "Copy output"
+
+msgid "Copy {0} port"
+msgstr "Copy {0} port"
+
+msgid "CorePure64"
+msgstr "CorePure64"
+
+msgid "Cores"
+msgstr "Cores"
+
+msgid "Couch Gaming"
+msgstr "Couch Gaming"
+
+msgid "Could not write to the selected pool. Please check the permissions."
+msgstr "Could not write to the selected pool. Please check the permissions."
+
+msgid "Counts reflect the other filters. Zero means no matching metadata, not incompatibility."
+msgstr "Counts reflect the other filters. Zero means no matching metadata, not incompatibility."
+
+msgid "Create or download a machine"
+msgstr "Create or download a machine"
+
+msgid "Creates an independent VM whose disk contains the snapshot state. The original machine and snapshot are not modified."
+msgstr "Creates an independent VM whose disk contains the snapshot state. The original machine and snapshot are not modified."
+
+msgid "Creates {0}-1 … {0}-N as linked clones sharing the source disk image."
+msgstr "Creates {0}-1 … {0}-N as linked clones sharing the source disk image."
+
+msgid "Creative work"
+msgstr "Creative work"
+
+msgid "Ctrl+Alt+G"
+msgstr "Ctrl+Alt+G"
+
+msgid "Custom desktop"
+msgstr "Custom desktop"
+
+msgid "Custom post-install check"
+msgstr "Custom post-install check"
+
+msgid "Custom thumbnail…"
+msgstr "Custom thumbnail…"
+
+msgid "DOS"
+msgstr "DOS"
+
+msgid "Daily use"
+msgstr "Daily use"
+
+msgid "Data recovery"
+msgstr "Data recovery"
+
+msgid "Debian"
+msgstr "Debian"
+
+msgid "Debian Edu"
+msgstr "Debian Edu"
+
+msgid "Debian-based"
+msgstr "Debian-based"
+
+msgid "Declarative configuration"
+msgstr "Declarative configuration"
+
+msgid "Declared capacity only — use Resize disk in the machine menu to grow the real image."
+msgstr "Declared capacity only — use Resize disk in the machine menu to grow the real image."
+
+msgid "Declared vars are exported inside the guest commands; values resolve from the runner environment (keyring), never from this profile."
+msgstr "Declared vars are exported inside the guest commands; values resolve from the runner environment (keyring), never from this profile."
+
+msgid "Deepin Desktop"
+msgstr "Deepin Desktop"
+
+msgid "Default"
+msgstr "Default"
+
+msgid "Default CPU cores"
+msgstr "Default CPU cores"
+
+msgid "Default disk size"
+msgstr "Default disk size"
+
+msgid "Default memory"
+msgstr "Default memory"
+
+msgid "Default profile"
+msgstr "Default profile"
+
+msgid "Delete branch ({0} snapshots)"
+msgstr "Delete branch ({0} snapshots)"
+
+msgid "Delete branch at {0}?"
+msgstr "Delete branch at {0}?"
+
+msgid "Delete {0}?"
+msgstr "Delete {0}?"
+
+msgid "Deprecated entry"
+msgstr "Deprecated entry"
+
+msgid "Descriptive tags are curated. Unknown or untested does not mean broken. Architecture declarations describe the system, not every release."
+msgstr "Descriptive tags are curated. Unknown or untested does not mean broken. Architecture declarations describe the system, not every release."
+
+msgid "Designers"
+msgstr "Designers"
+
+msgid "Desktop"
+msgstr "Desktop"
+
+msgid "Desktop & office"
+msgstr "Desktop & office"
+
+msgid "Desktop agnostic"
+msgstr "Desktop agnostic"
+
+msgid "Desktop environment"
+msgstr "Desktop environment"
+
+msgid "Destination pool"
+msgstr "Destination pool"
+
+msgid "Destroy"
+msgstr "Destroy"
+
+msgid "Destroy network"
+msgstr "Destroy network"
+
+msgid "Destroy network?"
+msgstr "Destroy network?"
+
+msgid "Detect on this host"
+msgstr "Detect on this host"
+
+msgid "Detected Quickemu installation — tap to check compatibility"
+msgstr "Detected Quickemu installation — tap to check compatibility"
+
+msgid "Development"
+msgstr "Development"
+
+msgid "Development build"
+msgstr "Development build"
+
+msgid "Device pixels (1:1 physical)"
+msgstr "Device pixels (1:1 physical)"
+
+msgid "Devops Engineers"
+msgstr "Devops Engineers"
+
+msgid "Devuan"
+msgstr "Devuan"
+
+msgid "Diagnostics has the full tool and feature matrix."
+msgstr "Diagnostics has the full tool and feature matrix."
+
+msgid "Digital forensics"
+msgstr "Digital forensics"
+
+msgid "Directory"
+msgstr "Directory"
+
+msgid "Directory paths cannot contain spaces"
+msgstr "Directory paths cannot contain spaces"
+
+msgid "Disable policy"
+msgstr "Disable policy"
+
+msgid "Disabled (default)"
+msgstr "Disabled (default)"
+
+msgid "Disabled — no virtual TPM."
+msgstr "Disabled — no virtual TPM."
+
+msgid "Disabled — remote SPICE endpoints serve cleartext channels."
+msgstr "Disabled — remote SPICE endpoints serve cleartext channels."
+
+msgid "Disabled — the guest boots unsigned."
+msgstr "Disabled — the guest boots unsigned."
+
+msgid "Discard TOML edits?"
+msgstr "Discard TOML edits?"
+
+msgid "Disconnected (none)"
+msgstr "Disconnected (none)"
+
+msgid "Discontinued"
+msgstr "Discontinued"
+
+msgid "Disk (e.g. 64G)"
+msgstr "Disk (e.g. 64G)"
+
+msgid "Disk I/O error"
+msgstr "Disk I/O error"
+
+msgid "Disk I/O error on {0} — tap to reopen the connection"
+msgstr "Disk I/O error on {0} — tap to reopen the connection"
+
+msgid "Disk cloning"
+msgstr "Disk cloning"
+
+msgid "Disk compression"
+msgstr "Disk compression"
+
+msgid "Disk contents — {0}"
+msgstr "Disk contents — {0}"
+
+msgid "Disk encryption"
+msgstr "Disk encryption"
+
+msgid "Disk image"
+msgstr "Disk image"
+
+msgid "Disk key rotated."
+msgstr "Disk key rotated."
+
+msgid "Disk only"
+msgstr "Disk only"
+
+msgid "Disk preallocation"
+msgstr "Disk preallocation"
+
+msgid "Disk read"
+msgstr "Disk read"
+
+msgid "Disk repair"
+msgstr "Disk repair"
+
+msgid "Disk write"
+msgstr "Disk write"
+
+msgid "Display working"
+msgstr "Display working"
+
+msgid "Done"
+msgstr "Done"
+
+msgid "Download & launch installer"
+msgstr "Download & launch installer"
+
+msgid "Download URL"
+msgstr "Download URL"
+
+msgid "Download authentication required"
+msgstr "Download authentication required"
+
+msgid "Download failed verification — the file was discarded."
+msgstr "Download failed verification — the file was discarded."
+
+msgid "Download failed — check your internet connection."
+msgstr "Download failed — check your internet connection."
+
+msgid "Download failed — try again later."
+msgstr "Download failed — try again later."
+
+msgid "Download size (bytes)"
+msgstr "Download size (bytes)"
+
+msgid "Download status"
+msgstr "Download status"
+
+msgid "Download untested"
+msgstr "Download untested"
+
+msgid "Download update"
+msgstr "Download update"
+
+msgid "Download {0} selected"
+msgstr "Download {0} selected"
+
+msgid "Downloads an OS image (typically 2–6 GB), allocates a {0} disk and runs an unattended install — usually 5–20 minutes."
+msgstr "Downloads an OS image (typically 2–6 GB), allocates a {0} disk and runs an unattended install — usually 5–20 minutes."
+
+msgid "Downloads and virtual machines will not work until it is installed. See Diagnostics for fix steps."
+msgstr "Downloads and virtual machines will not work until it is installed. See Diagnostics for fix steps."
+
+msgid "DragonFly BSD"
+msgstr "DragonFly BSD"
+
+msgid "Drop a disk image, .conf or exported archive here"
+msgstr "Drop a disk image, .conf or exported archive here"
+
+msgid "Drop files to send them to the guest"
+msgstr "Drop files to send them to the guest"
+
+msgid "Duplicate"
+msgstr "Duplicate"
+
+msgid "EFI (default)"
+msgstr "EFI (default)"
+
+msgid "EFI tested"
+msgstr "EFI tested"
+
+msgid "Edge computing"
+msgstr "Edge computing"
+
+msgid "Edit"
+msgstr "Edit"
+
+msgid "Edit TOML"
+msgstr "Edit TOML"
+
+msgid "Edit description"
+msgstr "Edit description"
+
+msgid "Edit profile TOML"
+msgstr "Edit profile TOML"
+
+msgid "Editorial"
+msgstr "Editorial"
+
+msgid "Education"
+msgstr "Education"
+
+msgid "Embedded"
+msgstr "Embedded"
+
+msgid "Embedded Devices"
+msgstr "Embedded Devices"
+
+msgid "Empty directory"
+msgstr "Empty directory"
+
+msgid "Enable"
+msgstr "Enable"
+
+msgid "Enable write mode?"
+msgstr "Enable write mode?"
+
+msgid "Enabled but boot is not EFI — Secure Boot requires UEFI firmware."
+msgstr "Enabled but boot is not EFI — Secure Boot requires UEFI firmware."
+
+msgid "Enabled but swtpm is missing on the host — install the swtpm package."
+msgstr "Enabled but swtpm is missing on the host — install the swtpm package."
+
+msgid "Enabled but the server cert expired on {0} — delete {1} to regenerate it on the next start."
+msgstr "Enabled but the server cert expired on {0} — delete {1} to regenerate it on the next start."
+
+msgid "Enabled — cert in {0}, but its validity is unreadable."
+msgstr "Enabled — cert in {0}, but its validity is unreadable."
+
+msgid "Enabled — checking certificate validity…"
+msgstr "Enabled — checking certificate validity…"
+
+msgid "Enabled — every channel is TLS and the server cert is valid until {0}."
+msgstr "Enabled — every channel is TLS and the server cert is valid until {0}."
+
+msgid "Enabled — signed boot chain enforced."
+msgstr "Enabled — signed boot chain enforced."
+
+msgid "Enabled — virtual TPM persists per VM."
+msgstr "Enabled — virtual TPM persists per VM."
+
+msgid "Enables the slirp IPv6 stack (fec0::/64 with DHCPv6/SLAAC) on user or restrict networking. Bridge and passt modes already reach IPv6 through the host and ignore this toggle."
+msgstr "Enables the slirp IPv6 stack (fec0::/64 with DHCPv6/SLAAC) on user or restrict networking. Bridge and passt modes already reach IPv6 through the host and ignore this toggle."
+
+msgid "Encrypts every SPICE channel with a per-VM certificate: the launcher generates a private CA plus server cert under <vm>/tls on first start (keys are 0600). Only applies to TCP access — remote or an explicit bind address; it is ignored on the local unix socket. Connect with spicy --spice-ca-file <vm>/tls/ca-cert.pem."
+msgstr "Encrypts every SPICE channel with a per-VM certificate: the launcher generates a private CA plus server cert under <vm>/tls on first start (keys are 0600). Only applies to TCP access — remote or an explicit bind address; it is ignored on the local unix socket. Connect with spicy --spice-ca-file <vm>/tls/ca-cert.pem."
+
+msgid "End of support"
+msgstr "End of support"
+
+msgid "EndeavourOS"
+msgstr "EndeavourOS"
+
+msgid "Endpoint (host[:port])"
+msgstr "Endpoint (host[:port])"
+
+msgid "Engineers"
+msgstr "Engineers"
+
+msgid "English only"
+msgstr "English only"
+
+msgid "Enlightenment"
+msgstr "Enlightenment"
+
+msgid "Enter an 802.1Q VLAN ID between 1 and 4094"
+msgstr "Enter an 802.1Q VLAN ID between 1 and 4094"
+
+msgid "Enterprise"
+msgstr "Enterprise"
+
+msgid "Enthusiasts"
+msgstr "Enthusiasts"
+
+msgid "Evaluation"
+msgstr "Evaluation"
+
+msgid "Every disk needs an image path"
+msgstr "Every disk needs an image path"
+
+msgid "Every shared directory needs a mount tag"
+msgstr "Every shared directory needs a mount tag"
+
+msgid "Every {0} min"
+msgstr "Every {0} min"
+
+msgid "Evidence"
+msgstr "Evidence"
+
+msgid "Evidence and scope"
+msgstr "Evidence and scope"
+
+msgid "Exit fullscreen when the keyboard is not grabbed"
+msgstr "Exit fullscreen when the keyboard is not grabbed"
+
+msgid "Expands the atomic stack for the named target — tool: installed+runnable; service: running+enabled+no-restart-loop; daemon: both; web-service: service+listening+responds; mount: mounted+writable."
+msgstr "Expands the atomic stack for the named target — tool: installed+runnable; service: running+enabled+no-restart-loop; daemon: both; web-service: service+listening+responds; mount: mounted+writable."
+
+msgid "Expands the engine-side catalogue graph — host probes first (vm-running → ssh-port-open), then the SSH checks. Declared names that collide with generated ones fail validation."
+msgstr "Expands the engine-side catalogue graph — host probes first (vm-running → ssh-port-open), then the SSH checks. Declared names that collide with generated ones fail validation."
+
+msgid "Expect (optional substring)"
+msgstr "Expect (optional substring)"
+
+msgid "Expect (snapshot name)"
+msgstr "Expect (snapshot name)"
+
+msgid "Expected address substring (optional)"
+msgstr "Expected address substring (optional)"
+
+msgid "Expected state"
+msgstr "Expected state"
+
+msgid "Expected value substring (optional)"
+msgstr "Expected value substring (optional)"
+
+msgid "Expected version substring (optional)"
+msgstr "Expected version substring (optional)"
+
+msgid "Experience level"
+msgstr "Experience level"
+
+msgid "Experimental Quickemu support"
+msgstr "Experimental Quickemu support"
+
+msgid "Experimental project"
+msgstr "Experimental project"
+
+msgid "Expert"
+msgstr "Expert"
+
+msgid "Export CSV"
+msgstr "Export CSV"
+
+msgid "Export JSON"
+msgstr "Export JSON"
+
+msgid "Export activity history"
+msgstr "Export activity history"
+
+msgid "Export as OVA"
+msgstr "Export as OVA"
+
+msgid "Export as new VM"
+msgstr "Export as new VM"
+
+msgid "Export history"
+msgstr "Export history"
+
+msgid "Export metrics"
+msgstr "Export metrics"
+
+msgid "Export profile TOML"
+msgstr "Export profile TOML"
+
+msgid "Export snapshot {0} as a new VM"
+msgstr "Export snapshot {0} as a new VM"
+
+msgid "Extra NICs after the primary one: user, restrict, passt or bridge:<iface> per row, with an optional MAC each. Changes apply on the next boot."
+msgstr "Extra NICs after the primary one: user, restrict, passt or bridge:<iface> per row, with an optional MAC each. Changes apply on the next boot."
+
+msgid "Extra guest users"
+msgstr "Extra guest users"
+
+msgid "Extra users ({0})"
+msgstr "Extra users ({0})"
+
+msgid "Extract {0} selected"
+msgstr "Extract {0} selected"
+
+msgid "F11"
+msgstr "F11"
+
+msgid "Failed disks reopened"
+msgstr "Failed disks reopened"
+
+msgid "Failed to upload {0} file(s)"
+msgstr "Failed to upload {0} file(s)"
+
+msgid "Fails when the journal holds error-level entries inside the window."
+msgstr "Fails when the journal holds error-level entries inside the window."
+
+msgid "Families"
+msgstr "Families"
+
+msgid "Family"
+msgstr "Family"
+
+msgid "Fatdog64"
+msgstr "Fatdog64"
+
+msgid "Featured"
+msgstr "Featured"
+
+msgid "Fedora"
+msgstr "Fedora"
+
+msgid "Fedora CoreOS"
+msgstr "Fedora CoreOS"
+
+msgid "Fedora-based"
+msgstr "Fedora-based"
+
+msgid "Files to copy ({0})"
+msgstr "Files to copy ({0})"
+
+msgid "Files to copy into the guest"
+msgstr "Files to copy into the guest"
+
+msgid "Filesystem"
+msgstr "Filesystem"
+
+msgid "Filter"
+msgstr "Filter"
+
+msgid "Filter output…"
+msgstr "Filter output…"
+
+msgid "Filter runs…"
+msgstr "Filter runs…"
+
+msgid "Firewall"
+msgstr "Firewall"
+
+msgid "Firmware image"
+msgstr "Firmware image"
+
+msgid "Firmware tools"
+msgstr "Firmware tools"
+
+msgid "First boot successful"
+msgstr "First boot successful"
+
+msgid "First-boot setup"
+msgstr "First-boot setup"
+
+msgid "Fixed release"
+msgstr "Fixed release"
+
+msgid "Fluxbox"
+msgstr "Fluxbox"
+
+msgid "Folder name"
+msgstr "Folder name"
+
+msgid "Follow output"
+msgstr "Follow output"
+
+msgid "For content creators"
+msgstr "For content creators"
+
+msgid "For developers"
+msgstr "For developers"
+
+msgid "For enterprise users"
+msgstr "For enterprise users"
+
+msgid "For gamers"
+msgstr "For gamers"
+
+msgid "For home users"
+msgstr "For home users"
+
+msgid "For security professionals"
+msgstr "For security professionals"
+
+msgid "For students"
+msgstr "For students"
+
+msgid "For system administrators"
+msgstr "For system administrators"
+
+msgid "For teachers"
+msgstr "For teachers"
+
+msgid "Force now"
+msgstr "Force now"
+
+msgid "Forensic Analysts"
+msgstr "Forensic Analysts"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Format must be qcow2, raw, vmdk, vdi, vhdx or img"
+msgstr "Format must be qcow2, raw, vmdk, vdi, vhdx or img"
+
+msgid "Found on disk but not on PATH — the app cannot run it until it is."
+msgstr "Found on disk but not on PATH — the app cannot run it until it is."
+
+msgid "Free after resize: {0}"
+msgstr "Free after resize: {0}"
+
+msgid "Free software"
+msgstr "Free software"
+
+msgid "Free space on host: {0}"
+msgstr "Free space on host: {0}"
+
+msgid "Free-form notes for this machine"
+msgstr "Free-form notes for this machine"
+
+msgid "FreeBSD"
+msgstr "FreeBSD"
+
+msgid "FreeBSD-based"
+msgstr "FreeBSD-based"
+
+msgid "FreeDOS"
+msgstr "FreeDOS"
+
+msgid "Freely redistributable"
+msgstr "Freely redistributable"
+
+msgid "Freestanding OS"
+msgstr "Freestanding OS"
+
+msgid "Freeware"
+msgstr "Freeware"
+
+msgid "French"
+msgstr "French"
+
+msgid "From scratch"
+msgstr "From scratch"
+
+msgid "Full"
+msgstr "Full"
+
+msgid "Full clone (independent)"
+msgstr "Full clone (independent)"
+
+msgid "Full quickprovision schema — fields without a form control (provision.files, provision.commands…) go here"
+msgstr "Full quickprovision schema — fields without a form control (provision.files, provision.commands…) go here"
+
+msgid "Full-disk encryption"
+msgstr "Full-disk encryption"
+
+msgid "Fully unattended — no interaction needed until the VM is sealed."
+msgstr "Fully unattended — no interaction needed until the VM is sealed."
+
+msgid "Funtoo Linux"
+msgstr "Funtoo Linux"
+
+msgid "GNOME"
+msgstr "GNOME"
+
+msgid "GNU Hurd"
+msgstr "GNU Hurd"
+
+msgid "Gamescope"
+msgstr "Gamescope"
+
+msgid "Gaming"
+msgstr "Gaming"
+
+msgid "Garuda Linux"
+msgstr "Garuda Linux"
+
+msgid "Gemini, Claude and Devin keys — stored in the keyring and injected into provision runs that declare them"
+msgstr "Gemini, Claude and Devin keys — stored in the keyring and injected into provision runs that declare them"
+
+msgid "General purpose"
+msgstr "General purpose"
+
+msgid "Gentoo"
+msgstr "Gentoo"
+
+msgid "Gentoo-based"
+msgstr "Gentoo-based"
+
+msgid "German"
+msgstr "German"
+
+msgid "Get started"
+msgstr "Get started"
+
+msgid "GhostBSD"
+msgstr "GhostBSD"
+
+msgid "Google Cloud"
+msgstr "Google Cloud"
+
+msgid "Graphical installer"
+msgstr "Graphical installer"
+
+msgid "Grid view"
+msgstr "Grid view"
+
+msgid "Group actions"
+msgstr "Group actions"
+
+msgid "Guest DPI"
+msgstr "Guest DPI"
+
+msgid "Guest DPI: {0}"
+msgstr "Guest DPI: {0}"
+
+msgid "Guest DPI…"
+msgstr "Guest DPI…"
+
+msgid "Guest agent must be running in the VM."
+msgstr "Guest agent must be running in the VM."
+
+msgid "Guest agent not available"
+msgstr "Guest agent not available"
+
+msgid "Guest agent working"
+msgstr "Guest agent working"
+
+msgid "Guest auto-resize: off"
+msgstr "Guest auto-resize: off"
+
+msgid "Guest auto-resize: on"
+msgstr "Guest auto-resize: on"
+
+msgid "Guest destination directory"
+msgstr "Guest destination directory"
+
+msgid "Guest disks"
+msgstr "Guest disks"
+
+msgid "Guest families (empty = all)"
+msgstr "Guest families (empty = all)"
+
+msgid "Guest families: {0}"
+msgstr "Guest families: {0}"
+
+msgid "Guest families: {0} — not applicable to {1}"
+msgstr "Guest families: {0} — not applicable to {1}"
+
+msgid "Guest files — {0}"
+msgstr "Guest files — {0}"
+
+msgid "Guest files…"
+msgstr "Guest files…"
+
+msgid "Guest load"
+msgstr "Guest load"
+
+msgid "Guest memory"
+msgstr "Guest memory"
+
+msgid "Guest monitors"
+msgstr "Guest monitors"
+
+msgid "Guest path (absolute)"
+msgstr "Guest path (absolute)"
+
+msgid "Guest processes"
+msgstr "Guest processes"
+
+msgid "Guest user"
+msgstr "Guest user"
+
+msgid "Guest-managed (off)"
+msgstr "Guest-managed (off)"
+
+msgid "Guix System"
+msgstr "Guix System"
+
+msgid "Haiku"
+msgstr "Haiku"
+
+msgid "Haiku desktop"
+msgstr "Haiku desktop"
+
+msgid "Hardened"
+msgstr "Hardened"
+
+msgid "HardenedBSD"
+msgstr "HardenedBSD"
+
+msgid "Hardware acceleration required"
+msgstr "Hardware acceleration required"
+
+msgid "Hardware diagnostics"
+msgstr "Hardware diagnostics"
+
+msgid "Headless"
+msgstr "Headless"
+
+msgid "Health check"
+msgstr "Health check"
+
+msgid "Help Desk"
+msgstr "Help Desk"
+
+msgid "Hidden"
+msgstr "Hidden"
+
+msgid "Hide run"
+msgstr "Hide run"
+
+msgid "High CPU"
+msgstr "High CPU"
+
+msgid "High contrast theme"
+msgstr "High contrast theme"
+
+msgid "High memory"
+msgstr "High memory"
+
+msgid "Historical"
+msgstr "Historical"
+
+msgid "History exported to {0}"
+msgstr "History exported to {0}"
+
+msgid "Hobbyists"
+msgstr "Hobbyists"
+
+msgid "Home server"
+msgstr "Home server"
+
+msgid "Homelab"
+msgstr "Homelab"
+
+msgid "Host (empty = 127.0.0.1)"
+msgstr "Host (empty = 127.0.0.1)"
+
+msgid "Host activity"
+msgstr "Host activity"
+
+msgid "Host directory"
+msgstr "Host directory"
+
+msgid "Host display scale: ×{0}"
+msgstr "Host display scale: ×{0}"
+
+msgid "Host env vars to forward (comma separated — e.g. GEMINI_API_KEY)"
+msgstr "Host env vars to forward (comma separated — e.g. GEMINI_API_KEY)"
+
+msgid "Host is using this NIC — passthrough drops host connectivity"
+msgstr "Host is using this NIC — passthrough drops host connectivity"
+
+msgid "Host path (source)"
+msgstr "Host path (source)"
+
+msgid "Host resource problem (SSH keypair or free port) — check the Diagnostics page and retry."
+msgstr "Host resource problem (SSH keypair or free port) — check the Diagnostics page and retry."
+
+msgid "Host-side: a sealed manifest.json under .quickprovision/ proves the install finished."
+msgstr "Host-side: a sealed manifest.json under .quickprovision/ proves the install finished."
+
+msgid "Host-side: negotiates QMP on the VM socket and issues guest-ping — no SSH needed."
+msgstr "Host-side: negotiates QMP on the VM socket and issues guest-ping — no SSH needed."
+
+msgid "Host-side: pidfile + kill -0 — proves the QEMU process is alive, no SSH needed."
+msgstr "Host-side: pidfile + kill -0 — proves the QEMU process is alive, no SSH needed."
+
+msgid "Host-side: proves the QMP monitor answers the handshake even when the guest agent is down."
+msgstr "Host-side: proves the QMP monitor answers the handshake even when the guest agent is down."
+
+msgid "Host-side: qemu-img snapshot -l on the conf disk — expect names the snapshot to find."
+msgstr "Host-side: qemu-img snapshot -l on the conf disk — expect names the snapshot to find."
+
+msgid "Hostname to resolve"
+msgstr "Hostname to resolve"
+
+msgid "How many clones"
+msgstr "How many clones"
+
+msgid "Hyper-V"
+msgstr "Hyper-V"
+
+msgid "Hypervisor"
+msgstr "Hypervisor"
+
+msgid "Hypervisor OS"
+msgstr "Hypervisor OS"
+
+msgid "Hyprland"
+msgstr "Hyprland"
+
+msgid "IBM Z"
+msgstr "IBM Z"
+
+msgid "IMG"
+msgstr "IMG"
+
+msgid "IOMMU group also holds {0} on host drivers — they cross together"
+msgstr "IOMMU group also holds {0} on host drivers — they cross together"
+
+msgid "IPv6 (user networking)"
+msgstr "IPv6 (user networking)"
+
+msgid "IPv6 prefix (optional)"
+msgstr "IPv6 prefix (optional)"
+
+msgid "ISO"
+msgstr "ISO"
+
+msgid "Identity file (optional)"
+msgstr "Identity file (optional)"
+
+msgid "If the unattended install fails, hand over to the installer UI instead of aborting"
+msgstr "If the unattended install fails, hand over to the installer UI instead of aborting"
+
+msgid "Ignition"
+msgstr "Ignition"
+
+msgid "Image format"
+msgstr "Image format"
+
+msgid "Image-based updates"
+msgstr "Image-based updates"
+
+msgid "Immutable"
+msgstr "Immutable"
+
+msgid "Immutable system"
+msgstr "Immutable system"
+
+msgid "Import appliance"
+msgstr "Import appliance"
+
+msgid "Import into pool"
+msgstr "Import into pool"
+
+msgid "Import profile TOML"
+msgstr "Import profile TOML"
+
+msgid "Importing a file overwrites the TOML you edited by hand."
+msgstr "Importing a file overwrites the TOML you edited by hand."
+
+msgid "In use"
+msgstr "In use"
+
+msgid "Inactive"
+msgstr "Inactive"
+
+msgid "Incident Responders"
+msgstr "Incident Responders"
+
+msgid "Incident response"
+msgstr "Incident response"
+
+msgid "Include cloud-init seed"
+msgstr "Include cloud-init seed"
+
+msgid "Independent OS"
+msgstr "Independent OS"
+
+msgid "Independent distribution"
+msgstr "Independent distribution"
+
+msgid "Install"
+msgstr "Install"
+
+msgid "Install failure"
+msgstr "Install failure"
+
+msgid "Install guest tools"
+msgstr "Install guest tools"
+
+msgid "Install guest tools?"
+msgstr "Install guest tools?"
+
+msgid "Install timeout (min)"
+msgstr "Install timeout (min)"
+
+msgid "Installation"
+msgstr "Installation"
+
+msgid "Installation and image"
+msgstr "Installation and image"
+
+msgid "Installation media"
+msgstr "Installation media"
+
+msgid "Installed: {0}\nLatest: {1} (beta)"
+msgstr "Installed: {0}\nLatest: {1} (beta)"
+
+msgid "Installer"
+msgstr "Installer"
+
+msgid "Installs spice-vdagent and qemu-guest-agent with the guest package manager (apt, dnf, pacman, apk or zypper). Needs network access inside the guest."
+msgstr "Installs spice-vdagent and qemu-guest-agent with the guest package manager (apt, dnf, pacman, apk or zypper). Needs network access inside the guest."
+
+msgid "Installs successfully"
+msgstr "Installs successfully"
+
+msgid "Instructions (human review — never executed)"
+msgstr "Instructions (human review — never executed)"
+
+msgid "Integrity FAILED — {0}/{1} files bad or missing"
+msgstr "Integrity FAILED — {0}/{1} files bad or missing"
+
+msgid "Integrity OK — {0}/{1} files match SHA256SUMS"
+msgstr "Integrity OK — {0}/{1} files match SHA256SUMS"
+
+msgid "Integrity check unavailable"
+msgstr "Integrity check unavailable"
+
+msgid "Intel Mac"
+msgstr "Intel Mac"
+
+msgid "Intermediate"
+msgstr "Intermediate"
+
+msgid "Internal segment (VM↔VM only)…"
+msgstr "Internal segment (VM↔VM only)…"
+
+msgid "Internal segment name"
+msgstr "Internal segment name"
+
+msgid "Internal segments need a name (internal:name)"
+msgstr "Internal segments need a name (internal:name)"
+
+msgid "Interval (minutes)"
+msgstr "Interval (minutes)"
+
+msgid "Invalid signature"
+msgstr "Invalid signature"
+
+msgid "IoT"
+msgstr "IoT"
+
+msgid "Isolated user network (restrict)"
+msgstr "Isolated user network (restrict)"
+
+msgid "Isolation"
+msgstr "Isolation"
+
+msgid "It Support"
+msgstr "It Support"
+
+msgid "Japanese"
+msgstr "Japanese"
+
+msgid "Journal unit (optional)"
+msgstr "Journal unit (optional)"
+
+msgid "KDE Plasma"
+msgstr "KDE Plasma"
+
+msgid "KVM"
+msgstr "KVM"
+
+msgid "KVM tested"
+msgstr "KVM tested"
+
+msgid "Kali Linux"
+msgstr "Kali Linux"
+
+msgid "Keep"
+msgstr "Keep"
+
+msgid "Kernel knob (sysctl -n)"
+msgstr "Kernel knob (sysctl -n)"
+
+msgid "Kernel parameters (sysctl)"
+msgstr "Kernel parameters (sysctl)"
+
+msgid "Kernel/init changes — the engine reboots the guest and re-dials SSH before continuing"
+msgstr "Kernel/init changes — the engine reboots the guest and re-dials SSH before continuing"
+
+msgid "Key (e.g. fs.inotify.max_user_watches)"
+msgstr "Key (e.g. fs.inotify.max_user_watches)"
+
+msgid "Key backed up to the system keyring — repeat after each rotation"
+msgstr "Key backed up to the system keyring — repeat after each rotation"
+
+msgid "Key restored to {0}"
+msgstr "Key restored to {0}"
+
+msgid "Keyboard layout"
+msgstr "Keyboard layout"
+
+msgid "Keyring backup failed"
+msgstr "Keyring backup failed"
+
+msgid "Kickstart"
+msgstr "Kickstart"
+
+msgid "Kiosk"
+msgstr "Kiosk"
+
+msgid "Kiosk interface"
+msgstr "Kiosk interface"
+
+msgid "Knoppix"
+msgstr "Knoppix"
+
+msgid "Known issues"
+msgstr "Known issues"
+
+msgid "Korean"
+msgstr "Korean"
+
+msgid "Kubernetes"
+msgstr "Kubernetes"
+
+msgid "Kubernetes Administrators"
+msgstr "Kubernetes Administrators"
+
+msgid "Kubuntu"
+msgstr "Kubuntu"
+
+msgid "LTS"
+msgstr "LTS"
+
+msgid "LUKS encrypted — key file {0} (losing it loses the disk)."
+msgstr "LUKS encrypted — key file {0} (losing it loses the disk)."
+
+msgid "LUKS-encrypt the qcow2 image at create time. The key is a 0600 <disk>.key file next to the image — losing it loses the disk. Requires qcow2; ignored once the image exists."
+msgstr "LUKS-encrypt the qcow2 image at create time. The key is a 0600 <disk>.key file next to the image — losing it loses the disk. Requires qcow2; ignored once the image exists."
+
+msgid "LVM"
+msgstr "LVM"
+
+msgid "LXDE"
+msgstr "LXDE"
+
+msgid "LXQt"
+msgstr "LXQt"
+
+msgid "Laptop"
+msgstr "Laptop"
+
+msgid "Large Enterprise"
+msgstr "Large Enterprise"
+
+msgid "Last check failed — {0}"
+msgstr "Last check failed — {0}"
+
+msgid "Last check: contract {0} — compatible"
+msgstr "Last check: contract {0} — compatible"
+
+msgid "Last check: contract {0} — incompatible"
+msgstr "Last check: contract {0} — incompatible"
+
+msgid "Last check: no contract schema"
+msgstr "Last check: no contract schema"
+
+msgid "Last check: up to date"
+msgstr "Last check: up to date"
+
+msgid "Last check: {0} available"
+msgstr "Last check: {0} available"
+
+msgid "Last known console frame"
+msgstr "Last known console frame"
+
+msgid "Last run"
+msgstr "Last run"
+
+msgid "Last run: {0}"
+msgstr "Last run: {0}"
+
+msgid "Last used"
+msgstr "Last used"
+
+msgid "Launch Quickgui at login"
+msgstr "Launch Quickgui at login"
+
+msgid "Law Enforcement"
+msgstr "Law Enforcement"
+
+msgid "Legacy CPU"
+msgstr "Legacy CPU"
+
+msgid "Legacy Hardware Users"
+msgstr "Legacy Hardware Users"
+
+msgid "Legacy entry"
+msgstr "Legacy entry"
+
+msgid "Legacy hardware"
+msgstr "Legacy hardware"
+
+msgid "Less secure than key-only auth"
+msgstr "Less secure than key-only auth"
+
+msgid "Less than {0} would remain free on the host."
+msgstr "Less than {0} would remain free on the host."
+
+msgid "Letters, digits, - and _ only"
+msgstr "Letters, digits, - and _ only"
+
+msgid "Letters, digits, dot, dash, underscore only"
+msgstr "Letters, digits, dot, dash, underscore only"
+
+msgid "Library directories scanned for machines — extra pools plus the working directory."
+msgstr "Library directories scanned for machines — extra pools plus the working directory."
+
+msgid "Licensing"
+msgstr "Licensing"
+
+msgid "Lightweight"
+msgstr "Lightweight"
+
+msgid "Likely webcam"
+msgstr "Likely webcam"
+
+msgid "LineageOS"
+msgstr "LineageOS"
+
+msgid "Linked clone (fast)"
+msgstr "Linked clone (fast)"
+
+msgid "Linked clones stay next to their backing disk"
+msgstr "Linked clones stay next to their backing disk"
+
+msgid "Linux"
+msgstr "Linux"
+
+msgid "Linux From Scratch-based"
+msgstr "Linux From Scratch-based"
+
+msgid "Linux Knowledge Required"
+msgstr "Linux Knowledge Required"
+
+msgid "Linux Mint"
+msgstr "Linux Mint"
+
+msgid "List view"
+msgstr "List view"
+
+msgid "Literal password detected — prefer password_env so the secret never lands in the profile file"
+msgstr "Literal password detected — prefer password_env so the secret never lands in the profile file"
+
+msgid "Live session"
+msgstr "Live session"
+
+msgid "Live thumbnails"
+msgstr "Live thumbnails"
+
+msgid "Live with installer"
+msgstr "Live with installer"
+
+msgid "Loading"
+msgstr "Loading"
+
+msgid "Local (default)"
+msgstr "Local (default)"
+
+msgid "Local listening port"
+msgstr "Local listening port"
+
+msgid "Lock with PIN"
+msgstr "Lock with PIN"
+
+msgid "Lock {0}"
+msgstr "Lock {0}"
+
+msgid "Log straight into the desktop"
+msgstr "Log straight into the desktop"
+
+msgid "Lomiri"
+msgstr "Lomiri"
+
+msgid "Long-term support"
+msgstr "Long-term support"
+
+msgid "LoongArch64"
+msgstr "LoongArch64"
+
+msgid "Low memory"
+msgstr "Low memory"
+
+msgid "Lubuntu"
+msgstr "Lubuntu"
+
+msgid "MAC (optional)"
+msgstr "MAC (optional)"
+
+msgid "MATE"
+msgstr "MATE"
+
+msgid "MINIX"
+msgstr "MINIX"
+
+msgid "MIPS"
+msgstr "MIPS"
+
+msgid "MIPS64"
+msgstr "MIPS64"
+
+msgid "MX Linux"
+msgstr "MX Linux"
+
+msgid "Mac"
+msgstr "Mac"
+
+msgid "Machines installed recently"
+msgstr "Machines installed recently"
+
+msgid "Mageia"
+msgstr "Mageia"
+
+msgid "Mail server"
+msgstr "Mail server"
+
+msgid "Maintained"
+msgstr "Maintained"
+
+msgid "Maintenance mode"
+msgstr "Maintenance mode"
+
+msgid "Malware analysis"
+msgstr "Malware analysis"
+
+msgid "Manage"
+msgstr "Manage"
+
+msgid "Manage VMs on another host via quickemu-api — endpoint and token"
+msgstr "Manage VMs on another host via quickemu-api — endpoint and token"
+
+msgid "Managed host-only network (qenet)…"
+msgstr "Managed host-only network (qenet)…"
+
+msgid "Managed network name"
+msgstr "Managed network name"
+
+msgid "Managed networks"
+msgstr "Managed networks"
+
+msgid "Managed networks need a name (qenet:name)"
+msgstr "Managed networks need a name (qenet:name)"
+
+msgid "Mandriva"
+msgstr "Mandriva"
+
+msgid "Mandriva-based"
+msgstr "Mandriva-based"
+
+msgid "Manjaro"
+msgstr "Manjaro"
+
+msgid "Manual download"
+msgstr "Manual download"
+
+msgid "Manual install"
+msgstr "Manual install"
+
+msgid "Manual installation"
+msgstr "Manual installation"
+
+msgid "Mark as template"
+msgstr "Mark as template"
+
+msgid "Mark rejected"
+msgstr "Mark rejected"
+
+msgid "Mark reviewed"
+msgstr "Mark reviewed"
+
+msgid "Match host (×{0})"
+msgstr "Match host (×{0})"
+
+msgid "Maximum with current free space: {0}"
+msgstr "Maximum with current free space: {0}"
+
+msgid "Media center"
+msgstr "Media center"
+
+msgid "Mem {0}"
+msgstr "Mem {0}"
+
+msgid "Memory (balloon)"
+msgstr "Memory (balloon)"
+
+msgid "Memory above 90% of allocation"
+msgstr "Memory above 90% of allocation"
+
+msgid "Memory test"
+msgstr "Memory test"
+
+msgid "Memory: {0} MiB"
+msgstr "Memory: {0} MiB"
+
+msgid "Metadata incomplete"
+msgstr "Metadata incomplete"
+
+msgid "Metric"
+msgstr "Metric"
+
+msgid "Microsoft Azure"
+msgstr "Microsoft Azure"
+
+msgid "Minimal"
+msgstr "Minimal"
+
+msgid "Minimum CPU cores"
+msgstr "Minimum CPU cores"
+
+msgid "Minimum RAM (MiB)"
+msgstr "Minimum RAM (MiB)"
+
+msgid "Minimum disk (GiB)"
+msgstr "Minimum disk (GiB)"
+
+msgid "Miracle WM"
+msgstr "Miracle WM"
+
+msgid "Mirror source"
+msgstr "Mirror source"
+
+msgid "Missing checksum"
+msgstr "Missing checksum"
+
+msgid "Missing signature"
+msgstr "Missing signature"
+
+msgid "Missing virtualization backend"
+msgstr "Missing virtualization backend"
+
+msgid "Missing — required for virtual machines to work."
+msgstr "Missing — required for virtual machines to work."
+
+msgid "Mixed licensing"
+msgstr "Mixed licensing"
+
+msgid "Mobile"
+msgstr "Mobile"
+
+msgid "Mobile Users"
+msgstr "Mobile Users"
+
+msgid "Mode"
+msgstr "Mode"
+
+msgid "Mode (opt.)"
+msgstr "Mode (opt.)"
+
+msgid "Modern hardware required"
+msgstr "Modern hardware required"
+
+msgid "Moksha"
+msgstr "Moksha"
+
+msgid "Monitor setup…"
+msgstr "Monitor setup…"
+
+msgid "Monitoring"
+msgstr "Monitoring"
+
+msgid "Mount tag"
+msgstr "Mount tag"
+
+msgid "Mountpoint"
+msgstr "Mountpoint"
+
+msgid "Move down"
+msgstr "Move down"
+
+msgid "Move up"
+msgstr "Move up"
+
+msgid "Multilingual"
+msgstr "Multilingual"
+
+msgid "Multimedia"
+msgstr "Multimedia"
+
+msgid "Multiple architectures"
+msgstr "Multiple architectures"
+
+msgid "Multiple desktops"
+msgstr "Multiple desktops"
+
+msgid "Musicians"
+msgstr "Musicians"
+
+msgid "NAS"
+msgstr "NAS"
+
+msgid "Name (event/log identity)"
+msgstr "Name (event/log identity)"
+
+msgid "Name is required"
+msgstr "Name is required"
+
+msgid "Name is unchanged or already used"
+msgstr "Name is unchanged or already used"
+
+msgid "Name prefix"
+msgstr "Name prefix"
+
+msgid "Needs (comma-separated earlier check names)"
+msgstr "Needs (comma-separated earlier check names)"
+
+msgid "Needs a password above — key-only auth otherwise"
+msgstr "Needs a password above — key-only auth otherwise"
+
+msgid "Needs attention"
+msgstr "Needs attention"
+
+msgid "Needs only the qcow2 overlay (a few MB); reads share {0} — deleting or moving it breaks the clone."
+msgstr "Needs only the qcow2 overlay (a few MB); reads share {0} — deleting or moving it breaks the clone."
+
+msgid "Needs review"
+msgstr "Needs review"
+
+msgid "Needs the libguestfs tools (virt-ls, virt-copy-out) — install the libguestfs-tools package and try again."
+msgstr "Needs the libguestfs tools (virt-ls, virt-copy-out) — install the libguestfs-tools package and try again."
+
+msgid "Needs ≈{0} of free space (source size)"
+msgstr "Needs ≈{0} of free space (source size)"
+
+msgid "Needs ≈{0}, only {1} free on the host"
+msgstr "Needs ≈{0}, only {1} free on the host"
+
+msgid "Needs ≈{0}; {1} free on the host"
+msgstr "Needs ≈{0}; {1} free on the host"
+
+msgid "Net RX"
+msgstr "Net RX"
+
+msgid "Net TX"
+msgstr "Net TX"
+
+msgid "NetBSD"
+msgstr "NetBSD"
+
+msgid "NetBSD-based"
+msgstr "NetBSD-based"
+
+msgid "Netboot"
+msgstr "Netboot"
+
+msgid "Network Administrators"
+msgstr "Network Administrators"
+
+msgid "Network appliance"
+msgstr "Network appliance"
+
+msgid "Network boot"
+msgstr "Network boot"
+
+msgid "Network installer"
+msgstr "Network installer"
+
+msgid "Network name"
+msgstr "Network name"
+
+msgid "Network security"
+msgstr "Network security"
+
+msgid "Network working"
+msgstr "Network working"
+
+msgid "Network: NAT"
+msgstr "Network: NAT"
+
+msgid "Network: bridged"
+msgstr "Network: bridged"
+
+msgid "Networking Knowledge Required"
+msgstr "Networking Knowledge Required"
+
+msgid "New VM from template"
+msgstr "New VM from template"
+
+msgid "New folder"
+msgstr "New folder"
+
+msgid "New folder in {0}"
+msgstr "New folder in {0}"
+
+msgid "New managed network"
+msgstr "New managed network"
+
+msgid "New name"
+msgstr "New name"
+
+msgid "New network"
+msgstr "New network"
+
+msgid "New profile"
+msgstr "New profile"
+
+msgid "New profile…"
+msgstr "New profile…"
+
+msgid "Nightly"
+msgstr "Nightly"
+
+msgid "NixOS"
+msgstr "NixOS"
+
+msgid "NixOS-based"
+msgstr "NixOS-based"
+
+msgid "No"
+msgstr "No"
+
+msgid "No IOMMU groups detected — GPU passthrough requires VT-d (Intel) or AMD-Vi enabled in the firmware."
+msgstr "No IOMMU groups detected — GPU passthrough requires VT-d (Intel) or AMD-Vi enabled in the firmware."
+
+msgid "No SHA256SUMS manifest in this run — it may predate integrity sealing or failed before sealing."
+msgstr "No SHA256SUMS manifest in this run — it may predate integrity sealing or failed before sealing."
+
+msgid "No Technical Knowledge Required"
+msgstr "No Technical Knowledge Required"
+
+msgid "No USB devices found — is lsusb installed?"
+msgstr "No USB devices found — is lsusb installed?"
+
+msgid "No VMs found in the working directory — enter a name or .conf path below."
+msgstr "No VMs found in the working directory — enter a name or .conf path below."
+
+msgid "No X11 outputs — Wayland guests manage monitors themselves"
+msgstr "No X11 outputs — Wayland guests manage monitors themselves"
+
+msgid "No automation runs yet — results will appear here."
+msgstr "No automation runs yet — results will appear here."
+
+msgid "No commands — provisioning stops at packages/services/files"
+msgstr "No commands — provisioning stops at packages/services/files"
+
+msgid "No credentials: set an SSH private key file or a password in the Identity section — attach cannot use the ephemeral run key."
+msgstr "No credentials: set an SSH private key file or a password in the Identity section — attach cannot use the ephemeral run key."
+
+msgid "No downloadable package for this install method — use the releases page."
+msgstr "No downloadable package for this install method — use the releases page."
+
+msgid "No editions"
+msgstr "No editions"
+
+msgid "No extra users — only the identity account above is created"
+msgstr "No extra users — only the identity account above is created"
+
+msgid "No files — the guest gets packages, services and commands only"
+msgstr "No files — the guest gets packages, services and commands only"
+
+msgid "No installation required"
+msgstr "No installation required"
+
+msgid "No key changes — only comments or whitespace."
+msgstr "No key changes — only comments or whitespace."
+
+msgid "No keyring backup found for this disk"
+msgstr "No keyring backup found for this disk"
+
+msgid "No keyring or encrypted vault available — keys cannot be saved on this host."
+msgstr "No keyring or encrypted vault available — keys cannot be saved on this host."
+
+msgid "No lines match the filter"
+msgstr "No lines match the filter"
+
+msgid "No managed networks"
+msgstr "No managed networks"
+
+msgid "No other VM is on \"{0}\" yet — give the same segment name to another VM to link them."
+msgstr "No other VM is on \"{0}\" yet — give the same segment name to another VM to link them."
+
+msgid "No parameters — the guest keeps the image defaults"
+msgstr "No parameters — the guest keeps the image defaults"
+
+msgid "No passthrough devices found — is lspci installed?"
+msgstr "No passthrough devices found — is lspci installed?"
+
+msgid "No recorded changes yet — every configuration write is logged here with its previous value."
+msgstr "No recorded changes yet — every configuration write is logged here with its previous value."
+
+msgid "No results"
+msgstr "No results"
+
+msgid "No results match the current filters."
+msgstr "No results match the current filters."
+
+msgid "No serial output yet"
+msgstr "No serial output yet"
+
+msgid "No supported package manager found in the guest"
+msgstr "No supported package manager found in the guest"
+
+msgid "No supported viewer (spicy, remote-viewer) was found on this host — install one, for example: sudo apt install spice-client-gtk3. Tools marked \"not installed\" will fail at launch; check Diagnostics."
+msgstr "No supported viewer (spicy, remote-viewer) was found on this host — install one, for example: sudo apt install spice-client-gtk3. Tools marked \"not installed\" will fail at launch; check Diagnostics."
+
+msgid "NomadBSD"
+msgstr "NomadBSD"
+
+msgid "None (default)"
+msgstr "None (default)"
+
+msgid "Not a valid PPM screenshot"
+msgstr "Not a valid PPM screenshot"
+
+msgid "Not encrypted — the disk reads as plain qcow2."
+msgstr "Not encrypted — the disk reads as plain qcow2."
+
+msgid "Not enough free space on the host"
+msgstr "Not enough free space on the host"
+
+msgid "Not reported"
+msgstr "Not reported"
+
+msgid "Not set"
+msgstr "Not set"
+
+msgid "Notes"
+msgstr "Notes"
+
+msgid "Notes — {0}"
+msgstr "Notes — {0}"
+
+msgid "Nothing resumable was found — start a new run instead."
+msgstr "Nothing resumable was found — start a new run instead."
+
+msgid "Nothing to select here yet."
+msgstr "Nothing to select here yet."
+
+msgid "OS/2"
+msgstr "OS/2"
+
+msgid "OSINT"
+msgstr "OSINT"
+
+msgid "OSTree"
+msgstr "OSTree"
+
+msgid "OVA"
+msgstr "OVA"
+
+msgid "Off (default)"
+msgstr "Off (default)"
+
+msgid "Official source"
+msgstr "Official source"
+
+msgid "Offline disk browsing"
+msgstr "Offline disk browsing"
+
+msgid "Offline installer"
+msgstr "Offline installer"
+
+msgid "Offline — showing saved history"
+msgstr "Offline — showing saved history"
+
+msgid "Older quickemu read bridge= for bridged networking. Prefer Network mode → Bridged on new backends; keep both only for mixed-version hosts."
+msgstr "Older quickemu read bridge= for bridged networking. Prefer Network mode → Bridged on new backends; keep both only for mixed-version hosts."
+
+msgid "OmniOS"
+msgstr "OmniOS"
+
+msgid "On \"{0}\": {1}"
+msgstr "On \"{0}\": {1}"
+
+msgid "On (default)"
+msgstr "On (default)"
+
+msgid "Op"
+msgstr "Op"
+
+msgid "Open"
+msgstr "Open"
+
+msgid "Open Activity"
+msgstr "Open Activity"
+
+msgid "Open Automation"
+msgstr "Open Automation"
+
+msgid "Open Diagnostics for the serial/seed tails, then Resume — the run continues at the failed step."
+msgstr "Open Diagnostics for the serial/seed tails, then Resume — the run continues at the failed step."
+
+msgid "Open activity"
+msgstr "Open activity"
+
+msgid "Open artifacts folder"
+msgstr "Open artifacts folder"
+
+msgid "Open as GitHub issue"
+msgstr "Open as GitHub issue"
+
+msgid "Open firmware settings"
+msgstr "Open firmware settings"
+
+msgid "Open its console"
+msgstr "Open its console"
+
+msgid "Open releases page"
+msgstr "Open releases page"
+
+msgid "Open source"
+msgstr "Open source"
+
+msgid "OpenBSD"
+msgstr "OpenBSD"
+
+msgid "OpenBSD-based"
+msgstr "OpenBSD-based"
+
+msgid "OpenIndiana"
+msgstr "OpenIndiana"
+
+msgid "OpenRC"
+msgstr "OpenRC"
+
+msgid "OpenStack"
+msgstr "OpenStack"
+
+msgid "OpenWrt"
+msgstr "OpenWrt"
+
+msgid "Openbox"
+msgstr "Openbox"
+
+msgid "Openmandriva"
+msgstr "Openmandriva"
+
+msgid "Operating system study"
+msgstr "Operating system study"
+
+msgid "Operations waiting for your input or retry decision"
+msgstr "Operations waiting for your input or retry decision"
+
+msgid "Optional extra directories shared via virtiofs (quickemu 5.0+). The guest mounts each share by its tag, for example: sudo mount -t virtiofs <tag> /mnt"
+msgstr "Optional extra directories shared via virtiofs (quickemu 5.0+). The guest mounts each share by its tag, for example: sudo mount -t virtiofs <tag> /mnt"
+
+msgid "Or pick a pool"
+msgstr "Or pick a pool"
+
+msgid "Oracle Linux"
+msgstr "Oracle Linux"
+
+msgid "Other"
+msgstr "Other"
+
+msgid "Other files"
+msgstr "Other files"
+
+msgid "Output copied to clipboard"
+msgstr "Output copied to clipboard"
+
+msgid "Overrides the built-in fec0::/64 slirp prefix, for example fd00::/64. Implies IPv6 — the toggle does not need to be on. User/restrict modes only."
+msgstr "Overrides the built-in fec0::/64 slirp prefix, for example fd00::/64. Implies IPv6 — the toggle does not need to be on. User/restrict modes only."
+
+msgid "Owner"
+msgstr "Owner"
+
+msgid "PC"
+msgstr "PC"
+
+msgid "PCI address of a GPU or NIC dedicated to the guest, for example 0000:01:00.0. Requires VFIO/IOMMU set up on the host."
+msgstr "PCI address of a GPU or NIC dedicated to the guest, for example 0000:01:00.0. Requires VFIO/IOMMU set up on the host."
+
+msgid "PIN"
+msgstr "PIN"
+
+msgid "PINs do not match"
+msgstr "PINs do not match"
+
+msgid "PXE"
+msgstr "PXE"
+
+msgid "Package manager"
+msgstr "Package manager"
+
+msgid "Package name"
+msgstr "Package name"
+
+msgid "Pantheon"
+msgstr "Pantheon"
+
+msgid "Parabola"
+msgstr "Parabola"
+
+msgid "Partially unattended"
+msgstr "Partially unattended"
+
+msgid "Partitioning"
+msgstr "Partitioning"
+
+msgid "Partitioning Knowledge Required"
+msgstr "Partitioning Knowledge Required"
+
+msgid "Passthrough devices on this host"
+msgstr "Passthrough devices on this host"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Password (optional)"
+msgstr "Password (optional)"
+
+msgid "Password (saved)"
+msgstr "Password (saved)"
+
+msgid "Password env var"
+msgstr "Password env var"
+
+msgid "Password recovery"
+msgstr "Password recovery"
+
+msgid "Passwordless sudo"
+msgstr "Passwordless sudo"
+
+msgid "Path"
+msgstr "Path"
+
+msgid "Pause all"
+msgstr "Pause all"
+
+msgid "Pause recording"
+msgstr "Pause recording"
+
+msgid "Pauses running machines after this many minutes below ~1% CPU — Disabled by default"
+msgstr "Pauses running machines after this many minutes below ~1% CPU — Disabled by default"
+
+msgid "Pclinuxos"
+msgstr "Pclinuxos"
+
+msgid "Pending"
+msgstr "Pending"
+
+msgid "Pending changes"
+msgstr "Pending changes"
+
+msgid "Pending until restart — saved port_forwards apply at the next launch."
+msgstr "Pending until restart — saved port_forwards apply at the next launch."
+
+msgid "Penetration Testers"
+msgstr "Penetration Testers"
+
+msgid "Pentesting"
+msgstr "Pentesting"
+
+msgid "Pentoo"
+msgstr "Pentoo"
+
+msgid "Personal Users"
+msgstr "Personal Users"
+
+msgid "Phosh"
+msgstr "Phosh"
+
+msgid "Pick a file"
+msgstr "Pick a file"
+
+msgid "Pick a thumbnail image"
+msgstr "Pick a thumbnail image"
+
+msgid "Pick an identity file"
+msgstr "Pick an identity file"
+
+msgid "Pick an operating system and a version to continue"
+msgstr "Pick an operating system and a version to continue"
+
+msgid "Pick an operating system and a version, or import an existing image."
+msgstr "Pick an operating system and a version, or import an existing image."
+
+msgid "Pick where machines live"
+msgstr "Pick where machines live"
+
+msgid "Plan 9"
+msgstr "Plan 9"
+
+msgid "Plasma Mobile"
+msgstr "Plasma Mobile"
+
+msgid "Poll run status"
+msgstr "Poll run status"
+
+msgid "Pop!_OS"
+msgstr "Pop!_OS"
+
+msgid "Popular"
+msgstr "Popular"
+
+msgid "Port"
+msgstr "Port"
+
+msgid "Port (0 = 80)"
+msgstr "Port (0 = 80)"
+
+msgid "Port (0 = SSH)"
+msgstr "Port (0 = SSH)"
+
+msgid "Portable"
+msgstr "Portable"
+
+msgid "Porteus"
+msgstr "Porteus"
+
+msgid "Portuguese"
+msgstr "Portuguese"
+
+msgid "Possible duplicate"
+msgstr "Possible duplicate"
+
+msgid "Power Users"
+msgstr "Power Users"
+
+msgid "PowerPC"
+msgstr "PowerPC"
+
+msgid "PowerPC 64"
+msgstr "PowerPC 64"
+
+msgid "PowerPC 64 LE"
+msgstr "PowerPC 64 LE"
+
+msgid "Preinstalled image"
+msgstr "Preinstalled image"
+
+msgid "Preseed"
+msgstr "Preseed"
+
+msgid "Presence atom — installs the binary via the package manager when absent."
+msgstr "Presence atom — installs the binary via the package manager when absent."
+
+msgid "Preset"
+msgstr "Preset"
+
+msgid "Preview"
+msgstr "Preview"
+
+msgid "Preview changes"
+msgstr "Preview changes"
+
+msgid "Primary School Students"
+msgstr "Primary School Students"
+
+msgid "PrimeOS"
+msgstr "PrimeOS"
+
+msgid "Privacy"
+msgstr "Privacy"
+
+msgid "Privacy Users"
+msgstr "Privacy Users"
+
+msgid "Private host-only network with DHCP (quickemu-net); VMs on the same name reach each other and the host."
+msgstr "Private host-only network with DHCP (quickemu-net); VMs on the same name reach each other and the host."
+
+msgid "Private host-only networks with DHCP (qenet) — create, destroy and health check"
+msgstr "Private host-only networks with DHCP (qenet) — create, destroy and health check"
+
+msgid "Probe URL (optional)"
+msgstr "Probe URL (optional)"
+
+msgid "Problem"
+msgstr "Problem"
+
+msgid "Process pattern (pgrep -f)"
+msgstr "Process pattern (pgrep -f)"
+
+msgid "Product key required"
+msgstr "Product key required"
+
+msgid "Production"
+msgstr "Production"
+
+msgid "Profile name"
+msgstr "Profile name"
+
+msgid "Profile saved to {0}"
+msgstr "Profile saved to {0}"
+
+msgid "Programming Knowledge Required"
+msgstr "Programming Knowledge Required"
+
+msgid "Project status"
+msgstr "Project status"
+
+msgid "Proprietary"
+msgstr "Proprietary"
+
+msgid "Protect it"
+msgstr "Protect it"
+
+msgid "Prototype"
+msgstr "Prototype"
+
+msgid "Provision file"
+msgstr "Provision file"
+
+msgid "Provisioning"
+msgstr "Provisioning"
+
+msgid "Provisioning command"
+msgstr "Provisioning command"
+
+msgid "Provisioning commands"
+msgstr "Provisioning commands"
+
+msgid "Provisioning is re-applied every {0} min to catch drift"
+msgstr "Provisioning is re-applied every {0} min to catch drift"
+
+msgid "Proxmox"
+msgstr "Proxmox"
+
+msgid "Publication date"
+msgstr "Publication date"
+
+msgid "Puppy Linux"
+msgstr "Puppy Linux"
+
+msgid "Purpose"
+msgstr "Purpose"
+
+msgid "QCOW2"
+msgstr "QCOW2"
+
+msgid "QEMU"
+msgstr "QEMU"
+
+msgid "QEMU Guest Agent"
+msgstr "QEMU Guest Agent"
+
+msgid "Qtile"
+msgstr "Qtile"
+
+msgid "Quick start"
+msgstr "Quick start"
+
+msgid "Quickemu compatibility"
+msgstr "Quickemu compatibility"
+
+msgid "Quickemu forwards both TCP and UDP on all host interfaces. Only available with user NAT/restricted networking. Saved rules apply at next launch; use \"Apply port forwards\" on a running machine for a live reload — rules it cannot apply stay pending, never shown as active."
+msgstr "Quickemu forwards both TCP and UDP on all host interfaces. Only available with user NAT/restricted networking. Saved rules apply at next launch; use \"Apply port forwards\" on a running machine for a live reload — rules it cannot apply stay pending, never shown as active."
+
+msgid "Quit anyway"
+msgstr "Quit anyway"
+
+msgid "RAM state {0}"
+msgstr "RAM state {0}"
+
+msgid "RAW"
+msgstr "RAW"
+
+msgid "RHEL"
+msgstr "RHEL"
+
+msgid "RHEL-based"
+msgstr "RHEL-based"
+
+msgid "RISC-V 64"
+msgstr "RISC-V 64"
+
+msgid "Raspberry Pi"
+msgstr "Raspberry Pi"
+
+msgid "Re-apply"
+msgstr "Re-apply"
+
+msgid "Re-apply provisioning"
+msgstr "Re-apply provisioning"
+
+msgid "Re-apply provisioning?"
+msgstr "Re-apply provisioning?"
+
+msgid "Re-verify every (min, 0 = once)"
+msgstr "Re-verify every (min, 0 = once)"
+
+msgid "ReactOS"
+msgstr "ReactOS"
+
+msgid "Read-only root"
+msgstr "Read-only root"
+
+msgid "Read-only — enable write mode"
+msgstr "Read-only — enable write mode"
+
+msgid "Ready"
+msgstr "Ready"
+
+msgid "Ready with warnings"
+msgstr "Ready with warnings"
+
+msgid "Reboot after this command"
+msgstr "Reboot after this command"
+
+msgid "Recently updated"
+msgstr "Recently updated"
+
+msgid "Recommended"
+msgstr "Recommended"
+
+msgid "Recommended RAM (MiB)"
+msgstr "Recommended RAM (MiB)"
+
+msgid "Recommended disk (GiB)"
+msgstr "Recommended disk (GiB)"
+
+msgid "Reconnect failed — the endpoint may still be down"
+msgstr "Reconnect failed — the endpoint may still be down"
+
+msgid "Record console to GIF"
+msgstr "Record console to GIF"
+
+msgid "Recording format"
+msgstr "Recording format"
+
+msgid "Recovery"
+msgstr "Recovery"
+
+msgid "Red Teamers"
+msgstr "Red Teamers"
+
+msgid "Redistribution restricted"
+msgstr "Redistribution restricted"
+
+msgid "Redox"
+msgstr "Redox"
+
+msgid "Refresh status"
+msgstr "Refresh status"
+
+msgid "Regenerate"
+msgstr "Regenerate"
+
+msgid "Regenerate SPICE certificates"
+msgstr "Regenerate SPICE certificates"
+
+msgid "Regenerate certificates"
+msgstr "Regenerate certificates"
+
+msgid "Regional Use"
+msgstr "Regional Use"
+
+msgid "Regional distribution"
+msgstr "Regional distribution"
+
+msgid "Registration required"
+msgstr "Registration required"
+
+msgid "Release keyboard input from the guest"
+msgstr "Release keyboard input from the guest"
+
+msgid "Release model"
+msgstr "Release model"
+
+msgid "Remix OS"
+msgstr "Remix OS"
+
+msgid "Remote API"
+msgstr "Remote API"
+
+msgid "Remove directory"
+msgstr "Remove directory"
+
+msgid "Remove disk"
+msgstr "Remove disk"
+
+msgid "Remove interface"
+msgstr "Remove interface"
+
+msgid "Remove pool"
+msgstr "Remove pool"
+
+msgid "Remove pool from the library"
+msgstr "Remove pool from the library"
+
+msgid "Remove pool?"
+msgstr "Remove pool?"
+
+msgid "Remove scheduled command"
+msgstr "Remove scheduled command"
+
+msgid "Remove share"
+msgstr "Remove share"
+
+msgid "Removed"
+msgstr "Removed"
+
+msgid "Removed upstream"
+msgstr "Removed upstream"
+
+msgid "Removes this snapshot and {0} descendant(s). This cannot be undone."
+msgstr "Removes this snapshot and {0} descendant(s). This cannot be undone."
+
+msgid "Removing a pool only hides it — its files stay on disk untouched. The library shows machines from every registered pool."
+msgstr "Removing a pool only hides it — its files stay on disk untouched. The library shows machines from every registered pool."
+
+msgid "Rename snapshot"
+msgstr "Rename snapshot"
+
+msgid "Rename {0}"
+msgstr "Rename {0}"
+
+msgid "Repair as"
+msgstr "Repair as"
+
+msgid "Repair command"
+msgstr "Repair command"
+
+msgid "Repair disk"
+msgstr "Repair disk"
+
+msgid "Repair level"
+msgstr "Repair level"
+
+msgid "Repair risk"
+msgstr "Repair risk"
+
+msgid "Replace TOML edits?"
+msgstr "Replace TOML edits?"
+
+msgid "Report a problem"
+msgstr "Report a problem"
+
+msgid "Report copied — paste it into the issue body"
+msgstr "Report copied — paste it into the issue body"
+
+msgid "Report saved"
+msgstr "Report saved"
+
+msgid "Report saved to {0}"
+msgstr "Report saved to {0}"
+
+msgid "Reproducible"
+msgstr "Reproducible"
+
+msgid "Requires a paused VM in the selection"
+msgstr "Requires a paused VM in the selection"
+
+msgid "Requires a running VM in the selection"
+msgstr "Requires a running VM in the selection"
+
+msgid "Requires interaction — the run downloads the image and opens the installer window; you finish the setup by hand. No provisioning, verify or sealed snapshot."
+msgstr "Requires interaction — the run downloads the image and opens the installer window; you finish the setup by hand. No provisioning, verify or sealed snapshot."
+
+msgid "Rescue"
+msgstr "Rescue"
+
+msgid "Research Grade"
+msgstr "Research Grade"
+
+msgid "Research OS"
+msgstr "Research OS"
+
+msgid "Researchers"
+msgstr "Researchers"
+
+msgid "Reset thumbnail"
+msgstr "Reset thumbnail"
+
+msgid "Resource intensive"
+msgstr "Resource intensive"
+
+msgid "Resource requirements"
+msgstr "Resource requirements"
+
+msgid "Restore key from keyring"
+msgstr "Restore key from keyring"
+
+msgid "Resumable"
+msgstr "Resumable"
+
+msgid "Resume all"
+msgstr "Resume all"
+
+msgid "Resume recording"
+msgstr "Resume recording"
+
+msgid "Retries"
+msgstr "Retries"
+
+msgid "Retro Gamers"
+msgstr "Retro Gamers"
+
+msgid "Retry all ({0})"
+msgstr "Retry all ({0})"
+
+msgid "Reveal source"
+msgstr "Reveal source"
+
+msgid "Reverse engineering"
+msgstr "Reverse engineering"
+
+msgid "Review diagnostics"
+msgstr "Review diagnostics"
+
+msgid "Risky pattern(s): {0}"
+msgstr "Risky pattern(s): {0}"
+
+msgid "Rocky Linux"
+msgstr "Rocky Linux"
+
+msgid "Rolling release"
+msgstr "Rolling release"
+
+msgid "Rosa Linux"
+msgstr "Rosa Linux"
+
+msgid "Rotate"
+msgstr "Rotate"
+
+msgid "Rotate disk key"
+msgstr "Rotate disk key"
+
+msgid "Router"
+msgstr "Router"
+
+msgid "RouterOS"
+msgstr "RouterOS"
+
+msgid "Run `quickemu-api --listen 0.0.0.0:8490 --token …` on the host, or tunnel it: ssh -L 8490:127.0.0.1:8490 host"
+msgstr "Run `quickemu-api --listen 0.0.0.0:8490 --token …` on the host, or tunnel it: ssh -L 8490:127.0.0.1:8490 host"
+
+msgid "Run as (account name — empty = SSH user)"
+msgstr "Run as (account name — empty = SSH user)"
+
+msgid "Run {0}: {1}"
+msgstr "Run {0}: {1}"
+
+msgid "Runs `{0}` in the guest over SSH"
+msgstr "Runs `{0}` in the guest over SSH"
+
+msgid "Runs `{0}` in the guest over SSH and expects \"{1}\""
+msgstr "Runs `{0}` in the guest over SSH and expects \"{1}\""
+
+msgid "Runs found on this machine"
+msgstr "Runs found on this machine"
+
+msgid "Runs provision + verify on an already-installed VM — no install, no seal, the VM keeps running."
+msgstr "Runs provision + verify on an already-installed VM — no install, no seal, the VM keeps running."
+
+msgid "Runs safe-confirm and privileged-confirm repairs without asking; manual-only repairs are still only reported"
+msgstr "Runs safe-confirm and privileged-confirm repairs without asking; manual-only repairs are still only reported"
+
+msgid "Russian"
+msgstr "Russian"
+
+msgid "SAN"
+msgstr "SAN"
+
+msgid "SELinux"
+msgstr "SELinux"
+
+msgid "SPARC"
+msgstr "SPARC"
+
+msgid "SPICE"
+msgstr "SPICE"
+
+msgid "SPICE TLS encryption"
+msgstr "SPICE TLS encryption"
+
+msgid "SSH authorized key (ssh-ed25519 AAAA…)"
+msgstr "SSH authorized key (ssh-ed25519 AAAA…)"
+
+msgid "SSH port (0 = auto)"
+msgstr "SSH port (0 = auto)"
+
+msgid "SSH private key file"
+msgstr "SSH private key file"
+
+msgid "SSH user"
+msgstr "SSH user"
+
+msgid "SUSE"
+msgstr "SUSE"
+
+msgid "SUSE-based"
+msgstr "SUSE-based"
+
+msgid "Salix"
+msgstr "Salix"
+
+msgid "Save Quickemu report"
+msgstr "Save Quickemu report"
+
+msgid "Save diagnostics report"
+msgstr "Save diagnostics report"
+
+msgid "Save problem report"
+msgstr "Save problem report"
+
+msgid "Save recording"
+msgstr "Save recording"
+
+msgid "Save report"
+msgstr "Save report"
+
+msgid "Save to"
+msgstr "Save to"
+
+msgid "Saved and verified (signed manifest) — the installer or folder has been opened."
+msgstr "Saved and verified (signed manifest) — the installer or folder has been opened."
+
+msgid "Saved and verified — the installer or folder has been opened."
+msgstr "Saved and verified — the installer or folder has been opened."
+
+msgid "Saved encrypted on this device — leave empty to keep the stored one"
+msgstr "Saved encrypted on this device — leave empty to keep the stored one"
+
+msgid "Saved in the system keyring — leave empty to keep the stored one"
+msgstr "Saved in the system keyring — leave empty to keep the stored one"
+
+msgid "Saved to {0}"
+msgstr "Saved to {0}"
+
+msgid "Saved to {0} — {1} old recording(s) rotated out"
+msgstr "Saved to {0} — {1} old recording(s) rotated out"
+
+msgid "Saved {0}, failed: {1}"
+msgstr "Saved {0}, failed: {1}"
+
+msgid "Saving VM state…"
+msgstr "Saving VM state…"
+
+msgid "Scale"
+msgstr "Scale"
+
+msgid "Scales all text in the app — applies immediately"
+msgstr "Scales all text in the app — applies immediately"
+
+msgid "Scheduled commands — {0}"
+msgstr "Scheduled commands — {0}"
+
+msgid "Scheduled commands…"
+msgstr "Scheduled commands…"
+
+msgid "Science and engineering"
+msgstr "Science and engineering"
+
+msgid "Scientists"
+msgstr "Scientists"
+
+msgid "Scrub image before sealing"
+msgstr "Scrub image before sealing"
+
+msgid "Secondary School Students"
+msgstr "Secondary School Students"
+
+msgid "Sections"
+msgstr "Sections"
+
+msgid "Secure Boot + TPM 2.0 satisfied."
+msgstr "Secure Boot + TPM 2.0 satisfied."
+
+msgid "Secure Boot required"
+msgstr "Secure Boot required"
+
+msgid "Secure erase"
+msgstr "Secure erase"
+
+msgid "Security"
+msgstr "Security"
+
+msgid "Security & labs"
+msgstr "Security & labs"
+
+msgid "Security (Secure Boot · TPM)"
+msgstr "Security (Secure Boot · TPM)"
+
+msgid "Security Beginners"
+msgstr "Security Beginners"
+
+msgid "Security Knowledge Required"
+msgstr "Security Knowledge Required"
+
+msgid "Security training"
+msgstr "Security training"
+
+msgid "Security — {0}"
+msgstr "Security — {0}"
+
+msgid "Seed requests"
+msgstr "Seed requests"
+
+msgid "Select"
+msgstr "Select"
+
+msgid "Select a device to attach"
+msgstr "Select a device to attach"
+
+msgid "Select an ISO image"
+msgstr "Select an ISO image"
+
+msgid "Selected roles install missing tools and add their own checks — resource floors raise CPU/RAM where needed."
+msgstr "Selected roles install missing tools and add their own checks — resource floors raise CPU/RAM where needed."
+
+msgid "Self-hosting"
+msgstr "Self-hosting"
+
+msgid "Semi-rolling"
+msgstr "Semi-rolling"
+
+msgid "Send to guest — Enter to send"
+msgstr "Send to guest — Enter to send"
+
+msgid "Send {0} file(s) to {1}"
+msgstr "Send {0} file(s) to {1}"
+
+msgid "Sent {0} file(s) to {1}"
+msgstr "Sent {0} file(s) to {1}"
+
+msgid "Sent {0}, failed: {1}"
+msgstr "Sent {0}, failed: {1}"
+
+msgid "Serial console — {0}"
+msgstr "Serial console — {0}"
+
+msgid "Serial output"
+msgstr "Serial output"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "Server hardware"
+msgstr "Server hardware"
+
+msgid "Servers"
+msgstr "Servers"
+
+msgid "Service name"
+msgstr "Service name"
+
+msgid "Set primary"
+msgstr "Set primary"
+
+msgid "Set the working directory — VMs, disks and ISOs all go there."
+msgstr "Set the working directory — VMs, disks and ISOs all go there."
+
+msgid "Setup / dependencies"
+msgstr "Setup / dependencies"
+
+msgid "Severity"
+msgstr "Severity"
+
+msgid "Shared data root"
+msgstr "Shared data root"
+
+msgid "Shared folder working"
+msgstr "Shared folder working"
+
+msgid "Shares data with the snapshot file — only external snapshots"
+msgstr "Shares data with the snapshot file — only external snapshots"
+
+msgid "Shell (absolute path, empty = default)"
+msgstr "Shell (absolute path, empty = default)"
+
+msgid "Show hidden runs ({0})"
+msgstr "Show hidden runs ({0})"
+
+msgid "Shut down {0} gracefully, or force it to stop? A graceful shutdown lets the guest save its state and usually takes a few seconds. Forcing discards unsaved changes in the guest."
+msgstr "Shut down {0} gracefully, or force it to stop? A graceful shutdown lets the guest save its state and usually takes a few seconds. Forcing discards unsaved changes in the guest."
+
+msgid "Shutdown requested — {0} will be forced to stop in {1} s if the guest does not finish."
+msgstr "Shutdown requested — {0} will be forced to stop in {1} s if the guest does not finish."
+
+msgid "Signature verified"
+msgstr "Signature verified"
+
+msgid "Single Board Computers"
+msgstr "Single Board Computers"
+
+msgid "Single-board computer"
+msgstr "Single-board computer"
+
+msgid "Site Reliability Engineers"
+msgstr "Site Reliability Engineers"
+
+msgid "Skip"
+msgstr "Skip"
+
+msgid "Skip any unattended preset — you drive the installer (--disable-unattended)"
+msgstr "Skip any unattended preset — you drive the installer (--disable-unattended)"
+
+msgid "Slackel"
+msgstr "Slackel"
+
+msgid "Slackware"
+msgstr "Slackware"
+
+msgid "Slackware-based"
+msgstr "Slackware-based"
+
+msgid "Slax"
+msgstr "Slax"
+
+msgid "SmartOS"
+msgstr "SmartOS"
+
+msgid "Snapshot"
+msgstr "Snapshot"
+
+msgid "Snapshot description"
+msgstr "Snapshot description"
+
+msgid "Snapshot policy"
+msgstr "Snapshot policy"
+
+msgid "Snapshot policy disabled"
+msgstr "Snapshot policy disabled"
+
+msgid "Snapshot policy: {0}"
+msgstr "Snapshot policy: {0}"
+
+msgid "Snapshots, verified backups and a restorable trash live in the VM menu."
+msgstr "Snapshots, verified backups and a restorable trash live in the VM menu."
+
+msgid "Socket (default)"
+msgstr "Socket (default)"
+
+msgid "Solaris"
+msgstr "Solaris"
+
+msgid "Solus"
+msgstr "Solus"
+
+msgid "Sort ascending"
+msgstr "Sort ascending"
+
+msgid "Sort descending"
+msgstr "Sort descending"
+
+msgid "Source-based"
+msgstr "Source-based"
+
+msgid "Sources below the chosen level (A-E) are rejected"
+msgstr "Sources below the chosen level (A-E) are rejected"
+
+msgid "Spanish"
+msgstr "Spanish"
+
+msgid "Stable"
+msgstr "Stable"
+
+msgid "Staff pick"
+msgstr "Staff pick"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Standard resources"
+msgstr "Standard resources"
+
+msgid "Start all"
+msgstr "Start all"
+
+msgid "Steps to reproduce"
+msgstr "Steps to reproduce"
+
+msgid "Stop all"
+msgstr "Stop all"
+
+msgid "Stop recording ({0} frames)"
+msgstr "Stop recording ({0} frames)"
+
+msgid "Storage Administrators"
+msgstr "Storage Administrators"
+
+msgid "Storage pools"
+msgstr "Storage pools"
+
+msgid "Stored in the encrypted local vault — injected into provision runs that declare the variable."
+msgstr "Stored in the encrypted local vault — injected into provision runs that declare the variable."
+
+msgid "Stored in the system keyring — injected into provision runs that declare the variable."
+msgstr "Stored in the system keyring — injected into provision runs that declare the variable."
+
+msgid "Stored with external and memory snapshots"
+msgstr "Stored with external and memory snapshots"
+
+msgid "Subnet (optional)"
+msgstr "Subnet (optional)"
+
+msgid "Subscription required"
+msgstr "Subscription required"
+
+msgid "Superseded"
+msgstr "Superseded"
+
+msgid "Supplementary groups (comma separated)"
+msgstr "Supplementary groups (comma separated)"
+
+msgid "Supported in Quickemu"
+msgstr "Supported in Quickemu"
+
+msgid "Suspend & quit"
+msgstr "Suspend & quit"
+
+msgid "Suspend them to disk before quitting, or quit anyway? Quitting leaves the guests running in the background."
+msgstr "Suspend them to disk before quitting, or quit anyway? Quitting leaves the guests running in the background."
+
+msgid "Suspend to RAM (guest sleep)"
+msgstr "Suspend to RAM (guest sleep)"
+
+msgid "Suspicious pattern in TOML: {0}"
+msgstr "Suspicious pattern in TOML: {0}"
+
+msgid "Sway"
+msgstr "Sway"
+
+msgid "Switch profile"
+msgstr "Switch profile"
+
+msgid "Switches the system disk controller: nvme, sata (AHCI), ide (legacy ATA) or scsi (virtio-scsi). Only change it for guests that need it — existing installs may lose their boot device."
+msgstr "Switches the system disk controller: nvme, sata (AHCI), ide (legacy ATA) or scsi (virtio-scsi). Only change it for guests that need it — existing installs may lose their boot device."
+
+msgid "Sysctl ({0})"
+msgstr "Sysctl ({0})"
+
+msgid "Sysctl parameter"
+msgstr "Sysctl parameter"
+
+msgid "System disk controller"
+msgstr "System disk controller"
+
+msgid "System keyring unavailable"
+msgstr "System keyring unavailable"
+
+msgid "TAR archive"
+msgstr "TAR archive"
+
+msgid "TCG tested"
+msgstr "TCG tested"
+
+msgid "TOML modified manually"
+msgstr "TOML modified manually"
+
+msgid "TPM required"
+msgstr "TPM required"
+
+msgid "Tablet"
+msgstr "Tablet"
+
+msgid "Tablet (default)"
+msgstr "Tablet (default)"
+
+msgid "Tags"
+msgstr "Tags"
+
+msgid "Target platform"
+msgstr "Target platform"
+
+msgid "Technology"
+msgstr "Technology"
+
+msgid "Telephony and VoIP"
+msgstr "Telephony and VoIP"
+
+msgid "Template"
+msgstr "Template"
+
+msgid "Temporarily unavailable"
+msgstr "Temporarily unavailable"
+
+msgid "Terminal only"
+msgstr "Terminal only"
+
+msgid "Test"
+msgstr "Test"
+
+msgid "Tested in Quickgui"
+msgstr "Tested in Quickgui"
+
+msgid "Testing"
+msgstr "Testing"
+
+msgid "Testing & rescue"
+msgstr "Testing & rescue"
+
+msgid "Text installer"
+msgstr "Text installer"
+
+msgid "Text scale"
+msgstr "Text scale"
+
+msgid "The Automation page installs, provisions and verifies machines hands-free — credentials stay in your keyring."
+msgstr "The Automation page installs, provisions and verifies machines hands-free — credentials stay in your keyring."
+
+msgid "The backend does not report a contract schema — this build requires the v1 JSON contract, so VM operations will fail until quickemu is updated."
+msgstr "The backend does not report a contract schema — this build requires the v1 JSON contract, so VM operations will fail until quickemu is updated."
+
+msgid "The current CA and server cert under {0} will be deleted and re-created on the next start. Clients must trust the new CA file to connect again. The VM should be stopped. Continue?"
+msgstr "The current CA and server cert under {0} will be deleted and re-created on the next start. Clients must trust the new CA file to connect again. The VM should be stopped. Continue?"
+
+msgid "The current disk state of {0} will be replaced by the snapshot {1}. This cannot be undone."
+msgstr "The current disk state of {0} will be replaced by the snapshot {1}. This cannot be undone."
+
+msgid "The current state of {0} will be replaced by the snapshot {1}, resuming with its saved RAM. This cannot be undone."
+msgstr "The current state of {0} will be replaced by the snapshot {1}, resuming with its saved RAM. This cannot be undone."
+
+msgid "The directory does not exist: {0}"
+msgstr "The directory does not exist: {0}"
+
+msgid "The directory is not writable: {0}"
+msgstr "The directory is not writable: {0}"
+
+msgid "The engine could not pick an install provider — check system.os/release or set automation.provider explicitly."
+msgstr "The engine could not pick an install provider — check system.os/release or set automation.provider explicitly."
+
+msgid "The installer did not finish in time — check Diagnostics (serial/seed tails, screenshots) and consider raising install_timeout_min or enabling the visual fallback."
+msgstr "The installer did not finish in time — check Diagnostics (serial/seed tails, screenshots) and consider raising install_timeout_min or enabling the visual fallback."
+
+msgid "The profile will be regenerated from the form fields — your hand-edited TOML will be overwritten."
+msgstr "The profile will be regenerated from the form fields — your hand-edited TOML will be overwritten."
+
+msgid "The selected machines will be deleted (moved to trash when the backend supports it). This cannot be undone."
+msgstr "The selected machines will be deleted (moved to trash when the backend supports it). This cannot be undone."
+
+msgid "The structured JSON command contract between Quickgui and the quickemu backend. Quickgui requires contract v1 — a missing or incompatible contract means VM operations fail until quickemu is updated."
+msgstr "The structured JSON command contract between Quickgui and the quickemu backend. Quickgui requires contract v1 — a missing or incompatible contract means VM operations fail until quickemu is updated."
+
+msgid "The update service rejected the request — retrying later may not help; check the releases page."
+msgstr "The update service rejected the request — retrying later may not help; check the releases page."
+
+msgid "This deletes the file permanently inside the guest — there is no trash."
+msgstr "This deletes the file permanently inside the guest — there is no trash."
+
+msgid "This is exactly what will be shared — paths and usernames are replaced by ~."
+msgstr "This is exactly what will be shared — paths and usernames are replaced by ~."
+
+msgid "This pool holds {0} machine(s) — they will disappear from the library until the pool is added back. Files on disk are not touched."
+msgstr "This pool holds {0} machine(s) — they will disappear from the library until the pool is added back. Files on disk are not touched."
+
+msgid "This re-runs the packages, services, files, commands and checks from the profile over SSH on the installed guest. The VM is booted if needed and keeps running — nothing is reinstalled."
+msgstr "This re-runs the packages, services, files, commands and checks from the profile over SSH on the installed guest. The VM is booted if needed and keeps running — nothing is reinstalled."
+
+msgid "This re-runs the packages, services, files, commands and checks from the profile over SSH on {0}. The VM is booted if needed and keeps running — nothing is reinstalled."
+msgstr "This re-runs the packages, services, files, commands and checks from the profile over SSH on {0}. The VM is booted if needed and keeps running — nothing is reinstalled."
+
+msgid "This removes \"{0}\" and its DHCP leases."
+msgstr "This removes \"{0}\" and its DHCP leases."
+
+msgid "This will free ≈ {0} of disk space."
+msgstr "This will free ≈ {0} of disk space."
+
+msgid "Threshold"
+msgstr "Threshold"
+
+msgid "Timeout s"
+msgstr "Timeout s"
+
+msgid "Tiny Core Linux"
+msgstr "Tiny Core Linux"
+
+msgid "Tip: use Export from the machine menu first if you may need a copy later."
+msgstr "Tip: use Export from the machine menu first if you may need a copy later."
+
+msgid "Toggle console fullscreen"
+msgstr "Toggle console fullscreen"
+
+msgid "Toggle line wrap"
+msgstr "Toggle line wrap"
+
+msgid "Transactional updates"
+msgstr "Transactional updates"
+
+msgid "Trending"
+msgstr "Trending"
+
+msgid "Trinity"
+msgstr "Trinity"
+
+msgid "UEFI compatible"
+msgstr "UEFI compatible"
+
+msgid "UEFI only"
+msgstr "UEFI only"
+
+msgid "UEFI required"
+msgstr "UEFI required"
+
+msgid "UKUI"
+msgstr "UKUI"
+
+msgid "URL"
+msgstr "URL"
+
+msgid "USB (default)"
+msgstr "USB (default)"
+
+msgid "USB devices on this host"
+msgstr "USB devices on this host"
+
+msgid "Ubuntu"
+msgstr "Ubuntu"
+
+msgid "Ubuntu Budgie"
+msgstr "Ubuntu Budgie"
+
+msgid "Ubuntu Cinnamon"
+msgstr "Ubuntu Cinnamon"
+
+msgid "Ubuntu Core"
+msgstr "Ubuntu Core"
+
+msgid "Ubuntu MATE"
+msgstr "Ubuntu MATE"
+
+msgid "Ubuntu Server"
+msgstr "Ubuntu Server"
+
+msgid "Ubuntu Studio"
+msgstr "Ubuntu Studio"
+
+msgid "Ubuntu Unity"
+msgstr "Ubuntu Unity"
+
+msgid "Ubuntu-based"
+msgstr "Ubuntu-based"
+
+msgid "Unattended installation supported"
+msgstr "Unattended installation supported"
+
+msgid "Unity"
+msgstr "Unity"
+
+msgid "University Students"
+msgstr "University Students"
+
+msgid "Unix"
+msgstr "Unix"
+
+msgid "Unknown device"
+msgstr "Unknown device"
+
+msgid "Unknown project status"
+msgstr "Unknown project status"
+
+msgid "Unlock (PIN)"
+msgstr "Unlock (PIN)"
+
+msgid "Unlock {0}"
+msgstr "Unlock {0}"
+
+msgid "Unmark as template"
+msgstr "Unmark as template"
+
+msgid "Unreachable or credentials refused (exit {0})"
+msgstr "Unreachable or credentials refused (exit {0})"
+
+msgid "Unsafe for purpose"
+msgstr "Unsafe for purpose"
+
+msgid "Unsaved: {0}"
+msgstr "Unsaved: {0}"
+
+msgid "Unstable"
+msgstr "Unstable"
+
+msgid "Unsupported download"
+msgstr "Unsupported download"
+
+msgid "Unsupported elements will be skipped: {0}"
+msgstr "Unsupported elements will be skipped: {0}"
+
+msgid "Unsupported in Quickemu"
+msgstr "Unsupported in Quickemu"
+
+msgid "Untested in Quickemu"
+msgstr "Untested in Quickemu"
+
+msgid "Up"
+msgstr "Up"
+
+msgid "Update failed (exit {0}): {1}"
+msgstr "Update failed (exit {0}): {1}"
+
+msgid "Update installed — restart the app to run the new version."
+msgstr "Update installed — restart the app to run the new version."
+
+msgid "Update via Flatpak"
+msgstr "Update via Flatpak"
+
+msgid "Upload here"
+msgstr "Upload here"
+
+msgid "Use Create to fetch any of ~950 OS images with sensible defaults."
+msgstr "Use Create to fetch any of ~950 OS images with sensible defaults."
+
+msgid "Use a.b.c.d/nn"
+msgstr "Use a.b.c.d/nn"
+
+msgid "Use letters, digits, dot, dash, underscore"
+msgstr "Use letters, digits, dot, dash, underscore"
+
+msgid "Use nvme, sata, ide or scsi — or leave empty for the OS default"
+msgstr "Use nvme, sata, ide or scsi — or leave empty for the OS default"
+
+msgid "Use this TOML"
+msgstr "Use this TOML"
+
+msgid "Use user, restrict, passt, bridge:<interface>, internal:<segment> or qenet:<name>[:vlan]"
+msgstr "Use user, restrict, passt, bridge:<interface>, internal:<segment> or qenet:<name>[:vlan]"
+
+msgid "User NAT (default)"
+msgstr "User NAT (default)"
+
+msgid "Username (POSIX account name)"
+msgstr "Username (POSIX account name)"
+
+msgid "VHD"
+msgstr "VHD"
+
+msgid "VHDX"
+msgstr "VHDX"
+
+msgid "VLAN ID (managed network)"
+msgstr "VLAN ID (managed network)"
+
+msgid "VM"
+msgstr "VM"
+
+msgid "VM creation and resizes need room to grow — free space or move the working directory."
+msgstr "VM creation and resizes need room to grow — free space or move the working directory."
+
+msgid "VM folder — auto-rotates, keeps last {0}"
+msgstr "VM folder — auto-rotates, keeps last {0}"
+
+msgid "VM name, directory or .conf path"
+msgstr "VM name, directory or .conf path"
+
+msgid "VM purposes"
+msgstr "VM purposes"
+
+msgid "VMDK"
+msgstr "VMDK"
+
+msgid "VMs sharing the name see each other; no host or Internet access, and no DHCP — set IPs in the guest."
+msgstr "VMs sharing the name see each other; no host or Internet access, and no DHCP — set IPs in the guest."
+
+msgid "VMware"
+msgstr "VMware"
+
+msgid "VNC is built in; SPICE viewers are detected automatically."
+msgstr "VNC is built in; SPICE viewers are detected automatically."
+
+msgid "VPN"
+msgstr "VPN"
+
+msgid "Vendor maintained"
+msgstr "Vendor maintained"
+
+msgid "Vendor supported"
+msgstr "Vendor supported"
+
+msgid "Verified boot"
+msgstr "Verified boot"
+
+msgid "Verified download"
+msgstr "Verified download"
+
+msgid "Verify integrity"
+msgstr "Verify integrity"
+
+msgid "Version (e.g. 20.10)"
+msgstr "Version (e.g. 20.10)"
+
+msgid "Very lightweight"
+msgstr "Very lightweight"
+
+msgid "Video Editors"
+msgstr "Video Editors"
+
+msgid "Video production"
+msgstr "Video production"
+
+msgid "View"
+msgstr "View"
+
+msgid "View all {0} machines"
+msgstr "View all {0} machines"
+
+msgid "VirtIO"
+msgstr "VirtIO"
+
+msgid "Virtual Machines"
+msgstr "Virtual Machines"
+
+msgid "Virtual machine"
+msgstr "Virtual machine"
+
+msgid "Virtualization"
+msgstr "Virtualization"
+
+msgid "Virtualization Administrators"
+msgstr "Virtualization Administrators"
+
+msgid "Virtualization Knowledge Required"
+msgstr "Virtualization Knowledge Required"
+
+msgid "Vocational Students"
+msgstr "Vocational Students"
+
+msgid "Void"
+msgstr "Void"
+
+msgid "Void-based"
+msgstr "Void-based"
+
+msgid "Vulnerable lab"
+msgstr "Vulnerable lab"
+
+msgid "Wake from guest sleep"
+msgstr "Wake from guest sleep"
+
+msgid "Wake on LAN"
+msgstr "Wake on LAN"
+
+msgid "Wayland"
+msgstr "Wayland"
+
+msgid "Web interface"
+msgstr "Web interface"
+
+msgid "What does this snapshot capture?"
+msgstr "What does this snapshot capture?"
+
+msgid "What happened instead?"
+msgstr "What happened instead?"
+
+msgid "What were you doing?"
+msgstr "What were you doing?"
+
+msgid "Whatever the image preset ships — the safe choice"
+msgstr "Whatever the image preset ships — the safe choice"
+
+msgid "Will be removed"
+msgstr "Will be removed"
+
+msgid "Window in seconds (0 = last 10 min)"
+msgstr "Window in seconds (0 = last 10 min)"
+
+msgid "Window manager"
+msgstr "Window manager"
+
+msgid "Windows"
+msgstr "Windows"
+
+msgid "Windows 11 guests need both Secure Boot and TPM 2.0 enabled."
+msgstr "Windows 11 guests need both Secure Boot and TPM 2.0 enabled."
+
+msgid "Windows 11 readiness"
+msgstr "Windows 11 readiness"
+
+msgid "Windows NT"
+msgstr "Windows NT"
+
+msgid "Windows PE"
+msgstr "Windows PE"
+
+msgid "Windows Server"
+msgstr "Windows Server"
+
+msgid "Windows shell"
+msgstr "Windows shell"
+
+msgid "Wipes machine-id, host keys, logs and caches — clones of the sealed image get unique identity"
+msgstr "Wipes machine-id, host keys, logs and caches — clones of the sealed image get unique identity"
+
+msgid "With editions"
+msgstr "With editions"
+
+msgid "Without a password or key the guest keeps key-only SSH auth (recommended). A password is stored in your session keyring — never in the profile file."
+msgstr "Without a password or key the guest keeps key-only SSH auth (recommended). A password is stored in your session keyring — never in the profile file."
+
+msgid "Without systemd"
+msgstr "Without systemd"
+
+msgid "Workstation"
+msgstr "Workstation"
+
+msgid "Write mode lets you create folders, upload, rename and delete files inside the guest. Deletes are permanent — there is no trash."
+msgstr "Write mode lets you create folders, upload, rename and delete files inside the guest. Deletes are permanent — there is no trash."
+
+msgid "Write mode: on"
+msgstr "Write mode: on"
+
+msgid "Wrong PIN"
+msgstr "Wrong PIN"
+
+msgid "X11"
+msgstr "X11"
+
+msgid "XHCI (default)"
+msgstr "XHCI (default)"
+
+msgid "Xen"
+msgstr "Xen"
+
+msgid "Xfce"
+msgstr "Xfce"
+
+msgid "Xubuntu"
+msgstr "Xubuntu"
+
+msgid "Yes"
+msgstr "Yes"
+
+msgid "Yocto-based"
+msgstr "Yocto-based"
+
+msgid "ZFS"
+msgstr "ZFS"
+
+msgid "Zenwalk"
+msgstr "Zenwalk"
+
+msgid "Zorin OS"
+msgstr "Zorin OS"
+
+msgid "antiX"
+msgstr "antiX"
+
+msgid "applies to Memory and CPU cores"
+msgstr "applies to Memory and CPU cores"
+
+msgid "auto"
+msgstr "auto"
+
+msgid "blocked"
+msgstr "blocked"
+
+msgid "blocked: {0} did not pass"
+msgstr "blocked: {0} did not pass"
+
+msgid "cancelled"
+msgstr "cancelled"
+
+msgid "checked just now"
+msgstr "checked just now"
+
+msgid "checked {0} min ago"
+msgstr "checked {0} min ago"
+
+msgid "checked {0} s ago"
+msgstr "checked {0} s ago"
+
+msgid "cloud-init"
+msgstr "cloud-init"
+
+msgid "completed"
+msgstr "completed"
+
+msgid "default — separate preferences and secrets per profile"
+msgstr "default — separate preferences and secrets per profile"
+
+msgid "e.g. Starting my Windows 11 VM after suspending it"
+msgstr "e.g. Starting my Windows 11 VM after suspending it"
+
+msgid "e.g. Verify GRUB shows the right boot entries"
+msgstr "e.g. Verify GRUB shows the right boot entries"
+
+msgid "e.g. before-upgrade-{0}"
+msgstr "e.g. before-upgrade-{0}"
+
+msgid "e.g. docker-running"
+msgstr "e.g. docker-running"
+
+msgid "e.g. shared"
+msgstr "e.g. shared"
+
+msgid "elementary OS"
+msgstr "elementary OS"
+
+msgid "expects \"{0}\""
+msgstr "expects \"{0}\""
+
+msgid "failed"
+msgstr "failed"
+
+msgid "free"
+msgstr "free"
+
+msgid "full/falloc reserve the disk now (faster I/O, no thin provisioning); metadata allocates structures only; off is the default sparse image. Applies when the image is created."
+msgstr "full/falloc reserve the disk now (faster I/O, no thin provisioning); metadata allocates structures only; off is the default sparse image. Applies when the image is created."
+
+msgid "guest `free` is Linux-only — other guests report through their own tooling"
+msgstr "guest `free` is Linux-only — other guests report through their own tooling"
+
+msgid "host-side check — ran without SSH"
+msgstr "host-side check — ran without SSH"
+
+msgid "i3"
+msgstr "i3"
+
+msgid "illumos"
+msgstr "illumos"
+
+msgid "installed"
+msgstr "installed"
+
+msgid "last {0} · max {1} · min {2} over {3}"
+msgstr "last {0} · max {1} · min {2} over {3}"
+
+msgid "leave empty = any snapshot counts"
+msgstr "leave empty = any snapshot counts"
+
+msgid "leave empty = exit code 0 only"
+msgstr "leave empty = exit code 0 only"
+
+msgid "macOS"
+msgstr "macOS"
+
+msgid "macOS Aqua"
+msgstr "macOS Aqua"
+
+msgid "missing"
+msgstr "missing"
+
+msgid "missing host files: {0}"
+msgstr "missing host files: {0}"
+
+msgid "n/a"
+msgstr "n/a"
+
+msgid "no data"
+msgstr "no data"
+
+msgid "no ffmpeg needed"
+msgstr "no ffmpeg needed"
+
+msgid "non-absolute guest paths: {0}"
+msgstr "non-absolute guest paths: {0}"
+
+msgid "openSUSE"
+msgstr "openSUSE"
+
+msgid "openSUSE MicroOS"
+msgstr "openSUSE MicroOS"
+
+msgid "openSUSE Slowroll"
+msgstr "openSUSE Slowroll"
+
+msgid "output did not contain the expectation"
+msgstr "output did not contain the expectation"
+
+msgid "pending"
+msgstr "pending"
+
+msgid "postmarketOS"
+msgstr "postmarketOS"
+
+msgid "quickemu-net not found — managed networks are created automatically on first use"
+msgstr "quickemu-net not found — managed networks are created automatically on first use"
+
+msgid "quickget builds a cloud-init seed image (--cloud-init)"
+msgstr "quickget builds a cloud-init seed image (--cloud-init)"
+
+msgid "quickget prepares an unattended installation (--unattended)"
+msgstr "quickget prepares an unattended installation (--unattended)"
+
+msgid "re-verified after {0} was repaired"
+msgstr "re-verified after {0} was repaired"
+
+msgid "re-verify every {0}m"
+msgstr "re-verify every {0}m"
+
+msgid "ready"
+msgstr "ready"
+
+msgid "reconfigure → {0}"
+msgstr "reconfigure → {0}"
+
+msgid "rejected ✗"
+msgstr "rejected ✗"
+
+msgid "repair declared — manual-only, not auto-run"
+msgstr "repair declared — manual-only, not auto-run"
+
+msgid "repair pending approval ({0})"
+msgstr "repair pending approval ({0})"
+
+msgid "repair ran — reboot needed to verify"
+msgstr "repair ran — reboot needed to verify"
+
+msgid "repaired — fix ran, check passed"
+msgstr "repaired — fix ran, check passed"
+
+msgid "restrict = isolated user network. none = disconnected. Bridged joins the host bridge interface (for example br0)."
+msgstr "restrict = isolated user network. none = disconnected. Bridged joins the host bridge interface (for example br0)."
+
+msgid "reviewed ✓"
+msgstr "reviewed ✓"
+
+msgid "runit"
+msgstr "runit"
+
+msgid "s6"
+msgstr "s6"
+
+msgid "separate preferences and secrets"
+msgstr "separate preferences and secrets"
+
+msgid "smaller, needs ffmpeg"
+msgstr "smaller, needs ffmpeg"
+
+msgid "ssh key"
+msgstr "ssh key"
+
+msgid "systemd"
+msgstr "systemd"
+
+msgid "tail"
+msgstr "tail"
+
+msgid "the configured RAM"
+msgstr "the configured RAM"
+
+msgid "the source disk"
+msgstr "the source disk"
+
+msgid "timed out"
+msgstr "timed out"
+
+msgid "timeout"
+msgstr "timeout"
+
+msgid "today"
+msgstr "today"
+
+msgid "unknown"
+msgstr "unknown"
+
+msgid "unsafe"
+msgstr "unsafe"
+
+msgid "unset"
+msgstr "unset"
+
+msgid "updated {0}"
+msgstr "updated {0}"
+
+msgid "visual fallback"
+msgstr "visual fallback"
+
+msgid "warnings"
+msgstr "warnings"
+
+msgid "x86-64"
+msgstr "x86-64"
+
+msgid "yesterday"
+msgstr "yesterday"
+
+msgid "{0} (primary)"
+msgstr "{0} (primary)"
+
+msgid "{0} CPU"
+msgstr "{0} CPU"
+
+msgid "{0} added"
+msgstr "{0} added"
+
+msgid "{0} backup(s) kept — restore from Edit configuration."
+msgstr "{0} backup(s) kept — restore from Edit configuration."
+
+msgid "{0} changed"
+msgstr "{0} changed"
+
+msgid "{0} checks"
+msgstr "{0} checks"
+
+msgid "{0} days ago"
+msgstr "{0} days ago"
+
+msgid "{0} did not shut down — forcing stop (unsaved changes in the guest may be lost)."
+msgstr "{0} did not shut down — forcing stop (unsaved changes in the guest may be lost)."
+
+msgid "{0} free"
+msgstr "{0} free"
+
+msgid "{0} in progress · {1}"
+msgstr "{0} in progress · {1}"
+
+msgid "{0} lines exist only in your TOML, {1} only in the generated one:"
+msgstr "{0} lines exist only in your TOML, {1} only in the generated one:"
+
+msgid "{0} machine(s) still running"
+msgstr "{0} machine(s) still running"
+
+msgid "{0} malformed line(s) — expected key=\"value\""
+msgstr "{0} malformed line(s) — expected key=\"value\""
+
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
+msgid "{0} of {1} allocated"
+msgstr "{0} of {1} allocated"
+
+msgid "{0} of {1} cores allocated"
+msgstr "{0} of {1} cores allocated"
+
+msgid "{0} removed"
+msgstr "{0} removed"
+
+msgid "{0} systems match"
+msgstr "{0} systems match"
+
+msgid "{0} used"
+msgstr "{0} used"
+
+msgid "{0} used of {1}"
+msgstr "{0} used of {1}"
+
+msgid "{0} versions"
+msgstr "{0} versions"
+
+msgid "{0} — this VM would claim over 80% of the host"
+msgstr "{0} — this VM would claim over 80% of the host"
+
+msgid "…{0} earlier lines — full stream in events.jsonl"
+msgstr "…{0} earlier lines — full stream in events.jsonl"
+
+msgid "Catalog tags"
+msgstr "Catalog tags"
+
+msgid "A memory snapshot also stores the guest RAM, so it needs roughly the machine's memory size on top of the disk state."
+msgstr "A memory snapshot also stores the guest RAM, so it needs roughly the machine's memory size on top of the disk state."
+
+msgid "Backend default"
+msgstr "Backend default"
+
+msgid "Balanced"
+msgstr "Balanced"
+
+msgid "Downloads an OS image, allocates a {0} disk and runs an unattended install — expect several GB and some minutes."
+msgstr "Downloads an OS image, allocates a {0} disk and runs an unattended install — expect several GB and some minutes."
+
+msgid "Eject CD/ISO"
+msgstr "Eject CD/ISO"
+
+msgid "Fix the profile TOML — Raw TOML mode shows the parser's line/column — then plan again."
+msgstr "Fix the profile TOML — Raw TOML mode shows the parser's line/column — then plan again."
+
+msgid "Light"
+msgstr "Light"
+
+msgid "Performance"
+msgstr "Performance"
+
+msgid "Replace CD/ISO…"
+msgstr "Replace CD/ISO…"
+
+msgid "Requires interaction — the run stops at the graphical installer for you to finish it."
+msgstr "Requires interaction — the run stops at the graphical installer for you to finish it."
+
+msgid "Run as (root or empty = SSH user)"
+msgstr "Run as (root or empty = SSH user)"
+
+msgid "Start fullscreen: off"
+msgstr "Start fullscreen: off"
+
+msgid "Start fullscreen: on"
+msgstr "Start fullscreen: on"
+
+msgid "The file does not exist"
+msgstr "The file does not exist"
+
+msgid "This re-runs the packages, services, files, commands and checks from the profile over SSH on the installed guest. The VM keeps running — nothing is reinstalled."
+msgstr "This re-runs the packages, services, files, commands and checks from the profile over SSH on the installed guest. The VM keeps running — nothing is reinstalled."
+
+msgid "This re-runs the packages, services, files, commands and checks from the profile over SSH on {0}. The VM keeps running — nothing is reinstalled."
+msgstr "This re-runs the packages, services, files, commands and checks from the profile over SSH on {0}. The VM keeps running — nothing is reinstalled."
+
+msgid "Use nvme or leave empty for the OS default"
+msgstr "Use nvme or leave empty for the OS default"
+
+msgid "Use user, restrict, passt or bridge:<interface>"
+msgstr "Use user, restrict, passt or bridge:<interface>"
+
+msgid "Utility"
+msgstr "Utility"
+
+msgid "Without a password or key the guest keeps key-only SSH auth (recommended). The profile file holding these credentials is written readable only by your user."
+msgstr "Without a password or key the guest keeps key-only SSH auth (recommended). The profile file holding these credentials is written readable only by your user."
+
+msgid "e.g. before-upgrade"
+msgstr "e.g. before-upgrade"
+
+msgid "nvme switches the system disk from virtio-blk to an NVMe controller. Only change it for guests that need it — existing installs may lose their boot device."
+msgstr "nvme switches the system disk from virtio-blk to an NVMe controller. Only change it for guests that need it — existing installs may lose their boot device."
+
+msgid "vCPUs"
+msgstr "vCPUs"
+
+msgid "{0} in progress"
+msgstr "{0} in progress"
+
+msgid "Daily"
+msgstr "Daily"
+
+msgid "Hourly"
+msgstr "Hourly"
+
+msgid "Weekly"
+msgstr "Weekly"
+
+msgid "{0}"
+msgstr "{0}"
+
+msgid "Backend below minimum version"
+msgstr "Backend below minimum version"
+
+msgid "Degraded backend features"
+msgstr "Degraded backend features"
+
+msgid "Legacy backend"
+msgstr "Legacy backend"
+
+msgid "Missing backend tool: {0}"
+msgstr "Missing backend tool: {0}"
+
+msgid "The backend answered but reported no capability matrix — it predates the structured contract, so Quickgui falls back to slower legacy command parsing."
+msgstr "The backend answered but reported no capability matrix — it predates the structured contract, so Quickgui falls back to slower legacy command parsing."
+
+msgid "The capability manifest declares features that shell out to this tool, but it is not installed — those actions will fail until it is on PATH."
+msgstr "The capability manifest declares features that shell out to this tool, but it is not installed — those actions will fail until it is on PATH."
+
+msgid "The installed quickemu predates the minimum version this Quickgui build was validated against — update quickemu to restore full capability coverage."
+msgstr "The installed quickemu predates the minimum version this Quickgui build was validated against — update quickemu to restore full capability coverage."
+
+msgid "found {0} — requires {1} or newer"
+msgstr "found {0} — requires {1} or newer"
+
+msgid "{0} implemented capabilities need it"
+msgstr "{0} implemented capabilities need it"
+
+msgid "{0} reported flags are off"
+msgstr "{0} reported flags are off"
+
+msgid "Activity history limit"
+msgstr "Activity history limit"
+
+msgid "Activity history retention"
+msgstr "Activity history retention"
+
+msgid "Finished operations older than this are removed — including unresolved failures"
+msgstr "Finished operations older than this are removed — including unresolved failures"
+
+msgid "Maximum finished operations kept in history"
+msgstr "Maximum finished operations kept in history"
+
+msgid "Until cleared"
+msgstr "Until cleared"
+
+msgid "Last refresh: {0} — a backend call may be hanging"
+msgstr "Last refresh: {0} — a backend call may be hanging"
+
+msgid "Live updates paused for {0} — operations are still tracked to completion"
+msgstr "Live updates paused for {0} — operations are still tracked to completion"
+
+msgid "Refresh failed"
+msgstr "Refresh failed"
+
+msgid "The backend is not responding — the list shows local files only and actions may fail"
+msgstr "The backend is not responding — the list shows local files only and actions may fail"
+
+msgid "Updates paused"
+msgstr "Updates paused"
+
+msgid "Connecting to backend…"
+msgstr "Connecting to backend…"
+
+msgid "Waiting for the first library refresh"
+msgstr "Waiting for the first library refresh"
+
+msgid "Cannot reach Quickemu"
+msgstr "Cannot reach Quickemu"
+
+msgid "experimental"
+msgstr "experimental"
+
+msgid "Declared by the OS catalogue (read-only)"
+msgstr "Declared by the OS catalogue (read-only)"
+
+msgid "Your tag — editable via Edit tags"
+msgstr "Your tag — editable via Edit tags"
+
+msgid "Input"
+msgstr "Input"
+
+msgid "Media"
+msgstr "Media"
+
+msgid "Power"
+msgstr "Power"
+
+msgid "State & storage"
+msgstr "State & storage"
+
+msgid "Restore section defaults"
+msgstr "Restore section defaults"
+
+msgid "Restore {0} defaults"
+msgstr "Restore {0} defaults"
+
+msgid "A file could not be accessed."
+msgstr "A file could not be accessed."
+
+msgid "A required program could not be started."
+msgstr "A required program could not be started."
+
+msgid "Check permissions and free space, then retry."
+msgstr "Check permissions and free space, then retry."
+
+msgid "Check that the tool is installed and try again."
+msgstr "Check that the tool is installed and try again."
+
+msgid "Check the details and try again."
+msgstr "Check the details and try again."
+
+msgid "Check your connection and try again."
+msgstr "Check your connection and try again."
+
+msgid "Something went wrong."
+msgstr "Something went wrong."
+
+msgid "The application is in an unexpected state."
+msgstr "The application is in an unexpected state."
+
+msgid "The data received could not be parsed."
+msgstr "The data received could not be parsed."
+
+msgid "The network is unreachable."
+msgstr "The network is unreachable."
+
+msgid "The operation timed out."
+msgstr "The operation timed out."
+
+msgid "Try again — the backend may be busy."
+msgstr "Try again — the backend may be busy."
+
+msgid "Download in progress"
+msgstr "Download in progress"
+
+msgid "Downloading"
+msgstr "Downloading"
+
+msgid "Downloading {0}%"
+msgstr "Downloading {0}%"
+
+msgid "No viewer"
+msgstr "No viewer"
