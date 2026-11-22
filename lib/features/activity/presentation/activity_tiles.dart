@@ -292,13 +292,11 @@ class _HistoryTile extends ConsumerWidget {
               child: Text(context.t('Open machine')),
             ),
           TextButton(
-            onPressed: () => Clipboard.setData(
-              ClipboardData(
-                text:
-                    '${entry.completedAt.toIso8601String()} '
-                    '${entry.kind.name} ${entry.status.name}\n'
-                    '${entry.message}',
-              ),
+            onPressed: () => copyTextToClipboard(
+              context,
+              '${entry.completedAt.toIso8601String()} '
+              '${entry.kind.name} ${entry.status.name}\n'
+              '${entry.message}',
             ),
             child: Text(context.t('Copy report')),
           ),
@@ -312,12 +310,11 @@ class _HistoryTile extends ConsumerWidget {
   }
 
   Future<void> _copyDiagnostic(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: entry.toDiagnosticLine()));
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.t('Diagnostic copied'))));
-    }
+    await copyTextToClipboard(
+      context,
+      entry.toDiagnosticLine(),
+      message: context.t('Diagnostic copied'),
+    );
   }
 
   Future<void> _retry(BuildContext context, WidgetRef ref) async {

@@ -127,15 +127,14 @@ extension on _VmPageState {
                   const Icon(Icons.copy),
                   context.t('Copy report'),
                 ),
-                onPressed: () => Clipboard.setData(
-                  ClipboardData(
-                    text: filtered
-                        .map(
-                          (entry) =>
-                              '${entry.completedAt.toIso8601String()} ${entry.kind.name} ${entry.status.name}\n${entry.message}',
-                        )
-                        .join('\n\n'),
-                  ),
+                onPressed: () => copyTextToClipboard(
+                  context,
+                  filtered
+                      .map(
+                        (entry) =>
+                            '${entry.completedAt.toIso8601String()} ${entry.kind.name} ${entry.status.name}\n${entry.message}',
+                      )
+                      .join('\n\n'),
                 ),
               ),
             ],

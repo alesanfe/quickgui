@@ -1,13 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/shared/dialogs/conf_conflict.dart';
@@ -506,13 +506,7 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
             const Icon(Icons.copy, size: 16),
             context.t('Copy path'),
           ),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: _conf));
-            if (mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(context.t('Copied'))));
-            }
-          },
+          onPressed: () => copyTextToClipboard(context, _conf),
         ),
       ],
     );

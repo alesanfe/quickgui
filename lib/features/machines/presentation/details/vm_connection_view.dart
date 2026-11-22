@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
@@ -13,6 +12,7 @@ import 'package:quickgui/features/machines/providers/tracked_backend_provider.da
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/ssh_connect_dialog.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/widgets/labeled_icon.dart';
 
@@ -258,9 +258,13 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
   Widget _guestIpCard(BuildContext context) {
     final ipAsync = ref.watch(guestIpProvider(widget.confPath));
     void copy(String address) {
-      unawaited(Clipboard.setData(ClipboardData(text: address)));
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.t('Address copied'))));
+      unawaited(
+        copyTextToClipboard(
+          context,
+          address,
+          message: context.t('Address copied'),
+        ),
+      );
     }
 
     return Card(

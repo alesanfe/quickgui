@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 
 /// Common error surface: explains what happened, what was affected,
 /// whether anything changed partially, and what the user can do next —
@@ -91,9 +91,8 @@ class AppFailureView extends StatelessWidget {
                 label: Text(context.t('Retry')),
               ),
             TextButton.icon(
-              onPressed: () => Clipboard.setData(
-                ClipboardData(text: failure.toReportLine()),
-              ),
+              onPressed: () =>
+                  copyTextToClipboard(context, failure.toReportLine()),
               icon: const Icon(Icons.copy_outlined, size: 18),
               label: Text(context.t('Copy error report')),
             ),

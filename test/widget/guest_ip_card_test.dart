@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -27,6 +28,13 @@ void main() {
   setUpAll(TestLocalizationsDelegate.preload);
 
   setUp(() {
+    // copyTextToClipboard awaits Clipboard.setData before showing the
+    // snackbar — answer the platform channel so the future completes.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') return null;
+          return null;
+        });
     dir = Directory.systemTemp.createTempSync('qg-gip-');
     Directory(p.join(dir.path, 'vm1')).createSync();
     File(p.join(dir.path, 'vm1', 'vm1.ports'))

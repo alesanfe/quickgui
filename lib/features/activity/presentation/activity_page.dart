@@ -11,6 +11,7 @@ import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/components/atoms/section_header.dart';
 import 'package:quickgui/shared/models/operation_state.dart';

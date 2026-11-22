@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/components/molecules/info_tile.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/features/machines/application/structured_action.dart';

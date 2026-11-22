@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/activity_page.dart';
@@ -122,11 +122,9 @@ class HistoryEntryTile extends StatelessWidget {
                 child: Text(context.t('Open machine')),
               ),
             TextButton(
-              onPressed: () => Clipboard.setData(
-                ClipboardData(
-                  text:
-                      '${entry.completedAt.toIso8601String()} ${entry.kind.name} ${entry.status.name}\n${entry.message}',
-                ),
+              onPressed: () => copyTextToClipboard(
+                context,
+                '${entry.completedAt.toIso8601String()} ${entry.kind.name} ${entry.status.name}\n${entry.message}',
               ),
               child: Text(context.t('Copy report')),
             ),
