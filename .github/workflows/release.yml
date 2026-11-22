@@ -15,9 +15,6 @@ on:
         type: "string"
         required: true
 
-# TODO: arm64 runner
-# https://github.blog/changelog/2024-06-03-actions-arm-based-linux-and-windows-runners-are-now-in-public-beta/
-
 jobs:
   version-check:
     # The git tag and pubspec.yaml version must be identical.
@@ -27,12 +24,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ (inputs.tag != null) && format('refs/tags/{0}', inputs.tag) || '' }}
       - name: "Compare App and Git versions 🟰"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           APP_VERSION=$(grep "^version" pubspec.yaml | cut -d' ' -f2 | sed 's/+.*//')
-          GIT_VERSION=$(git describe --tags | cut -d'-' -f1)
+          GIT_VERSION="${TAG#v}"
           echo "App version: ${APP_VERSION}"
           echo "Git version: ${GIT_VERSION}"
           if [ "${APP_VERSION}" != "${GIT_VERSION}" ]; then
@@ -44,6 +43,8 @@ jobs:
     needs: [version-check]
     name: "Publish Linux (x64) 🐙"
     runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     permissions:
       contents: write      # create the GitHub release
       id-token: write      # keyless cosign + provenance
@@ -51,6 +52,8 @@ jobs:
     steps:
       - name: "Checkout 🥡"
         uses: actions/checkout@v7
+        with:
+          ref: ${{ (inputs.tag != null) && format('refs/tags/{0}', inputs.tag) || '' }}
       - name: "Install Flutter 🦋"
         uses: subosito/flutter-action@v2
         with:
@@ -80,6 +83,43 @@ jobs:
           fastforge package --platform=linux --targets=rpm
       - name: Build .zip 🤐
         run: fastforge package --platform=linux --targets=zip
+      # Verify the actual artifacts before they are signed/published:
+      # lintian the .deb, confirm the weak quickemu dep survives in both
+      # deb (Recommends) and rpm (Recommends via spec_macros), and check
+      # the portable zip/appimage payloads are non-empty.
+      - name: Verify packages 🔍
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          DIST="dist/${REL_VER}"
+          sudo apt-get -y install lintian rpm unzip >/dev/null
+          DEB=$(ls "${DIST}"/quickgui-*amd64.deb "${DIST}"/quickgui-*.deb 2>/dev/null | head -1)
+          RPM=$(ls "${DIST}"/quickgui-*.rpm 2>/dev/null | head -1)
+          ZIP=$(ls "${DIST}"/quickgui-*.zip 2>/dev/null | head -1)
+          APP=$(ls "${DIST}"/quickgui-*.AppImage 2>/dev/null | head -1)
+          test -n "$DEB" && test -n "$RPM" && test -n "$ZIP" && test -n "$APP"
+          # Gate: the weak quickemu dep must survive packaging — without
+          # it the app silently loses its backend on managed installs.
+          dpkg-deb -f "$DEB" Recommends | grep -q quickemu \
+            || { echo "FAIL: deb lost Recommends: quickemu"; exit 1; }
+          rpm -qp --recommends "$RPM" 2>/dev/null | grep -qi quickemu \
+            || rpm -qpR "$RPM" | grep -qi quickemu \
+            || { echo "FAIL: rpm lost Recommends/Requires: quickemu"; exit 1; }
+          echo "== lintian deb (informational) =="; lintian "$DEB" || true
+          echo "== zip contents =="; unzip -l "$ZIP" | tail -8
+          echo "== appimage =="; file "$APP"; ls -la "$APP"
+      # CI-1303: install the real .deb and confirm the payload lands —
+      # catches broken maintainer scripts / missing dirs before publish.
+      - name: Install smoke (.deb)
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          DIST="dist/${REL_VER}"
+          DEB=$(ls "${DIST}"/quickgui-*.deb 2>/dev/null | head -1)
+          test -n "$DEB"
+          sudo apt-get -y install "$DEB" >/dev/null 2>&1 \
+            || { sudo apt-get -y install -f >/dev/null 2>&1; sudo apt-get -y install "$DEB" >/dev/null 2>&1; }
+          dpkg -l quickgui | grep -q '^ii' || { echo "FAIL: quickgui not installed"; exit 1; }
+          dpkg -L quickgui | grep -q 'usr/share/quickgui' || { echo "FAIL: payload missing"; exit 1; }
+          sudo apt-get -y remove quickgui >/dev/null 2>&1 || true
       - name: Show artifacts 👀
         run: tree dist/
       # Build once: the exact packages above are SBOM'd, signed, attested
@@ -99,6 +139,30 @@ jobs:
           for f in "dist/${REL_VER}"/quickgui-* "dist/${REL_VER}/SHA256SUMS" dist/quickgui-linux.spdx.json; do
             cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}"
           done
+      - name: Sign checksums (minisign) 🔑
+        env:
+          MINISIGN_KEY: ${{ secrets.QUICKGUI_MINISIGN_KEY }}
+        run: |
+          # The app verifies <manifest>.minisig with an embedded pubkey
+          # (lib/infrastructure/networking/minisign_verify.dart).
+          # Provision once: `minisign -G -W -s key` → store key as the
+          # secret, ship the .pub in the app constant.
+          if [ -z "$MINISIGN_KEY" ]; then
+            echo "::notice::QUICKGUI_MINISIGN_KEY unset — checksums ship unsigned"
+            exit 0
+          fi
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            brew install minisign
+          else
+            sudo apt-get install -y minisign
+          fi
+          printf '%s' "$MINISIGN_KEY" | base64 -d > /tmp/minisign.key
+          cd "dist/${REL_VER}"
+          for m in SHA256SUMS*; do
+            minisign -W -Sm "$m" -s /tmp/minisign.key
+          done
+          rm -f /tmp/minisign.key
       - name: Attest build provenance 🔏
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -108,15 +172,390 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
-          gh release create "${{ github.ref }}" --draft --generate-notes
+          # linux-x64, linux-arm64 and macOS all publish to the same
+          # draft — first job creates it, the rest just upload, and
+          # finalize-release publishes once every asset is in place.
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --draft --generate-notes || \
+              gh release view "${TAG}" >/dev/null
+          fi
           for PKG in AppImage deb rpm zip; do
-            gh release upload "${{ github.ref }}" "dist/${REL_VER}/quickgui-${REL_VER}-linux.${PKG}" "dist/${REL_VER}/quickgui-${REL_VER}-linux.${PKG}.sigstore.json" --clobber
+            gh release upload "${TAG}" "dist/${REL_VER}/quickgui-${REL_VER}-linux.${PKG}" "dist/${REL_VER}/quickgui-${REL_VER}-linux.${PKG}.sigstore.json" --clobber
           done
-          gh release upload "${{ github.ref }}" "dist/${REL_VER}/SHA256SUMS" "dist/${REL_VER}/SHA256SUMS.sigstore.json" dist/quickgui-linux.spdx.json dist/quickgui-linux.spdx.json.sigstore.json --clobber
-          if [ "$(gh release view "${{ github.ref }}" --json assets --template '{{len .assets}}')" -lt 0 ]; then
+          gh release upload "${TAG}" "dist/${REL_VER}/SHA256SUMS" "dist/${REL_VER}/SHA256SUMS.sigstore.json"
+          for m in "dist/${REL_VER}"/SHA256SUMS.minisig; do
+            [ -f "$m" ] && gh release upload "${TAG}" "$m" --clobber || true
+          done dist/quickgui-linux.spdx.json dist/quickgui-linux.spdx.json.sigstore.json --clobber
+
+  publish-linux-arm64:
+    needs: [version-check]
+    name: "Publish Linux (arm64) 🐙"
+    # GitHub-hosted arm64 runner — GA for public repos.
+    runs-on: ubuntu-22.04-arm
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    permissions:
+      contents: write      # create the GitHub release
+      id-token: write      # keyless cosign + provenance
+      attestations: write  # GitHub artifact attestations
+    steps:
+      - name: "Checkout 🥡"
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ (inputs.tag != null) && format('refs/tags/{0}', inputs.tag) || '' }}
+      - name: "Install Flutter 🦋"
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          architecture: arm64
+          flutter-version: '3.47.x'
+      - name: Install system dependencies 📦️
+        run: |
+          sudo apt-get -y install clang cmake libblkid1 liblzma5 libgtk-3-0 libgtk-3-dev ninja-build pkg-config
+      - name: Install Flutter dependencies 🦋
+        run: flutter pub get
+      - name: Activate fastforge 🚀
+        run: dart pub global activate fastforge 0.6.12
+      - name: Build AppImage 🐧
+        run: |
+          sudo apt-get -y install libfuse-dev locate
+          wget -q "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage" -O /usr/local/bin/appimagetool
+          chmod +x /usr/local/bin/appimagetool
+          fastforge package --platform=linux --targets=appimage
+      - name: Build .deb 🍥
+        run: |
+          sudo apt-get -y install dpkg
+          fastforge package --platform=linux --targets=deb
+      - name: Build .rpm 🎩
+        run: |
+          sudo apt-get -y install patchelf rpm
+          fastforge package --platform=linux --targets=rpm
+      - name: Build .zip 🤐
+        run: fastforge package --platform=linux --targets=zip
+      # fastforge names every Linux artifact "-linux.*" — add an arch
+      # suffix so arm64 packages don't collide with the x64 upload.
+      - name: Suffix arch in artifact names 🏷️
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          for f in "dist/${REL_VER}"/quickgui-*-linux.*; do
+            mv "$f" "${f/-linux./-linux-arm64.}"
+          done
+      # Same artifact verification as the x64 job (names now carry the
+      # -linux-arm64 infix; the globs below still match).
+      - name: Verify packages 🔍
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          DIST="dist/${REL_VER}"
+          sudo apt-get -y install lintian rpm unzip >/dev/null
+          DEB=$(ls "${DIST}"/quickgui-*.deb 2>/dev/null | head -1)
+          RPM=$(ls "${DIST}"/quickgui-*.rpm 2>/dev/null | head -1)
+          ZIP=$(ls "${DIST}"/quickgui-*.zip 2>/dev/null | head -1)
+          APP=$(ls "${DIST}"/quickgui-*.AppImage 2>/dev/null | head -1)
+          test -n "$DEB" && test -n "$RPM" && test -n "$ZIP" && test -n "$APP"
+          # Gate: the weak quickemu dep must survive packaging — without
+          # it the app silently loses its backend on managed installs.
+          dpkg-deb -f "$DEB" Recommends | grep -q quickemu \
+            || { echo "FAIL: deb lost Recommends: quickemu"; exit 1; }
+          rpm -qp --recommends "$RPM" 2>/dev/null | grep -qi quickemu \
+            || rpm -qpR "$RPM" | grep -qi quickemu \
+            || { echo "FAIL: rpm lost Recommends/Requires: quickemu"; exit 1; }
+          echo "== lintian deb (informational) =="; lintian "$DEB" || true
+          echo "== zip contents =="; unzip -l "$ZIP" | tail -8
+          echo "== appimage =="; file "$APP"; ls -la "$APP"
+      # CI-1303: install the real .deb and confirm the payload lands —
+      # catches broken maintainer scripts / missing dirs before publish.
+      - name: Install smoke (.deb)
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          DIST="dist/${REL_VER}"
+          DEB=$(ls "${DIST}"/quickgui-*.deb 2>/dev/null | head -1)
+          test -n "$DEB"
+          sudo apt-get -y install "$DEB" >/dev/null 2>&1 \
+            || { sudo apt-get -y install -f >/dev/null 2>&1; sudo apt-get -y install "$DEB" >/dev/null 2>&1; }
+          dpkg -l quickgui | grep -q '^ii' || { echo "FAIL: quickgui not installed"; exit 1; }
+          dpkg -L quickgui | grep -q 'usr/share/quickgui' || { echo "FAIL: payload missing"; exit 1; }
+          sudo apt-get -y remove quickgui >/dev/null 2>&1 || true
+      - name: Show artifacts 👀
+        run: tree dist/
+      - name: Generate SBOM (SPDX) 📋
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/quickgui-linux-arm64.spdx.json
+          upload-artifact: false
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Sign artifacts (keyless) ✍️
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          (cd "dist/${REL_VER}" && sha256sum quickgui-* > SHA256SUMS-linux-arm64)
+          for f in "dist/${REL_VER}"/quickgui-* "dist/${REL_VER}/SHA256SUMS-linux-arm64" dist/quickgui-linux-arm64.spdx.json; do
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}"
+          done
+      - name: Sign checksums (minisign) 🔑
+        env:
+          MINISIGN_KEY: ${{ secrets.QUICKGUI_MINISIGN_KEY }}
+        run: |
+          # The app verifies <manifest>.minisig with an embedded pubkey
+          # (lib/infrastructure/networking/minisign_verify.dart).
+          # Provision once: `minisign -G -W -s key` → store key as the
+          # secret, ship the .pub in the app constant.
+          if [ -z "$MINISIGN_KEY" ]; then
+            echo "::notice::QUICKGUI_MINISIGN_KEY unset — checksums ship unsigned"
+            exit 0
+          fi
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            brew install minisign
+          else
+            sudo apt-get install -y minisign
+          fi
+          printf '%s' "$MINISIGN_KEY" | base64 -d > /tmp/minisign.key
+          cd "dist/${REL_VER}"
+          for m in SHA256SUMS*; do
+            minisign -W -Sm "$m" -s /tmp/minisign.key
+          done
+          rm -f /tmp/minisign.key
+      - name: Attest build provenance 🔏
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/*/quickgui-*-linux-arm64.*"
+      - name: "Publish Release 📤️"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --draft --generate-notes || \
+              gh release view "${TAG}" >/dev/null
+          fi
+          for PKG in AppImage deb rpm zip; do
+            gh release upload "${TAG}" "dist/${REL_VER}/quickgui-${REL_VER}-linux-arm64.${PKG}" "dist/${REL_VER}/quickgui-${REL_VER}-linux-arm64.${PKG}.sigstore.json" --clobber
+          done
+          gh release upload "${TAG}" "dist/${REL_VER}/SHA256SUMS-linux-arm64" "dist/${REL_VER}/SHA256SUMS-linux-arm64.sigstore.json"
+          for m in "dist/${REL_VER}"/SHA256SUMS-linux-arm64.minisig; do
+            [ -f "$m" ] && gh release upload "${TAG}" "$m" --clobber || true
+          done dist/quickgui-linux-arm64.spdx.json dist/quickgui-linux-arm64.spdx.json.sigstore.json --clobber
+
+  publish-macos:
+    needs: [version-check]
+    name: "Publish macOS (${{ matrix.arch }}) 🍎"
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15        # Apple Silicon
+            arch: arm64
+          - runner: macos-15-intel  # last x64 image (macos-13 retired Dec 2025)
+            arch: x64
+    permissions:
+      contents: write      # create the GitHub release
+      id-token: write      # keyless cosign + provenance
+      attestations: write  # GitHub artifact attestations
+    steps:
+      - name: "Checkout 🥡"
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ (inputs.tag != null) && format('refs/tags/{0}', inputs.tag) || '' }}
+      - name: "Install Flutter 🦋"
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          architecture: ${{ matrix.arch }}
+          flutter-version: '3.47.x'
+      - name: Install Flutter dependencies 🦋
+        run: flutter pub get
+      - name: Activate fastforge 🚀
+        run: dart pub global activate fastforge 0.6.12
+      # The dmg maker shells out to the appdmg npm CLI — it is not
+      # bundled with fastforge and is absent from the runner images.
+      - name: Install appdmg 💿
+        run: npm install -g appdmg
+      - name: Build .dmg 💿
+        run: fastforge package --platform=macos --targets=dmg
+      # fastforge names the image "-macos.dmg" — suffix the arch so the
+      # two matrix legs don't clobber each other on upload.
+      - name: Suffix arch in artifact names 🏷️
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          for f in "dist/${REL_VER}"/quickgui-*-macos.dmg; do
+            mv "$f" "${f/-macos.dmg/-macos-${{ matrix.arch }}.dmg}"
+          done
+      # Gatekeeper requires an Apple "Developer ID Application" signature
+      # + notarization — the cosign signature below only proves provenance,
+      # it does NOT satisfy Gatekeeper. This step is inert until the Apple
+      # secrets are provisioned (see docs/macos-signing.md):
+      #   APPLE_CERT_P12 / APPLE_CERT_PASSWORD  — Developer ID Application cert
+      #   APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER — notarytool key
+      - name: Codesign & notarize (Apple) 🔏
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -z "$APPLE_CERT_P12" ] || [ -z "$APPLE_API_KEY" ]; then
+            echo "Apple signing secrets not configured — shipping unsigned dmg (Gatekeeper will warn)."
+            exit 0
+          fi
+          set -e
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          DMG=$(ls "dist/${REL_VER}"/quickgui-*-macos-${{ matrix.arch }}.dmg | head -1)
+          MNT=$(mktemp -d)
+          hdiutil attach "$DMG" -nobrowse -mountpoint "$MNT" -quiet
+          APP=$(find "$MNT" -maxdepth 1 -name "*.app" | head -1)
+          # Import the Developer ID cert into a temp keychain.
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          echo "$APPLE_CERT_P12" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "Developer ID Application" | head -1 | sed 's/.*"\(.*\)"/\1/')
+          test -n "$IDENTITY"
+          codesign --deep --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+          codesign --verify --deep --strict "$APP"
+          hdiutil detach "$MNT" -quiet
+          # Notarize the dmg (contains the signed app), then staple.
+          echo "$APPLE_API_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          xcrun notarytool submit "$DMG" --key "$RUNNER_TEMP/AuthKey.p8" \
+            --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$DMG"
+          spctl --assess --type open --context context:primary-signature -v "$DMG" || true
+      - name: Show artifacts 👀
+        run: find dist/ -type f
+      - name: Generate SBOM (SPDX) 📋
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/quickgui-macos-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Sign artifacts (keyless) ✍️
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          (cd "dist/${REL_VER}" && shasum -a 256 quickgui-* > SHA256SUMS-macos-${{ matrix.arch }})
+          for f in "dist/${REL_VER}"/quickgui-* "dist/${REL_VER}/SHA256SUMS-macos-${{ matrix.arch }}" dist/quickgui-macos-${{ matrix.arch }}.spdx.json; do
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}"
+          done
+      - name: Sign checksums (minisign) 🔑
+        env:
+          MINISIGN_KEY: ${{ secrets.QUICKGUI_MINISIGN_KEY }}
+        run: |
+          # The app verifies <manifest>.minisig with an embedded pubkey
+          # (lib/infrastructure/networking/minisign_verify.dart).
+          # Provision once: `minisign -G -W -s key` → store key as the
+          # secret, ship the .pub in the app constant.
+          if [ -z "$MINISIGN_KEY" ]; then
+            echo "::notice::QUICKGUI_MINISIGN_KEY unset — checksums ship unsigned"
+            exit 0
+          fi
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            brew install minisign
+          else
+            sudo apt-get install -y minisign
+          fi
+          printf '%s' "$MINISIGN_KEY" | base64 -d > /tmp/minisign.key
+          cd "dist/${REL_VER}"
+          for m in SHA256SUMS*; do
+            minisign -W -Sm "$m" -s /tmp/minisign.key
+          done
+          rm -f /tmp/minisign.key
+      - name: Attest build provenance 🔏
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/*/quickgui-*-macos-${{ matrix.arch }}.*"
+      - name: "Publish Release 📤️"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REL_VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --draft --generate-notes || \
+              gh release view "${TAG}" >/dev/null
+          fi
+          gh release upload "${TAG}" "dist/${REL_VER}/quickgui-${REL_VER}-macos-${{ matrix.arch }}.dmg" "dist/${REL_VER}/quickgui-${REL_VER}-macos-${{ matrix.arch }}.dmg.sigstore.json" --clobber
+          gh release upload "${TAG}" "dist/${REL_VER}/SHA256SUMS-macos-${{ matrix.arch }}" "dist/${REL_VER}/SHA256SUMS-macos-${{ matrix.arch }}.sigstore.json"
+          for m in "dist/${REL_VER}"/SHA256SUMS-macos-${{ matrix.arch }}.minisig; do
+            [ -f "$m" ] && gh release upload "${TAG}" "$m" --clobber || true
+          done dist/quickgui-macos-${{ matrix.arch }}.spdx.json dist/quickgui-macos-${{ matrix.arch }}.spdx.json.sigstore.json --clobber
+
+  # Publish the draft only after every package job has uploaded —
+  # otherwise the first job to finish would go live with assets missing.
+  finalize-release:
+    needs: [publish-linux-x64, publish-linux-arm64, publish-macos]
+    name: "Finalize Release 🏁"
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    permissions:
+      contents: write
+    steps:
+      - name: "Publish draft 📤️"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ASSETS=$(gh release view "${TAG}" --json assets --template '{{len .assets}}')
+          echo "release assets: ${ASSETS}"
+          if [ "${ASSETS}" -le 0 ]; then
+            echo "ERROR! No assets uploaded."
             exit 1
           fi
-          gh release edit "${{ github.ref }}" --draft=false
+          gh release edit "${TAG}" --draft=false --latest
+
+  # REL-1504: verify what users will actually download — checksum
+  # manifests well-formed, signature coverage complete, spot-check a
+  # real artifact hash.
+  verify-release:
+    needs: [finalize-release]
+    name: "Verify Release 🔎"
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    permissions:
+      contents: read
+    steps:
+      - name: Download checksums + signatures
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/rel && cd /tmp/rel
+          gh release download "${TAG}" --pattern 'SHA256SUMS*' --pattern '*.sigstore.json' --pattern '*.minisig' --clobber
+          echo "downloaded: $(ls | wc -l) files"
+      - name: Validate checksum manifests
+        run: |
+          cd /tmp/rel
+          fail=0
+          for s in SHA256SUMS*; do
+            [ -f "$s" ] || continue
+            grep -vqE '^[0-9a-f]{64}  \S+$' "$s" && { echo "BAD LINE in $s"; fail=1; }
+            [ -s "$s" ] || { echo "EMPTY $s"; fail=1; }
+          done
+          for s in SHA256SUMS*; do
+            while read -r _ name; do
+              [ -f "${name}.sigstore.json" ] || { echo "MISSING sigstore for $name"; fail=1; }
+            done < "$s"
+          done
+          [ "$fail" = 0 ] && echo "checksum manifests + signature coverage OK"
+      - name: Spot-check a real artifact hash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd /tmp/rel
+          name=$(cat SHA256SUMS* | awk '{print $2}' | grep -E 'linux.*\.deb$|linux.*\.AppImage$' | head -1)
+          [ -n "$name" ] || { echo "no linux artifact in release"; exit 1; }
+          gh release download "${TAG}" --pattern "$name" --clobber
+          sum=$(grep "  ${name}\$" SHA256SUMS* | head -1 | awk '{print $1}')
+          echo "$name -> $sum"
+          echo "$sum  $name" | sha256sum -c -
 
   publish-flakehub:
     if: github.repository == 'quickemu-project/quickgui'
@@ -181,8 +620,8 @@ jobs:
           cp -a build/linux/x64/release/bundle/* ubuntu/build/
           cp -a assets/resources/quickgui.desktop ubuntu/build/
           for SIZE in 16 32 48 64 128 256 512; do
-            mkdir -p ubuntu/build/icons/hicolor/${SIZE}x${SIZE}/apps/
-            cp -av assets/resources/quickgui_${SIZE}.png ubuntu/build/icons/hicolor/${SIZE}x${SIZE}/apps/quickgui.png
+            mkdir -p "ubuntu/build/icons/hicolor/${SIZE}x${SIZE}/apps/"
+            cp -av "assets/resources/quickgui_${SIZE}.png" "ubuntu/build/icons/hicolor/${SIZE}x${SIZE}/apps/quickgui.png"
           done
           tar cvf "ubuntu/quickgui_${TAR_VER}.orig.tar" --directory ubuntu/build .
           xz -vv -fz "ubuntu/quickgui_${TAR_VER}.orig.tar"
@@ -190,12 +629,12 @@ jobs:
           mkdir -p ubuntu/build/debian
           cp -a linux/packaging/debian/* ubuntu/build/debian/
           sed -i 's/Architecture: any/Architecture: amd64/g' ubuntu/build/debian/control
-          cd ubuntu/build
+          cd ubuntu/build || exit 1
           for CODENAME in $(distro-info --supported); do
             rm debian/changelog
-            dch --package quickgui --newversion="${DEB_VER}~${CODENAME}${STAMP}" --distribution=${CODENAME} "New upstream release." --create
+            dch --package quickgui --newversion="${DEB_VER}~${CODENAME}${STAMP}" --distribution="${CODENAME}" "New upstream release." --create
             dpkg-buildpackage -d -S -sa
-            dput ppa:flexiondotorg/quickemu ../quickgui_${DEB_VER}~${CODENAME}${STAMP}_source.changes
+            dput ppa:flexiondotorg/quickemu "../quickgui_${DEB_VER}~${CODENAME}${STAMP}_source.changes"
           done
       - name: Show artifacts 👀
         run: tree ubuntu/

@@ -1,0 +1,79 @@
+name: Nightly build 🌙
+# REL-1503: rolling pre-release channel. Builds the Linux artifacts from
+# the default branch and publishes them to the `nightly` GitHub
+# *prerelease* — never `latest`, unsigned-by-design and clearly labelled.
+# Use it to smoke-test unreleased changes; cut a real RC by tagging
+# X.Y.Z-rc.N (see docs/release/governance.md).
+on:
+  schedule:
+    - cron: '0 6 * * *'        # 06:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  nightly-linux:
+    name: "Nightly Linux (${{ matrix.arch }})"
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          architecture: ${{ matrix.arch }}
+          flutter-version: '3.47.x'
+      - name: Install system dependencies
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install clang cmake libblkid1 liblzma5 libgtk-3-0 libgtk-3-dev ninja-build pkg-config
+      - run: flutter pub get
+      - run: dart pub global activate fastforge 0.6.12
+      - name: Build AppImage
+        run: |
+          sudo apt-get -y install libfuse-dev locate
+          wget -q "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${{ matrix.arch == 'x64' && 'x86_64' || 'aarch64' }}.AppImage" -O /usr/local/bin/appimagetool
+          chmod +x /usr/local/bin/appimagetool
+          fastforge package --platform=linux --targets=appimage
+      - name: Build .deb
+        run: |
+          sudo apt-get -y install dpkg
+          fastforge package --platform=linux --targets=deb
+      - name: Build .rpm
+        run: |
+          sudo apt-get -y install patchelf rpm
+          fastforge package --platform=linux --targets=rpm
+      - name: Build .zip
+        run: fastforge package --platform=linux --targets=zip
+      - name: Stamp nightly names
+        run: |
+          STAMP=$(date -u +%Y%m%d)
+          VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          cd "dist/${VER}"
+          for f in quickgui-*; do
+            [ -f "$f" ] || continue
+            # quickgui-<ver>-linux.<ext> -> quickgui-nightly-<stamp>-linux-<arch>.<ext>
+            new=$(echo "$f" | sed -E "s/^quickgui-[^-]+-linux\./quickgui-nightly-${STAMP}-linux.${{ matrix.arch }}./")
+            [ "$new" != "$f" ] && mv "$f" "$new"
+          done
+          sha256sum quickgui-nightly-* > "SHA256SUMS-nightly-${{ matrix.arch }}"
+          ls -la
+      - name: Publish nightly prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep "^version" pubspec.yaml | cut -d' ' -f2)
+          TAG="nightly"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "Nightly (unsigned)" \
+              --notes "Automated nightly build — unsigned, for testing only. Not a release." || true
+          fi
+          gh release upload "$TAG" "dist/${VER}"/quickgui-nightly-* "dist/${VER}/SHA256SUMS-nightly-${{ matrix.arch }}" --clobber

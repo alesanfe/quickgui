@@ -1,3 +1,12 @@
+# fastforge's deb maker has no dedicated long-description, changelog,
+# copyright or lintian-override fields, and hardcodes `#!/usr/bin/env sh`
+# for postinst/postrm. Lintian tags that remain after the dependency fix
+# below are upstream fastforge limitations, not packaging bugs:
+#   extended-description-is-empty, no-changelog, no-copyright-file,
+#   forbidden-/unknown-control-interpreter (/usr/bin/env), unstripped
+#   plugin .so, embedded-library (freetype/libjpeg in the Flutter engine),
+#   malformed-deb-archive (.zst members need dpkg>=1.21 / lintian>=2.109),
+#   dir-or-file-in-opt (/opt/<app> is fastforge's install root).
 display_name: Quickgui
 package_name: quickgui
 generic_name: An elegant virtual machine manager for the desktop
@@ -11,10 +20,23 @@ co_authors:
     email: mark@barrenfrozenwasteland.com
   - name:  Yannick Mauray
     email: yannick.mauray@gmail.com
+# Hard Depends: everything the ELF headers list as NEEDED on the main
+# binary — without these the app cannot even start (libgtk-3-0 pulls the
+# whole pango/cairo/gdk-pixbuf/atk/glib/epoxy/fontconfig stack).
 dependencies:
   - zenity
+  - libc6
+  - libstdc++6
+  - zlib1g
+  - libgtk-3-0
+# Recommends: quickemu backend plus the best-effort desktop-integration
+# plugins (tray via ayatana-appindicator, notifications via libnotify).
+# These are dlopen'd plugins — a missing lib degrades a feature, not the
+# launch — so they stay weak like the quickemu backend itself.
 recommended_dependencies:
   - quickemu
+  - libayatana-appindicator3-1
+  - libnotify4
 priority: optional
 section: x11
 installed_size: 16777216

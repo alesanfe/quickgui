@@ -6,6 +6,11 @@ on:
 jobs:
   e2e:
     runs-on: ubuntu-latest
+    env:
+      # A real quickemu is installed below — a skipped backend test
+      # here means a misconfigured runner, so skips must fail loudly
+      # (test/support/skip_reasons.dart).
+      QUICKGUI_STRICT_SKIPS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -13,14 +18,19 @@ jobs:
           channel: stable
       - name: deps
         run: flutter pub get
-      - name: install xvfb + real quickemu
+      - name: install xvfb + build real quickemu (sibling dev tree)
         run: |
           sudo apt-get install -y xvfb x11-utils
-          git clone --depth 1 https://github.com/alesanfe/quickemu.git /tmp/quickemu
-          echo "/tmp/quickemu/bin" >> "$GITHUB_PATH"
+          # Clone as the sibling checkout the probe prefers
+          # (test/support/real_backend_probe.dart → ../quickemu/bin)
+          # and build it — bin/ entries are NOT in git, they are
+          # produced by tools/dev.
+          git clone --depth 1 https://github.com/alesanfe/quickemu.git ../quickemu
+          (cd ../quickemu && go run ./tools/dev build)
+          echo "$GITHUB_WORKSPACE/../quickemu/bin" >> "$GITHUB_PATH"
       - name: widget e2e under xvfb (the app actually used, not just rendered)
         run: xvfb-run -a flutter test test/integration/
       - name: navigation e2e — boots the real app and drives screens
         run: xvfb-run -a flutter test integration_test/
-      - name: golden captures
+      - name: interface captures (81-scenario screenshot matrix)
         run: xvfb-run -a flutter test test/capture/

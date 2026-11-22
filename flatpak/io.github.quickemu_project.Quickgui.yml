@@ -23,60 +23,13 @@ finish-args:
 modules:
   # tray_manager needs ayatana-appindicator3-0.1 (headers at build time,
   # library at runtime). Not shipped in the freedesktop runtime, so the
-  # gtk3 flavour chain is built here (mirrors flathub shared-modules).
-  - name: libayatana-appindicator
-    buildsystem: cmake-ninja
-    builddir: true
-    config-opts:
-      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - -DFLAVOUR_GTK3=ON
-      - -DENABLE_BINDINGS_VALA=OFF
-      - -DENABLE_BINDINGS_MONO=OFF
-    cleanup:
-      - /include
-      - /lib/pkgconfig
-      - '*.la'
-      - '*.a'
-    sources:
-      - type: archive
-        url: https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.93.tar.gz
-        sha256: cbefed7a918a227bf71286246e237fcd3a9c8499b3eaac4897811a869409edf0
-    modules:
-      - name: libdbusmenu
-        buildsystem: autotools
-        config-opts:
-          - --with-gtk=3
-          - --disable-scrollkeeper
-          - --enable-introspection=no
-          - --enable-vala=no
-          - --disable-tests
-          - --disable-dumper
-        cleanup:
-          - /include
-          - /lib/pkgconfig
-          - '*.la'
-          - '*.a'
-        sources:
-          - type: archive
-            url: https://launchpad.net/libdbusmenu/16.04/16.04.0/+download/libdbusmenu-16.04.0.tar.gz
-            sha256: b9cc4a2acd74509435892823607d966d424bd9ad5d0b00938f27240a1bfa878a
-      - name: libayatana-indicator
-        buildsystem: cmake-ninja
-        builddir: true
-        config-opts:
-          - -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          - -DFLAVOUR_GTK3=ON
-          - -DENABLE_IDO=OFF
-          - -DENABLE_TESTS=OFF
-        cleanup:
-          - /include
-          - /lib/pkgconfig
-          - '*.la'
-          - '*.a'
-        sources:
-          - type: archive
-            url: https://github.com/AyatanaIndicators/libayatana-indicator/archive/refs/tags/0.9.4.tar.gz
-            sha256: a18d3c682e29afd77db24366f8475b26bda22b0e16ff569a2ec71cd6eb4eac95
+  # gtk3 flavour chain — vendored from flathub shared-modules
+  # (libayatana-appindicator-gtk3.json): intltool → libdbusmenu →
+  # ayatana-ido → libayatana-indicator → libayatana-appindicator, with
+  # upstream's HAVE_VALGRIND/introspection patches. The hand-rolled
+  # chain failed twice: libdbusmenu's intltool>=0.35 check (the SDK
+  # ships none) and the missing ayatana-ido dep.
+  - modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
 
   - name: quickgui
     buildsystem: simple
@@ -86,6 +39,12 @@ modules:
       env:
         PUB_CACHE: /run/build/quickgui/.flatpak-pub-cache
         PATH: /usr/lib/sdk/llvm18/bin:/app/bin:/usr/bin
+        # ayatana-appindicator ≥0.5.94 deprecates app_indicator_new and
+        # the flutter linux template builds plugin C with -Werror —
+        # suppress the deprecation at warning level (same workaround as
+        # the documented local GTK-sysroot recipe in AGENTS.md).
+        CXXFLAGS: -Wno-deprecated-declarations
+        CFLAGS: -Wno-deprecated-declarations
     build-commands:
       - git config --global --add safe.directory "${PWD}/flutter"
       - rm -rf build .dart_tool

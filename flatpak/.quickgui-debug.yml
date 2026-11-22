@@ -1,0 +1,74 @@
+app-id: io.github.quickemu_project.Quickgui
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.llvm18
+command: quickgui
+
+finish-args:
+  # Downloads via quickget and display/notification sockets
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # VMs live in the user-selected working directory
+  - --filesystem=home
+  # Desktop notifications for finished downloads
+  - --talk-name=org.freedesktop.Notifications
+  # quickget/quickemu are invoked as external commands on the host
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  # tray_manager needs ayatana-appindicator3-0.1 (headers at build time,
+  # library at runtime). Not shipped in the freedesktop runtime, so the
+  # gtk3 flavour chain — vendored from flathub shared-modules
+  # (libayatana-appindicator-gtk3.json): intltool → libdbusmenu →
+  # ayatana-ido → libayatana-indicator → libayatana-appindicator, with
+  # upstream's HAVE_VALGRIND/introspection patches. The hand-rolled
+  # chain failed twice: libdbusmenu's intltool>=0.35 check (the SDK
+  # ships none) and the missing ayatana-ido dep.
+  - modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+
+  - name: quickgui
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+      env:
+        PUB_CACHE: /run/build/quickgui/.flatpak-pub-cache
+        PATH: /usr/lib/sdk/llvm18/bin:/app/bin:/usr/bin
+        CXXFLAGS: -Wno-deprecated-declarations
+        CFLAGS: -Wno-deprecated-declarations
+    build-commands:
+      - git config --global --add safe.directory "${PWD}/flutter"
+      - rm -rf build .dart_tool
+      - ${PWD}/flutter/bin/flutter config --no-analytics --enable-linux-desktop
+      - ${PWD}/flutter/bin/flutter pub get
+      - ${PWD}/flutter/bin/flutter build linux --release > ${PWD}/fb.log 2>&1
+      - install -Dm755 build/linux/x64/release/bundle/quickgui /app/bin/quickgui
+      - cp -r build/linux/x64/release/bundle/lib /app/bin/lib
+      - cp -r build/linux/x64/release/bundle/data /app/bin/data
+      - install -Dm644 assets/resources/quickgui.desktop
+        /app/share/applications/${FLATPAK_ID}.desktop
+      - sed -i "s/^Icon=.*/Icon=${FLATPAK_ID}/"
+        /app/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 assets/resources/quickgui_512.png
+        /app/share/icons/hicolor/512x512/apps/${FLATPAK_ID}.png
+      - install -Dm644
+        flatpak/io.github.quickemu_project.Quickgui.metainfo.xml
+        /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+    sources:
+      - type: dir
+        path: ..
+      - type: archive
+        path: /home/alesanfe/.cache/flatpak-builder/files/flutter_linux_3.47.8-stable.tar.xz
+        sha256: baf7dcc5a3dbba60fe863bf493a6cf203195621f7786eaa5a1bba02cd0d87dd2
+        dest: flutter
+      # Pre-seeded pub cache — PUB_CACHE points inside the build tree
+      # so `flutter pub get` resolves from the snapshot instead of
+      # re-downloading ~350 packages through the sandbox on every run.
+      - type: archive
+        path: /tmp/pubcache-seed.tar.gz
+        dest: .flatpak-pub-cache

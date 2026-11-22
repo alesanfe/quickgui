@@ -24,11 +24,52 @@ jobs:
           channel: stable
           flutter-version: '3.47.x'
       - run: flutter pub get --enforce-lockfile
-      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: dart format --output=none --set-exit-if-changed lib test tool
+      - run: dart run tool/generate_vocabulary.dart --check
       - run: flutter analyze
+      - run: dart run tool/validate_localizations.dart
+      # E6-T02: 9-dimension catalogue audit against the committed
+      # quickget --list-json snapshot — fails on any coverage/validity
+      # regression vs docs/quality/baselines/catalog-audit-metrics.json.
+      - name: catalog 9-dim audit (baseline gate)
+        run: |
+          dart run tool/dump_catalog_tags.dart \
+            docs/quality/baselines/catalog-snapshot.json.gz \
+            > build/tmp/os_tags.json
+          dart run tool/audit_catalog.dart build/tmp/os_tags.json \
+            --baseline docs/quality/baselines/catalog-audit-metrics.json \
+            --md docs/quality/reports/catalog-audit.md
         # Capture tests generate screenshot artifacts into a gitignored dir;
         # they are not regression tests. Run locally with --tags capture.
-      - run: flutter test --exclude-tags capture
+      - run: flutter test --exclude-tags capture --file-reporter json:test-report.json
+      - name: test summary (executed/skipped/failed per suite)
+        if: always()
+        run: dart run tool/test_summary.dart test-report.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-report
+          path: test-report.json
+          if-no-files-found: ignore
+      # CI-1304: on failure, bundle environment diagnostics so a red CI
+      # run is debuggable without re-running locally.
+      - name: diagnostics bundle (on failure)
+        if: failure()
+        run: |
+          mkdir -p ci-diag
+          flutter --version > ci-diag/flutter-version.txt 2>&1 || true
+          flutter doctor -v > ci-diag/flutter-doctor.txt 2>&1 || true
+          uname -a > ci-diag/uname.txt
+          ldd --version | head -1 > ci-diag/libc.txt || true
+          df -h > ci-diag/disk.txt
+          free -h > ci-diag/mem.txt || true
+          cp test-report.json ci-diag/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ci-diagnostics
+          path: ci-diag/
+          if-no-files-found: ignore
 
   test-build-macos:
     runs-on: macos-15
@@ -39,6 +80,13 @@ jobs:
           channel: stable
           flutter-version: '3.47.x'
       - run: flutter pub get --enforce-lockfile
+      # PLAT-02: macos-15 runners ARE Apple Silicon — the full unit/widget
+      # suite gates on arm64 here (headless; no display needed). Golden
+      # baselines are Linux-rendered, so they stay gated on the Linux job.
+      - run: flutter test --exclude-tags 'capture || golden' --file-reporter json:test-report-macos.json
+      - name: test summary (executed/skipped/failed per suite)
+        if: always()
+        run: dart run tool/test_summary.dart test-report-macos.json
       - run: flutter build macos --release
       - uses: actions/upload-artifact@v7
         with:
