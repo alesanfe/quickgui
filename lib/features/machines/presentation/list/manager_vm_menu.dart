@@ -478,6 +478,33 @@ extension on _ManagerState {
     required bool sshy,
     required Color buttonColor,
   }) => [
+    ..._vmMenuConfigItems(context, currentVm),
+    const PopupMenuDivider(),
+    ..._vmMenuOpsItems(context, currentVm, active: active),
+    ..._vmMenuHostItems(context, currentVm, active: active),
+    const PopupMenuDivider(),
+    if (_cap('safeDeletePlan'))
+      PopupMenuItem(
+        value: 'delete',
+        child: ListTile(
+          leading: Icon(
+            Icons.delete,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          title: Text(
+            context.t('Delete'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+  ];
+
+  List<PopupMenuEntry<String>> _vmMenuConfigItems(
+    BuildContext context,
+    String currentVm,
+  ) => [
     PopupMenuItem(
       value: 'config',
       child: ListTile(
@@ -529,7 +556,13 @@ extension on _ManagerState {
         contentPadding: EdgeInsets.zero,
       ),
     ),
-    const PopupMenuDivider(),
+  ];
+
+  List<PopupMenuEntry<String>> _vmMenuOpsItems(
+    BuildContext context,
+    String currentVm, {
+    required bool active,
+  }) => [
     if (_cap('snapshots'))
       PopupMenuItem(
         value: 'snapshot',
@@ -789,6 +822,13 @@ extension on _ManagerState {
         ),
       ),
     ],
+  ];
+
+  List<PopupMenuEntry<String>> _vmMenuHostItems(
+    BuildContext context,
+    String currentVm, {
+    required bool active,
+  }) => [
     PopupMenuItem(
       value: 'shortcut',
       child: ListTile(
@@ -975,22 +1015,5 @@ extension on _ManagerState {
         contentPadding: EdgeInsets.zero,
       ),
     ),
-    const PopupMenuDivider(),
-    if (_cap('safeDeletePlan'))
-      PopupMenuItem(
-        value: 'delete',
-        child: ListTile(
-          leading: Icon(
-            Icons.delete,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          title: Text(
-            context.t('Delete'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
   ];
 }
