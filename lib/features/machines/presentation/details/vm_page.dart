@@ -16,6 +16,7 @@ import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/features/machines/domain/vm_config_value.dart';
 import 'package:quickgui/features/catalog/presentation/catalog_labels.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_settings_page.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/features/machines/presentation/shared/stop_vm_dialog.dart';
@@ -93,26 +94,16 @@ class _VmPageState extends ConsumerState<VmPage> {
   Future<void> _run(List<String> arguments, {bool confirm = false}) async {
     if (_busy) return;
     if (confirm) {
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Confirm machine action')),
-          content: Text(
-            context.t('This action can discard unsaved guest state. Continue?'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('Continue')),
-            ),
-          ],
+      final accepted = await showConfirmDialog(
+        context,
+        title: context.t('Confirm machine action'),
+        message: context.t(
+          'This action can discard unsaved guest state. Continue?',
         ),
+        confirmLabel: context.t('Continue'),
+        destructive: true,
       );
-      if (accepted != true || !mounted) return;
+      if (!accepted || !mounted) return;
     }
     setState(() => _busy = true);
     try {

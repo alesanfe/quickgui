@@ -219,24 +219,14 @@ extension on _VmPageState {
         p.join(ref.read(workingDirectoryProvider), '${widget.vmName}.conf');
     final archive = File(p.join(p.dirname(confAbs), '${widget.vmName}.tar.gz'));
     if (archive.existsSync()) {
-      final overwrite = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Replace existing archive?')),
-          content: Text(archive.path),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('Replace')),
-            ),
-          ],
-        ),
+      final overwrite = await showConfirmDialog(
+        context,
+        title: context.t('Replace existing archive?'),
+        message: archive.path,
+        confirmLabel: context.t('Replace'),
+        destructive: true,
       );
-      if (overwrite != true || !mounted) return;
+      if (!overwrite || !mounted) return;
     }
     try {
       final result = await ref

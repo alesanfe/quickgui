@@ -8,28 +8,16 @@ extension on _ManagerState {
     // QEMU monitor `system_reset` — equivalent to pressing
     // the reset button: abrupt reboot, unsaved guest state
     // may be lost, so confirm first.
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Reset {0}?', args: [currentVm])),
-        content: Text(
-          context.t(
-            'The virtual machine reboots immediately. Unsaved guest state may be lost.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Reset')),
-          ),
-        ],
+    final confirm = await showConfirmDialog(
+      context,
+      title: context.t('Reset {0}?', args: [currentVm]),
+      message: context.t(
+        'The virtual machine reboots immediately. Unsaved guest state may be lost.',
       ),
+      confirmLabel: context.t('Reset'),
+      destructive: true,
     );
-    if (confirm != true) return;
+    if (!confirm) return;
     final resetResult = await _runVmOp(
       OperationKind.command,
       currentVm,
@@ -51,26 +39,14 @@ extension on _ManagerState {
     if (File(
       path.join(path.dirname(_confAbsOf(currentVm)), '$currentVm.tar.gz'),
     ).existsSync()) {
-      final overwrite = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Replace {0}?', args: ['$currentVm.tar.gz'])),
-          content: Text(
-            context.t('The file already exists and will be overwritten.'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('Replace')),
-            ),
-          ],
-        ),
+      final overwrite = await showConfirmDialog(
+        context,
+        title: context.t('Replace {0}?', args: ['$currentVm.tar.gz']),
+        message: context.t('The file already exists and will be overwritten.'),
+        confirmLabel: context.t('Replace'),
+        destructive: true,
       );
-      if (overwrite != true) return;
+      if (!overwrite) return;
     }
     final r = await _runVmOpRaw(
       OperationKind.export,
@@ -86,26 +62,14 @@ extension on _ManagerState {
   Future<void> _vmMenuOvaExport(String currentVm) async {
     if (File(path.join(path.dirname(_confAbsOf(currentVm)), '$currentVm.ova'))
         .existsSync()) {
-      final overwrite = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Replace {0}?', args: ['$currentVm.ova'])),
-          content: Text(
-            context.t('The file already exists and will be overwritten.'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('Replace')),
-            ),
-          ],
-        ),
+      final overwrite = await showConfirmDialog(
+        context,
+        title: context.t('Replace {0}?', args: ['$currentVm.ova']),
+        message: context.t('The file already exists and will be overwritten.'),
+        confirmLabel: context.t('Replace'),
+        destructive: true,
       );
-      if (overwrite != true) return;
+      if (!overwrite) return;
     }
     final out = path.join(
       path.dirname(_confAbsOf(currentVm)),

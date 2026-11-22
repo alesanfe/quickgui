@@ -324,26 +324,14 @@ class _HistoryTile extends ConsumerWidget {
     final spec = entry.retrySpec;
     if (spec == null) return;
     if (spec.requiresConfirmation) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Retry {0}?', args: [entry.target])),
-          content: Text(
-            context.t('This operation may be destructive. Run it again?'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('Retry')),
-            ),
-          ],
-        ),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: context.t('Retry {0}?', args: [entry.target]),
+        message: context.t('This operation may be destructive. Run it again?'),
+        confirmLabel: context.t('Retry'),
+        destructive: true,
       );
-      if (confirmed != true || !context.mounted) return;
+      if (!confirmed || !context.mounted) return;
     }
     try {
       await ref.read(activityProvider.notifier).retry(entry);

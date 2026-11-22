@@ -240,29 +240,16 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
   }
 
   Future<void> _power(String action) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Guest {0}', args: [action])),
-        content: Text(
-          context.t(
-            'Ask the guest to {0} via the agent (ACPI fallback when absent)?',
-            args: [action],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Confirm')),
-          ),
-        ],
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.t('Guest {0}', args: [action]),
+      message: context.t(
+        'Ask the guest to {0} via the agent (ACPI fallback when absent)?',
+        args: [action],
       ),
+      confirmLabel: context.t('Confirm'),
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _busy = true;
       _output = null;
@@ -350,30 +337,17 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
   }
 
   Future<void> _installTools() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Install guest tools?')),
-        content: Text(
-          context.t(
-            'Installs spice-vdagent and qemu-guest-agent with the '
-            'guest package manager (apt, dnf, pacman, apk or zypper). '
-            'Needs network access inside the guest.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Install')),
-          ),
-        ],
+    final ok = await showConfirmDialog(
+      context,
+      title: context.t('Install guest tools?'),
+      message: context.t(
+        'Installs spice-vdagent and qemu-guest-agent with the '
+        'guest package manager (apt, dnf, pacman, apk or zypper). '
+        'Needs network access inside the guest.',
       ),
+      confirmLabel: context.t('Install'),
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() {
       _busy = true;
       _output = null;

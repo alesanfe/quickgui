@@ -52,28 +52,16 @@ class _TrashDialogState extends State<_TrashDialog> {
   }
 
   Future<void> _emptyTrash() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Empty trash?')),
-        content: Text(
-          context.t(
-            'All machines in the trash will be deleted permanently. This cannot be undone.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Empty trash')),
-          ),
-        ],
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.t('Empty trash?'),
+      message: context.t(
+        'All machines in the trash will be deleted permanently. This cannot be undone.',
       ),
+      confirmLabel: context.t('Empty trash'),
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await widget.backend.emptyTrash();
       await _load();

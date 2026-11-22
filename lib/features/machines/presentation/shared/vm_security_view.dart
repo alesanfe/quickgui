@@ -11,6 +11,7 @@ import 'package:quickgui/features/machines/application/structured_or_legacy.dart
 import 'package:quickgui/features/machines/domain/x509_expiry.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 
@@ -284,30 +285,18 @@ class VmSecurityView extends ConsumerWidget {
   /// Requires the VM stopped; the disk is fully rewritten so the user
   /// confirms first.
   Future<void> _rotateKey(BuildContext context, WidgetRef ref) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Rotate disk key')),
-        content: Text(
-          context.t(
-            'A new passphrase will be generated and the disk fully '
-            're-encrypted. The VM must be stopped and this can take a '
-            'while for large disks. Continue?',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Rotate')),
-          ),
-        ],
+    final yes = await showConfirmDialog(
+      context,
+      title: context.t('Rotate disk key'),
+      message: context.t(
+        'A new passphrase will be generated and the disk fully '
+        're-encrypted. The VM must be stopped and this can take a '
+        'while for large disks. Continue?',
       ),
+      confirmLabel: context.t('Rotate'),
+      destructive: true,
     );
-    if (yes != true || !context.mounted) return;
+    if (!yes || !context.mounted) return;
     final r = await runVmActionOrLegacy(
       ref.read(trackedBackendProvider),
       'luks-rekey',
@@ -392,32 +381,20 @@ class VmSecurityView extends ConsumerWidget {
   /// start. Destructive, so it confirms first; the VM should be
   /// stopped.
   Future<void> _regenerateTls(BuildContext context, String tlsDir) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Regenerate SPICE certificates')),
-        content: Text(
-          context.t(
-            'The current CA and server cert under {0} will be deleted '
-            'and re-created on the next start. Clients must trust the '
-            'new CA file to connect again. The VM should be stopped. '
-            'Continue?',
-            args: [tlsDir],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Regenerate')),
-          ),
-        ],
+    final yes = await showConfirmDialog(
+      context,
+      title: context.t('Regenerate SPICE certificates'),
+      message: context.t(
+        'The current CA and server cert under {0} will be deleted '
+        'and re-created on the next start. Clients must trust the '
+        'new CA file to connect again. The VM should be stopped. '
+        'Continue?',
+        args: [tlsDir],
       ),
+      confirmLabel: context.t('Regenerate'),
+      destructive: true,
     );
-    if (yes != true || !context.mounted) return;
+    if (!yes || !context.mounted) return;
     try {
       Directory(tlsDir).deleteSync(recursive: true);
     } on FileSystemException {

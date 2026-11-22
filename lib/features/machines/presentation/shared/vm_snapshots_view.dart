@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
@@ -452,37 +453,20 @@ class _VmSnapshotsViewState extends ConsumerState<VmSnapshotsView> {
   /// first (deepest last) so no node is removed under its child.
   Future<void> _deleteBranch(int idx, int descendants) async {
     final root = _tree[idx];
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          context.t(
-            'Delete branch at {0}?',
-            args: [root.name ?? root.tag ?? '?'],
-          ),
-        ),
-        content: Text(
-          context.t(
-            'Removes this snapshot and {0} descendant(s). This cannot be undone.',
-            args: ['$descendants'],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Delete')),
-          ),
-        ],
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.t(
+        'Delete branch at {0}?',
+        args: [root.name ?? root.tag ?? '?'],
       ),
+      message: context.t(
+        'Removes this snapshot and {0} descendant(s). This cannot be undone.',
+        args: ['$descendants'],
+      ),
+      confirmLabel: context.t('Delete'),
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     // Deepest-first so children never outlive their parent.
     final victims = _tree.sublist(idx, idx + descendants + 1)
       ..sort((a, b) => (b.depth ?? 0).compareTo(a.depth ?? 0));

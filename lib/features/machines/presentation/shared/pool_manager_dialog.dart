@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/features/machines/domain/library_pool.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/shared/widgets/labeled_icon.dart';
@@ -53,29 +54,16 @@ class PoolManagerDialog extends ConsumerWidget {
         .where((f) => f.path.endsWith('.conf'))
         .length;
     if (vmCount > 0) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Remove pool?')),
-          content: Text(
-            context.t(
-              'This pool holds {0} machine(s) — they will disappear from the library until the pool is added back. Files on disk are not touched.',
-              args: ['$vmCount'],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('Remove pool')),
-            ),
-          ],
+      final confirmed = await showConfirmDialog(
+        context,
+        title: context.t('Remove pool?'),
+        message: context.t(
+          'This pool holds {0} machine(s) — they will disappear from the library until the pool is added back. Files on disk are not touched.',
+          args: ['$vmCount'],
         ),
+        confirmLabel: context.t('Remove pool'),
       );
-      if (confirmed != true) return;
+      if (!confirmed) return;
     }
     final prefs = ref.read(preferencesRepositoryProvider);
     final raw = await prefs.get(prefExtraLibraryDirs);

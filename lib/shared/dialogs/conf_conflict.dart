@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/infrastructure/storage/conf_document.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
 
 /// Decision taken in the external-modification conflict dialog.
@@ -328,28 +329,16 @@ Future<String?> pickAndSaveConfCopy(
   final path = uri?.toFilePath();
   if (path == null || path.isEmpty || !context.mounted) return null;
   if (File(path).existsSync() && File(path).readAsStringSync() != content) {
-    final overwrite = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Overwrite {0}?', args: [path])),
-        content: Text(
-          context.t(
-            'The file exists and will be replaced. A .bak copy is kept.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Overwrite')),
-          ),
-        ],
+    final overwrite = await showConfirmDialog(
+      context,
+      title: context.t('Overwrite {0}?', args: [path]),
+      message: context.t(
+        'The file exists and will be replaced. A .bak copy is kept.',
       ),
+      confirmLabel: context.t('Overwrite'),
+      destructive: true,
     );
-    if (overwrite != true) return null;
+    if (!overwrite) return null;
   }
   await VmConfigFileStore.writeAtomic(path, content);
   return path;

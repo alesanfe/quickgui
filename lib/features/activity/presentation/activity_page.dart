@@ -15,6 +15,7 @@ import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/components/atoms/section_header.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/labeled_icon.dart';
 part 'activity_tiles.dart';
