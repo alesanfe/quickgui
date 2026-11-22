@@ -508,6 +508,10 @@ class AutomationController extends Notifier<AutomationUiState> {
   /// cancels or modifies anything by itself. [manual] marks a user
   /// refresh: it resets the adaptive backoff.
   Future<void> discoverRuns(String workDir, {bool manual = false}) async {
+    // A different workdir means a different run population — cached
+    // journal verdicts keyed on the old dirs' absolute paths are
+    // dead weight (and would linger for the whole session).
+    if (workDir != _lastWorkDir) _terminalJournalCache.clear();
     _lastWorkDir = workDir;
     if (manual) _discoveryIdleScans = 0;
     if (_discoveryInFlight) {
@@ -519,7 +523,7 @@ class AutomationController extends Notifier<AutomationUiState> {
     try {
       do {
         _discoveryPending = false;
-        await _discoverRunsOnce(workDir);
+        await _discoverRunsOnce(workDir, manual: manual);
       } while (_discoveryPending);
     } finally {
       _discoveryInFlight = false;
@@ -554,7 +558,7 @@ class AutomationController extends Notifier<AutomationUiState> {
   static String _journalKey(AutomationRunSummary s) =>
       '${s.vmDir}|${s.runId}|${s.opId}|${s.updatedAt}';
 
-  Future<void> _discoverRunsOnce(String workDir) async {
+  Future<void> _discoverRunsOnce(String workDir, {bool manual = false}) async {
     final sw = Stopwatch()..start();
     final backend = ref.read(automationBackendProvider);
     final hidden = await _hiddenRunKeys();
@@ -636,13 +640,17 @@ class AutomationController extends Notifier<AutomationUiState> {
     found.removeWhere((s) => hidden.contains(_runKey(s)));
 
     // AUT-DISC-006: backoff bookkeeping — identical snapshots mean
-    // nothing changed; the card stretches its interval.
+    // nothing changed; the card stretches its interval. A manual
+    // refresh is user-driven, not evidence of quiet: it never feeds
+    // the idle counter (the entry reset already zeroed it).
     final prev = state.externalRuns;
     final changed =
         prev.length != found.length ||
         [for (var i = 0; i < found.length && i < prev.length; i++) i]
             .any((i) => found[i] != prev[i]);
-    _discoveryIdleScans = changed ? 0 : _discoveryIdleScans + 1;
+    if (!manual) {
+      _discoveryIdleScans = changed ? 0 : _discoveryIdleScans + 1;
+    }
 
     state = state.copyWith(
       externalRuns: found,

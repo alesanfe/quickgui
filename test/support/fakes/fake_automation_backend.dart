@@ -67,7 +67,6 @@ class FakeAutomationBackend implements AutomationBackend {
   final List<String> calls = [];
 
   @override
-  @override
   Future<AutomationValidationResult?> validate(String profilePath) async =>
       null;
 

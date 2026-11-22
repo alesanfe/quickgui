@@ -174,6 +174,62 @@ void main() {
     expect(ui().hiddenRunKeys, isEmpty);
     expect(ui().externalRuns, hasLength(1));
   });
+
+  test('adaptive delay backs off while scans change nothing', () async {
+    await vmDirs(1);
+    backend.runs = [summary()];
+    // First scan always "changes" (empty → found) → stays at 30 s.
+    await ctl().discoverRuns(workDir.path);
+    var delay = ctl().discoveryDelay;
+    expect(delay.inSeconds, inInclusiveRange(27, 33));
+    // Second identical scan → idle 1 → ~60 s.
+    await ctl().discoverRuns(workDir.path);
+    delay = ctl().discoveryDelay;
+    expect(delay.inSeconds, inInclusiveRange(54, 66));
+    // Third → idle 2 → ~120 s ceiling.
+    await ctl().discoverRuns(workDir.path);
+    delay = ctl().discoveryDelay;
+    expect(delay.inSeconds, inInclusiveRange(108, 132));
+    // A changed snapshot resets the backoff to the fast interval.
+    backend.runs = [summary(runId: 'run-2')];
+    await ctl().discoverRuns(workDir.path);
+    delay = ctl().discoveryDelay;
+    expect(delay.inSeconds, inInclusiveRange(27, 33));
+  });
+
+  test('manual refresh resets the adaptive backoff', () async {
+    await vmDirs(1);
+    backend.runs = [summary()];
+    await ctl().discoverRuns(workDir.path);
+    await ctl().discoverRuns(workDir.path);
+    await ctl().discoverRuns(workDir.path);
+    expect(ctl().discoveryDelay.inSeconds, greaterThan(60));
+    await ctl().discoverRuns(workDir.path, manual: true);
+    expect(ctl().discoveryDelay.inSeconds, lessThan(40));
+  });
+
+  test('switching workdir drops cached journal verdicts', () async {
+    await vmDirs(1);
+    backend.runs = [summary()];
+    backend.statusResult = const AutomationOpStatus(
+      id: 'op-1',
+      state: 'completed',
+    );
+    await ctl().discoverRuns(workDir.path);
+    expect(backend.statusCalls, 1);
+    // Same dir → cache hit, no new status() call.
+    await ctl().discoverRuns(workDir.path);
+    expect(backend.statusCalls, 1);
+    // New workdir → cache cleared → one fresh verdict.
+    final other = await Directory.systemTemp.createTemp('aut-disc2-');
+    addTearDown(() => other.delete(recursive: true));
+    await Directory('${other.path}/vmX').create(recursive: true);
+    backend.runs = [
+      summary().copyWith(vmDir: '${other.path}/vmX', runId: 'run-9'),
+    ];
+    await ctl().discoverRuns(other.path);
+    expect(backend.statusCalls, 2);
+  });
 }
 
 /// Backend that counts engine processes and can park listRuns on a
