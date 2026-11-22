@@ -116,6 +116,7 @@ part 'manager_lock.dart';
 part 'manager_multi.dart';
 part 'manager_rows.dart';
 part 'manager_vm_menu.dart';
+part 'manager_vm_menu_extras.dart';
 part 'manager_vm_menu_actions.dart';
 
 /// Displays a list of available VMs, running state and connection info,
