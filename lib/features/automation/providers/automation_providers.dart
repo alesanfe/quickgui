@@ -57,6 +57,7 @@ class AutomationUiState {
     this.hiddenRunKeys = const {},
     this.planError,
     this.logDropped = 0,
+    this.discoveryFailures = 0,
   });
 
   /// Envelope `data` from `quickprovision plan` — steps/provider/warnings.
@@ -98,6 +99,11 @@ class AutomationUiState {
   /// the full stream lives in the run's events.jsonl artifact.
   final int logDropped;
 
+  /// AUT-DISC-007: VM dirs the last discovery scan could not inspect
+  /// (deleted, permission denied, engine error). >0 means the run
+  /// list may be incomplete — surfaced as a note, never silent.
+  final int discoveryFailures;
+
   AutomationUiState copyWith({
     ProvisionPlan? Function()? plan,
     String? profilePath,
@@ -110,6 +116,7 @@ class AutomationUiState {
     Set<String>? hiddenRunKeys,
     String? Function()? planError,
     int? logDropped,
+    int? discoveryFailures,
   }) => AutomationUiState(
     plan: plan != null ? plan() : this.plan,
     profilePath: profilePath ?? this.profilePath,
@@ -122,6 +129,7 @@ class AutomationUiState {
     hiddenRunKeys: hiddenRunKeys ?? this.hiddenRunKeys,
     planError: planError != null ? planError() : this.planError,
     logDropped: logDropped ?? this.logDropped,
+    discoveryFailures: discoveryFailures ?? this.discoveryFailures,
   );
 }
 
@@ -448,25 +456,141 @@ class AutomationController extends Notifier<AutomationUiState> {
     if (_lastWorkDir.isNotEmpty) await discoverRuns(_lastWorkDir);
   }
 
+  // ── Run discovery (AUT-DISC / AUT-BASE) ────────────────────────
+  //
+  // discoverRuns used to spawn one `quickprovision list` per VM dir
+  // plus one `status` per run with an opId — O(VMs + runs) processes
+  // every 30 s. The redesign keeps the same engine contract (the
+  // aggregated `discover` op is engine-side work, AUT-DISC-002) but
+  // makes the GUI side cheap and honest:
+  //
+  //  • single-flight + coalescing — overlapping triggers collapse
+  //    into at most one follow-up scan (AUT-DISC-004);
+  //  • bounded-concurrency pools for both phases (AUT-DISC-005);
+  //  • terminal journal verdicts are sticky — cached by run identity
+  //    so steady-state scans cost zero status() processes
+  //    (AUT-DISC-003);
+  //  • async filesystem I/O only — a huge workdir never stalls the
+  //    UI isolate;
+  //  • per-scan metrics on AppLog.perf (AUT-BASE-002);
+  //  • adaptive interval — unchanged scans back off 30s→60s→120s.
+
+  bool _discoveryInFlight = false;
+  bool _discoveryPending = false;
+
+  /// Terminal journal verdicts by run identity — sticky by nature,
+  /// so re-polling them every scan is pure waste. Keyed
+  /// `vmDir|runId|opId|updatedAt`: a state.json save bumps updatedAt
+  /// and forces one fresh verdict, everything else is free.
+  final Map<String, String> _terminalJournalCache = {};
+
+  /// AUT-DISC-006: consecutive scans that changed nothing — drives
+  /// [discoveryDelay]. Reset by any scan that finds a difference and
+  /// by manual refreshes.
+  int _discoveryIdleScans = 0;
+
+  /// How long the found-runs card waits between scans. 30 s while
+  /// things change, backing off to 120 s when quiet, ±10 % jitter so
+  /// several windows don't rescan in lockstep.
+  Duration get discoveryDelay {
+    final secs = switch (_discoveryIdleScans) {
+      <= 0 => 30,
+      1 => 60,
+      _ => 120,
+    };
+    final jitter = secs * 0.1 * (_discoveryIdleScans.isEven ? 1 : -1);
+    return Duration(seconds: (secs + jitter).round());
+  }
+
   /// AUT-RUN-004: scans the work dir's VM folders for provision runs
   /// created outside this session (CLI, batch, prov-e2e) and stores
   /// them for the "found runs" section. Read-only — never resumes,
-  /// cancels or modifies anything by itself.
-  Future<void> discoverRuns(String workDir) async {
+  /// cancels or modifies anything by itself. [manual] marks a user
+  /// refresh: it resets the adaptive backoff.
+  Future<void> discoverRuns(String workDir, {bool manual = false}) async {
     _lastWorkDir = workDir;
-    final backend = ref.read(automationBackendProvider);
-    final hidden = await _hiddenRunKeys();
-    final found = <AutomationRunSummary>[];
-    final vmsDir = Directory(workDir);
-    if (!vmsDir.existsSync()) {
-      state = state.copyWith(externalRuns: found);
+    if (manual) _discoveryIdleScans = 0;
+    if (_discoveryInFlight) {
+      // Coalesce: one follow-up scan after the current one finishes.
+      _discoveryPending = true;
       return;
     }
-    for (final ent in vmsDir.listSync().whereType<Directory>()) {
-      // .quickprovision lives inside each VM dir — one list call per
-      // VM folder keeps the scan bounded to the work dir.
-      found.addAll(await backend.listRuns(ent.path));
+    _discoveryInFlight = true;
+    try {
+      do {
+        _discoveryPending = false;
+        await _discoverRunsOnce(workDir);
+      } while (_discoveryPending);
+    } finally {
+      _discoveryInFlight = false;
     }
+  }
+
+  /// Bounded-concurrency map — at most [limit] futures in flight,
+  /// results in input order. The index hand-off is race-free on a
+  /// single isolate (check+increment is synchronous).
+  static Future<List<R>> _mapPool<T, R>(
+    List<T> items,
+    int limit,
+    Future<R> Function(T item) fn,
+  ) async {
+    final out = List<R?>.filled(items.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < items.length) {
+        final i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }
+
+    final workers = limit < items.length ? limit : items.length;
+    await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+    return [for (final r in out) r as R];
+  }
+
+  static bool _journalTerminal(String state) =>
+      state == 'completed' || state == 'failed' || state == 'cancelled';
+
+  static String _journalKey(AutomationRunSummary s) =>
+      '${s.vmDir}|${s.runId}|${s.opId}|${s.updatedAt}';
+
+  Future<void> _discoverRunsOnce(String workDir) async {
+    final sw = Stopwatch()..start();
+    final backend = ref.read(automationBackendProvider);
+    final hidden = await _hiddenRunKeys();
+    var failures = 0;
+
+    // Phase 0 — enumerate VM dirs with async I/O. Symlinked entries
+    // surface as Link (not Directory) and are skipped: a linked "VM"
+    // could point outside the workdir.
+    final vmDirs = <String>[];
+    try {
+      final root = Directory(workDir);
+      // Async traversal is deliberate (AUT-DISC-004): sync listing
+      // froze the UI on large workdirs.
+      // ignore: avoid_slow_async_io
+      if (await root.exists()) {
+        await for (final e in root.list(followLinks: false)) {
+          if (e is Directory) vmDirs.add(e.path);
+        }
+      }
+    } catch (_) {
+      failures++;
+    }
+    vmDirs.sort();
+
+    // Phase 1 — discovery: bounded pool of `list` processes. Each
+    // dir's failure is isolated — one unreadable VM hides nothing.
+    final perDir = await _mapPool(vmDirs, 6, (dir) async {
+      try {
+        return await backend.listRuns(dir);
+      } catch (_) {
+        failures++;
+        return const <AutomationRunSummary>[];
+      }
+    });
+    final found = [for (final r in perDir) ...r];
+
     // AUT-RUN-004: most recently updated first — updatedAt is the
     // engine's last state save; runId's embedded timestamp is the
     // fallback for pre-timestamp engines.
@@ -475,37 +599,65 @@ class AutomationController extends Notifier<AutomationUiState> {
       final bu = b.updatedAt.isNotEmpty ? b.updatedAt : b.runId;
       return bu.compareTo(au);
     });
-    // AUT-RUN-005: enrich live-looking summaries with the journal
-    // verdict so a stale "running" (GUI/engine died) reads as
-    // interrupted/resumable rather than alive.
+
+    // Phase 2 — selective enrichment (AUT-RUN-005): the ops journal
+    // is the authority on whether a "running" summary is alive or
+    // dead. Terminal verdicts are sticky → cached; completed runs
+    // and cache hits cost zero status() processes; only live-looking
+    // runs pay one poll each, in a bounded pool.
+    final toPoll = <int>[];
+    var cachedHits = 0;
     for (var i = 0; i < found.length; i++) {
       final s = found[i];
-      if (s.opId.isEmpty) continue;
-      final st = await backend.status(s.vmDir, s.opId);
-      if (st != null) {
-        found[i] = AutomationRunSummary(
-          runId: s.runId,
-          vmDir: s.vmDir,
-          status: s.status,
-          profile: s.profile,
-          artifactsDir: s.artifactsDir,
-          opId: s.opId,
-          origin: s.origin,
-          profileHash: s.profileHash,
-          journalState: st.state,
-          sshPort: s.sshPort,
-          completedIndex: s.completedIndex,
-          currentStep: s.currentStep,
-          lastError: s.lastError,
-          resumable: s.resumable,
-          external: s.external,
-          createdAt: s.createdAt,
-          updatedAt: s.updatedAt,
-        );
+      if (s.opId.isEmpty || s.isTerminal) continue;
+      final key = _journalKey(s);
+      final cached = _terminalJournalCache[key];
+      if (cached != null) {
+        cachedHits++;
+        if (cached != s.journalState) {
+          found[i] = s.copyWith(journalState: cached);
+        }
+      } else {
+        toPoll.add(i);
       }
     }
+    var statusCalls = 0;
+    await _mapPool(toPoll, 4, (i) async {
+      statusCalls++;
+      final s = found[i];
+      final st = await backend.status(s.vmDir, s.opId);
+      if (st == null) return; // transport failure — leave as listed
+      if (_journalTerminal(st.state)) {
+        _terminalJournalCache[_journalKey(s)] = st.state;
+      }
+      found[i] = s.copyWith(journalState: st.state);
+    });
+
     found.removeWhere((s) => hidden.contains(_runKey(s)));
-    state = state.copyWith(externalRuns: found, hiddenRunKeys: hidden);
+
+    // AUT-DISC-006: backoff bookkeeping — identical snapshots mean
+    // nothing changed; the card stretches its interval.
+    final prev = state.externalRuns;
+    final changed =
+        prev.length != found.length ||
+        [for (var i = 0; i < found.length && i < prev.length; i++) i]
+            .any((i) => found[i] != prev[i]);
+    _discoveryIdleScans = changed ? 0 : _discoveryIdleScans + 1;
+
+    state = state.copyWith(
+      externalRuns: found,
+      hiddenRunKeys: hidden,
+      discoveryFailures: failures,
+    );
+    // AUT-BASE-002: process counts are the metric that matters —
+    // the aggregated engine op (AUT-DISC-002) is what takes the
+    // per-dir `list` calls to O(1).
+    AppLog.perf.fine(
+      'automation.discovery vmDirs=${vmDirs.length} '
+      'listCalls=${vmDirs.length} statusCalls=$statusCalls '
+      'cached=$cachedHits found=${found.length} '
+      'failures=$failures durationMs=${sw.elapsedMilliseconds}',
+    );
   }
 
   /// Resumes a discovered external run by its VM dir — the engine
@@ -655,7 +807,9 @@ class AutomationController extends Notifier<AutomationUiState> {
     _recheckTimer?.cancel();
     final mins = run.recheckIntervalMin;
     if (mins <= 0) return;
-    _log('re-verify scheduled every ${mins}m');
+    // AUT-RECHECK-001: honest copy — this is a session watch: the
+    // Timer lives in this process and dies with the app.
+    _log('session re-verify every ${mins}m (stops when Quickgui closes)');
     _recheckTimer = Timer(Duration(minutes: mins), () {
       // reconfigureCurrent() no-ops unless the displayed run is still
       // completed with its profile on disk — a manual reconfigure or
@@ -845,7 +999,10 @@ class AutomationController extends Notifier<AutomationUiState> {
             line: step == null ? null : '${step.id} (${step.index})',
           ),
         );
-    state = state.copyWith(run: run, log: [...state.log]);
+    // AUT-PERF-002: no log copy here — _log() already swapped in a
+    // fresh list for this event; copying ≤200 strings per tick was
+    // pure churn on progress-heavy streams.
+    state = state.copyWith(run: run);
   }
 
   /// Env carrying the profile's secret into the spawned engine —
@@ -945,7 +1102,7 @@ class AutomationController extends Notifier<AutomationUiState> {
       _runSlug = null;
       unawaited(ref.read(automationSecretsProvider).clear(slug));
     }
-    state = state.copyWith(run: state.run, log: [...state.log]);
+    state = state.copyWith(run: state.run);
   }
 
   void _log(String line) {

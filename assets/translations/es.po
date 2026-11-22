@@ -7302,3 +7302,81 @@ msgstr "No disponible"
 
 msgid "{0} only"
 msgstr "Solo {0}"
+
+msgid "Also known as"
+msgstr "Also known as"
+
+msgid "Base variant"
+msgstr "Base variant"
+
+msgid "Boot script"
+msgstr "Boot script"
+
+msgid "Developers"
+msgstr "Developers"
+
+msgid "Emulator version"
+msgstr "Emulator version"
+
+msgid "Provided by"
+msgstr "Provided by"
+
+msgid "Related to"
+msgstr "Related to"
+
+msgid "Release date"
+msgstr "Release date"
+
+msgid "Release level"
+msgstr "Release level"
+
+msgid "Size"
+msgstr "Size"
+
+msgid "Source"
+msgstr "Source"
+
+msgid "UI types"
+msgstr "UI types"
+
+msgid "Variant"
+msgstr "Variant"
+
+msgid "Collection"
+msgstr ""
+
+msgid "Collection name"
+msgstr ""
+
+msgid "Delete \"{0}\"? Its machines stay, only the grouping is removed."
+msgstr ""
+
+msgid "Delete collection"
+msgstr ""
+
+msgid "Drop here to ungroup"
+msgstr ""
+
+msgid "New collection"
+msgstr ""
+
+msgid "Rename collection"
+msgstr ""
+
+msgid "Use a/b for a nested collection"
+msgstr ""
+
+msgid "Metadata source"
+msgstr "Metadata source"
+
+msgid "Provisioning is re-applied every {0} min while Quickgui stays open — the watch stops when the app closes"
+msgstr ""
+
+msgid "Re-verify every min (0 = once, this session)"
+msgstr ""
+
+msgid "re-verify every {0}m (this session)"
+msgstr ""
+
+msgid "{0} VM folder(s) could not be inspected — the list may be incomplete"
+msgstr ""

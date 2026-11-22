@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart';
 import 'package:quickgui/features/automation/domain/profile_validation.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
@@ -210,6 +211,7 @@ class AutomationOpStatus {
 
 /// One discovered run from `quickprovision list` — enough to decide
 /// whether to inspect, resume or cancel without launching anything.
+@immutable
 class AutomationRunSummary {
   const AutomationRunSummary({
     required this.runId,
@@ -277,6 +279,97 @@ class AutomationRunSummary {
   final String provider;
 
   bool get isTerminal => status == 'completed';
+
+  /// AUT-MODEL-001: field-preserving copy — every enrichment/merge
+  /// site MUST go through this so a partial update can't silently
+  /// drop fields (workdir/provider were lost this way before).
+  AutomationRunSummary copyWith({
+    String? runId,
+    String? vmDir,
+    String? status,
+    String? profile,
+    String? workdir,
+    String? artifactsDir,
+    String? opId,
+    String? origin,
+    String? profileHash,
+    String? journalState,
+    int? sshPort,
+    int? completedIndex,
+    String? currentStep,
+    String? lastError,
+    bool? resumable,
+    bool? external,
+    String? createdAt,
+    String? updatedAt,
+    String? provider,
+  }) => AutomationRunSummary(
+    runId: runId ?? this.runId,
+    vmDir: vmDir ?? this.vmDir,
+    status: status ?? this.status,
+    profile: profile ?? this.profile,
+    workdir: workdir ?? this.workdir,
+    artifactsDir: artifactsDir ?? this.artifactsDir,
+    opId: opId ?? this.opId,
+    origin: origin ?? this.origin,
+    profileHash: profileHash ?? this.profileHash,
+    journalState: journalState ?? this.journalState,
+    sshPort: sshPort ?? this.sshPort,
+    completedIndex: completedIndex ?? this.completedIndex,
+    currentStep: currentStep ?? this.currentStep,
+    lastError: lastError ?? this.lastError,
+    resumable: resumable ?? this.resumable,
+    external: external ?? this.external,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    provider: provider ?? this.provider,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AutomationRunSummary &&
+      other.runId == runId &&
+      other.vmDir == vmDir &&
+      other.status == status &&
+      other.profile == profile &&
+      other.workdir == workdir &&
+      other.artifactsDir == artifactsDir &&
+      other.opId == opId &&
+      other.origin == origin &&
+      other.profileHash == profileHash &&
+      other.journalState == journalState &&
+      other.sshPort == sshPort &&
+      other.completedIndex == completedIndex &&
+      other.currentStep == currentStep &&
+      other.lastError == lastError &&
+      other.resumable == resumable &&
+      other.external == external &&
+      other.createdAt == createdAt &&
+      other.updatedAt == updatedAt &&
+      other.provider == provider;
+
+  @override
+  int get hashCode => Object.hashAll([
+    runId,
+    vmDir,
+    status,
+    profile,
+    workdir,
+    artifactsDir,
+    opId,
+    origin,
+    profileHash,
+    journalState,
+    sshPort,
+    completedIndex,
+    currentStep,
+    lastError,
+    resumable,
+    external,
+    createdAt,
+    updatedAt,
+    provider,
+  ]);
 
   static AutomationRunSummary? fromJson(Object? raw) {
     if (raw is! Map) return null;

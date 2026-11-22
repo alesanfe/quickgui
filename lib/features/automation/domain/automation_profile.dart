@@ -114,10 +114,11 @@ class AutomationProfile {
   final int sshTimeoutMin;
   final int installTimeoutMin;
 
-  /// `automation.recheck_interval_min` — >0 schedules periodic
-  /// re-verification: the app re-runs `quickprovision reconfigure`
-  /// on the running VM at this cadence to catch environment
-  /// degradation. 0 = verify once at the end of provisioning.
+  /// `automation.recheck_interval_min` — >0 asks the app to re-run
+  /// `quickprovision reconfigure` on the running VM at this cadence
+  /// to catch environment degradation. Session-scoped: the watch
+  /// lives in this process and stops when Quickgui closes — it is
+  /// not a persisted schedule. 0 = verify once at provisioning end.
   final int recheckIntervalMin;
 
   /// `automation.repair_approve` — true pre-approves the confirm-

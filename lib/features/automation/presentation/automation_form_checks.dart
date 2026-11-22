@@ -70,7 +70,7 @@ extension on _AutomationPageState {
   /// check's platforms[] gate — the engine would resolve it to
   /// notApplicable, so the chip gets a warning affordance.
   bool _checkIncompatible(AutomationCheck check) =>
-      _os != null && !platformsCompatible(_os!.code, check.platforms);
+      _os != null && !platformsCompatible(_os?.code ?? '', check.platforms);
 
   /// Chip tooltip — the run/expect line plus the guest-family
   /// requirement when the selected OS can't satisfy it.

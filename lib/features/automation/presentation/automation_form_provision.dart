@@ -292,9 +292,9 @@ extension on _AutomationPageState {
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (_os != null &&
-                                        !platformsCompatible(
-                                          _os!.code,
+                                    if (_os case final OperatingSystem os
+                                        when !platformsCompatible(
+                                          os.code,
                                           items[i].platforms,
                                         ))
                                       Tooltip(
@@ -309,7 +309,7 @@ extension on _AutomationPageState {
                                                   ),
                                                 )
                                                 .join(', '),
-                                            _os!.name,
+                                            os.name,
                                           ],
                                         ),
                                         child: Icon(

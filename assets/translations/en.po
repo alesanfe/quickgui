@@ -7267,3 +7267,81 @@ msgstr "Unavailable"
 
 msgid "{0} only"
 msgstr "{0} only"
+
+msgid "Also known as"
+msgstr "Also known as"
+
+msgid "Base variant"
+msgstr "Base variant"
+
+msgid "Boot script"
+msgstr "Boot script"
+
+msgid "Developers"
+msgstr "Developers"
+
+msgid "Emulator version"
+msgstr "Emulator version"
+
+msgid "Provided by"
+msgstr "Provided by"
+
+msgid "Related to"
+msgstr "Related to"
+
+msgid "Release date"
+msgstr "Release date"
+
+msgid "Release level"
+msgstr "Release level"
+
+msgid "Size"
+msgstr "Size"
+
+msgid "Source"
+msgstr "Source"
+
+msgid "UI types"
+msgstr "UI types"
+
+msgid "Variant"
+msgstr "Variant"
+
+msgid "Collection"
+msgstr "Collection"
+
+msgid "Collection name"
+msgstr "Collection name"
+
+msgid "Delete \"{0}\"? Its machines stay, only the grouping is removed."
+msgstr "Delete \"{0}\"? Its machines stay, only the grouping is removed."
+
+msgid "Delete collection"
+msgstr "Delete collection"
+
+msgid "Drop here to ungroup"
+msgstr "Drop here to ungroup"
+
+msgid "New collection"
+msgstr "New collection"
+
+msgid "Rename collection"
+msgstr "Rename collection"
+
+msgid "Use a/b for a nested collection"
+msgstr "Use a/b for a nested collection"
+
+msgid "Metadata source"
+msgstr "Metadata source"
+
+msgid "Provisioning is re-applied every {0} min while Quickgui stays open — the watch stops when the app closes"
+msgstr "Provisioning is re-applied every {0} min while Quickgui stays open — the watch stops when the app closes"
+
+msgid "Re-verify every min (0 = once, this session)"
+msgstr "Re-verify every min (0 = once, this session)"
+
+msgid "re-verify every {0}m (this session)"
+msgstr "re-verify every {0}m (this session)"
+
+msgid "{0} VM folder(s) could not be inspected — the list may be incomplete"
+msgstr "{0} VM folder(s) could not be inspected — the list may be incomplete"

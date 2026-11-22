@@ -75,4 +75,88 @@ void main() {
       expect(s.isTerminal, isTrue);
     });
   });
+
+  group('AutomationRunSummary.copyWith (AUT-MODEL)', () {
+    AutomationRunSummary full() => const AutomationRunSummary(
+      runId: 'run-1',
+      vmDir: '/tmp/vm',
+      status: 'running',
+      profile: 'p.toml',
+      workdir: '/tmp/wd',
+      artifactsDir: '/tmp/wd/vm/.quickprovision/run-1/artifacts',
+      opId: 'op-9',
+      origin: 'gui',
+      profileHash: 'abc123',
+      journalState: 'running',
+      sshPort: 2222,
+      completedIndex: 3,
+      currentStep: 'verify',
+      lastError: 'boom',
+      resumable: true,
+      external: false,
+      createdAt: '2026-11-22T10:00:00Z',
+      updatedAt: '2026-11-22T10:05:00Z',
+      provider: 'nocloud-image',
+    );
+
+    test('modifying one field preserves every other field', () {
+      final s = full();
+      final c = s.copyWith(journalState: 'completed');
+      expect(c.journalState, 'completed');
+      expect(c, isNot(same(s)));
+      // Round-trip equality: every untouched field must match —
+      // this is the regression guard for the workdir/provider loss.
+      expect(
+        c,
+        AutomationRunSummary(
+          runId: s.runId,
+          vmDir: s.vmDir,
+          status: s.status,
+          profile: s.profile,
+          workdir: s.workdir,
+          artifactsDir: s.artifactsDir,
+          opId: s.opId,
+          origin: s.origin,
+          profileHash: s.profileHash,
+          journalState: 'completed',
+          sshPort: s.sshPort,
+          completedIndex: s.completedIndex,
+          currentStep: s.currentStep,
+          lastError: s.lastError,
+          resumable: s.resumable,
+          external: s.external,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+          provider: s.provider,
+        ),
+      );
+      // Explicitly pin the fields that were silently dropped before.
+      expect(c.workdir, '/tmp/wd');
+      expect(c.provider, 'nocloud-image');
+    });
+
+    test('copyWith can clear a field to its empty default', () {
+      final c = full().copyWith(lastError: '', opId: '');
+      expect(c.lastError, isEmpty);
+      expect(c.opId, isEmpty);
+      expect(c.workdir, '/tmp/wd');
+    });
+
+    test('equality distinguishes summaries that differ in any field', () {
+      final s = full();
+      expect(s, full());
+      expect(s.hashCode, full().hashCode);
+      expect(s == s.copyWith(provider: 'other'), isFalse);
+      expect(s == s.copyWith(workdir: '/elsewhere'), isFalse);
+      expect(
+        s ==
+            const AutomationRunSummary(
+              runId: 'run-1',
+              vmDir: '/v',
+              status: 'running',
+            ),
+        isFalse,
+      );
+    });
+  });
 }

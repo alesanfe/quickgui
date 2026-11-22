@@ -34,8 +34,8 @@ extension on _AutomationPageState {
             ),
             _field(
               _recheckInterval,
-              context.t('Re-verify every (min, 0 = once)'),
-              width: 190,
+              context.t('Re-verify every min (0 = once, this session)'),
+              width: 230,
             ),
             _field(_snapshot, context.t('Snapshot name'), width: 180),
             _field(_keyboard, context.t('Keyboard layout'), width: 140),
@@ -373,6 +373,10 @@ extension on _AutomationPageState {
   /// form-generated document — the user's edits are lost, so gate it
   /// and show exactly which lines would disappear.
   Future<void> _confirmRegenerateToml() async {
+    // AUT-PERF-003: regenerating builds a profile from the form —
+    // without a resolved target there is nothing honest to generate
+    // (the chip can outlive a re-picked OS that nulled the version).
+    if (!_formValid) return;
     final ui = ref.read(automationControllerProvider);
     final yours = ui.rawToml;
     final generated = _buildProfile().toToml();

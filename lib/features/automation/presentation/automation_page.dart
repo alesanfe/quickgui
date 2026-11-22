@@ -193,10 +193,10 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
     return 0;
   }
 
-  List<AutomationCheck> _selectedChecks(String hostname) {
+  List<AutomationCheck> _selectedChecks(String hostname, String osCode) {
     final all = defaultChecks(
       hostname: hostname,
-      os: _os!.code,
+      os: osCode,
       packages: _csv(_packages),
     );
     return [
@@ -207,10 +207,22 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
   }
 
   AutomationProfile _buildProfile({bool forAttach = false}) {
+    // AUT-PERF-003: single centralized precondition — every non-attach
+    // caller needs a resolved OS+version. A descriptive StateError
+    // beats scattered `!` assertions: UI gates (_formValid) make this
+    // unreachable in practice, but a future ungated caller fails
+    // loudly and clearly instead of on a bare null check.
+    if (!forAttach && (_os == null || _version == null)) {
+      throw StateError(
+        'automation profile requires an OS and version selection',
+      );
+    }
+    final osCode = _os?.code ?? '';
+    final release = _version?.version ?? '';
     final slug = _name.text.trim().isNotEmpty
         ? _name.text.trim()
         : _os != null && _version != null
-        ? '${_os!.code}-${_version!.version}'
+        ? '$osCode-$release'
         : 'attach-run';
     // Attach never synthesizes a hostname: writing one would rename
     // a VM the profile didn't install — only an explicit field value
@@ -221,11 +233,12 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
         ? ''
         : slug;
     return AutomationProfile(
-      // Attach tolerates empty os/release — the engine derives them
-      // from the VM's conf; a declared pair stays as the expectation
+      // Attach tolerates empty os/release (the engine derives them
+      // from the VM's conf); a declared pair stays as the expectation
       // that triggers the OS_MISMATCH warning on a family mismatch.
-      os: forAttach ? (_os?.code ?? '') : _os!.code,
-      release: forAttach ? (_version?.version ?? '') : _version!.version,
+      // Non-attach never reaches here without the guard above.
+      os: osCode,
+      release: release,
       edition: _option?.option ?? '',
       name: slug,
       cpus: int.tryParse(_cpus.text.trim()) ?? 2,
@@ -262,7 +275,7 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
       sysctl: Map.unmodifiable(_sysctl),
       files: List.unmodifiable(_files),
       commands: List.unmodifiable(_commands),
-      checks: _selectedChecks(hostname),
+      checks: _selectedChecks(hostname, osCode),
       shutdown: _shutdown,
       snapshot: _snapshot.text.trim(),
       scrub: _scrub,
@@ -311,7 +324,10 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
         const SizedBox(height: 16),
         if (run == null) ...[
           _buildForm(context, ui),
-          if (ui.plan != null)
+          // _formValid gates the card too: a stale plan must not
+          // render against a target the user has since changed
+          // (re-picking an OS nulls _version until reselected).
+          if (ui.plan != null && _formValid)
             PlanCard(plan: ui.plan!, profile: _buildProfile()),
           if (ui.externalRuns.isNotEmpty)
             _ExternalRunsCard(runs: ui.externalRuns),
@@ -401,11 +417,13 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
   }
 
   Future<void> _pickVersion(BuildContext context) async {
+    final os = _os;
+    if (os == null) return;
     final selection = await Navigator.of(context)
         .push<Tuple2<Version, Option?>>(
           MaterialPageRoute(
             fullscreenDialog: true,
-            builder: (context) => VersionSelection(operatingSystem: _os!),
+            builder: (context) => VersionSelection(operatingSystem: os),
           ),
         );
     if (selection == null) return;
@@ -450,20 +468,26 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
   /// Every .conf the engine could resolve as an --attach target under
   /// [dir] — the flat `name.conf` layout plus the nested
   /// `name/name.conf` one, same resolution order as
-  /// resolveAttachTarget.
-  List<String> _attachTargets(String dir) {
+  /// resolveAttachTarget. Async I/O only (AUT-PERF-001): a slow or
+  /// huge workdir must never stall the UI isolate, and symlinked
+  /// entries are not followed.
+  Future<List<String>> _attachTargets(String dir) async {
     final seen = <String>{};
     final out = <String>[];
     final root = Directory(dir);
-    if (!root.existsSync()) return out;
-    for (final e in root.listSync()) {
+    // Async on purpose (AUT-PERF-001): a huge workdir must never
+    // stall the UI isolate.
+    // ignore: avoid_slow_async_io
+    if (!await root.exists()) return out;
+    await for (final e in root.list(followLinks: false)) {
       if (e is File && e.path.endsWith('.conf')) {
         final name = e.uri.pathSegments.last.replaceAll('.conf', '');
         if (seen.add(name)) out.add(name);
       } else if (e is Directory) {
         final name = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
         final nested = File('${e.path}${Platform.pathSeparator}$name.conf');
-        if (nested.existsSync() && seen.add(name)) out.add(name);
+        // ignore: avoid_slow_async_io — same reason as above.
+        if (await nested.exists() && seen.add(name)) out.add(name);
       }
     }
     out.sort();
@@ -477,7 +501,7 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
   Future<void> _startAttach() async {
     final dir = await ref.read(automationWorkDirProvider.future);
     if (!mounted) return;
-    final targets = _attachTargets(dir);
+    final targets = await _attachTargets(dir);
     if (!mounted) return;
     var chosen = targets.isNotEmpty ? targets.first : '';
     final custom = TextEditingController();

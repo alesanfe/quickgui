@@ -283,18 +283,21 @@ class _RunCard extends ConsumerWidget {
                       ),
                     // recheck_interval_min — the profile declared a
                     // degradation watch; the app re-applies
-                    // provisioning at this cadence.
+                    // provisioning at this cadence while it stays
+                    // open (session watch, not a persisted schedule).
                     if (run.recheckIntervalMin > 0)
                       Tooltip(
                         message: context.t(
-                          'Provisioning is re-applied every {0} min to catch drift',
+                          'Provisioning is re-applied every {0} min while '
+                          'Quickgui stays open — the watch stops when '
+                          'the app closes',
                           args: ['${run.recheckIntervalMin}'],
                         ),
                         child: Chip(
                           avatar: const Icon(Icons.schedule, size: 14),
                           label: Text(
                             context.t(
-                              're-verify every {0}m',
+                              're-verify every {0}m (this session)',
                               args: ['${run.recheckIntervalMin}'],
                             ),
                             style: const TextStyle(fontSize: 11),
@@ -900,7 +903,7 @@ class _ExternalRunsCardState extends ConsumerState<_ExternalRunsCard> {
   @override
   void initState() {
     super.initState();
-    _rescan = Timer.periodic(const Duration(seconds: 30), (_) => _scan());
+    _scheduleNext();
   }
 
   @override
@@ -909,11 +912,29 @@ class _ExternalRunsCardState extends ConsumerState<_ExternalRunsCard> {
     super.dispose();
   }
 
-  Future<void> _scan() async {
+  /// AUT-DISC-006: self-rescheduling scan — the delay comes from the
+  /// controller's adaptive policy (30 s while runs change, backing
+  /// off to 120 s when quiet) instead of a fixed periodic timer.
+  void _scheduleNext() {
+    _rescan?.cancel();
+    final delay = ref
+        .read(automationControllerProvider.notifier)
+        .discoveryDelay;
+    _rescan = Timer(delay, () => unawaited(_scanThenSchedule()));
+  }
+
+  Future<void> _scanThenSchedule() async {
+    await _scan();
+    if (mounted) _scheduleNext();
+  }
+
+  Future<void> _scan({bool manual = false}) async {
     if (!mounted) return;
     final dir = await ref.read(automationWorkDirProvider.future);
     if (!mounted) return;
-    await ref.read(automationControllerProvider.notifier).discoverRuns(dir);
+    await ref
+        .read(automationControllerProvider.notifier)
+        .discoverRuns(dir, manual: manual);
   }
 
   @override
@@ -972,10 +993,40 @@ class _ExternalRunsCardState extends ConsumerState<_ExternalRunsCard> {
                     semanticLabel: context.t('Scan again'),
                   ),
                   tooltip: context.t('Scan again'),
-                  onPressed: _scan,
+                  onPressed: () => _scan(manual: true),
                 ),
               ],
             ),
+            // AUT-DISC-007: partial scan — some VM dirs could not be
+            // inspected, so the list may be missing runs. Honest
+            // note instead of silently showing an incomplete set.
+            if (ref.watch(automationControllerProvider).discoveryFailures > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber,
+                      size: 14,
+                      color: Colors.orange.shade800,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        context.t(
+                          '{0} VM folder(s) could not be inspected — '
+                          'the list may be incomplete',
+                          args: [
+                            '${ref.watch(automationControllerProvider).discoveryFailures}',
+                          ],
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: Colors.orange.shade800),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (runs.length > 1)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
