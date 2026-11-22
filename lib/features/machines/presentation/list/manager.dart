@@ -20,6 +20,7 @@ import 'package:quickgui/features/machines/providers/vm_thumbnail_providers.dart
 import 'package:quickgui/features/machines/providers/vm_tags_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:path/path.dart' as path;
+import 'package:quickgui/shared/dialogs/message_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';

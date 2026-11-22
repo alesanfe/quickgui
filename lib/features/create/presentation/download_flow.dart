@@ -170,18 +170,10 @@ extension on _DownloadControlsState {
   }
 
   Future<void> _showError(BuildContext context, String message) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Error')),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.t('OK')),
-          ),
-        ],
-      ),
+    return showMessageDialog(
+      context,
+      title: context.t('Error'),
+      message: message,
     );
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:quickgui/features/catalog/presentation/os_icon.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
+import 'package:quickgui/shared/dialogs/message_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';

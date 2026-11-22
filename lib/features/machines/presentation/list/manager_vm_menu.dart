@@ -222,23 +222,14 @@ extension on _ManagerState {
         // virt-ls/virt-copy-out are not on the host.
         if (!await _backend.offlineDiskToolsAvailable()) {
           if (!mounted) return;
-          await showDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text(context.t('Offline disk browsing')),
-              content: Text(
-                context.t(
-                  'Needs the libguestfs tools (virt-ls, virt-copy-out) — '
-                  'install the libguestfs-tools package and try again.',
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(context.t('Close')),
-                ),
-              ],
+          await showMessageDialog(
+            context,
+            title: context.t('Offline disk browsing'),
+            message: context.t(
+              'Needs the libguestfs tools (virt-ls, virt-copy-out) — '
+              'install the libguestfs-tools package and try again.',
             ),
+            buttonLabel: context.t('Close'),
           );
           return;
         }

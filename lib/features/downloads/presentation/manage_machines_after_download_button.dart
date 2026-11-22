@@ -5,6 +5,7 @@ import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/features/machines/application/start_vm.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/presentation/list/manager.dart';
+import 'package:quickgui/shared/dialogs/message_dialog.dart';
 
 /// Actions offered once a download completes: start the new VM directly
 /// or jump to the machine manager.
@@ -24,18 +25,10 @@ class ManageMachinesAfterDownloadButton extends ConsumerWidget {
     final result = await StartVm(ref.read(backendProvider))(vmName);
     if (!context.mounted) return;
     if (result is Err) {
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Error')),
-          content: Text(context.t('Could not start {0}.', args: [vmName])),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.t('OK')),
-            ),
-          ],
-        ),
+      await showMessageDialog(
+        context,
+        title: context.t('Error'),
+        message: context.t('Could not start {0}.', args: [vmName]),
       );
       return;
     }

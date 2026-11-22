@@ -24,6 +24,7 @@ import 'package:quickgui/features/settings/providers/ui_preferences_providers.da
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_input_messages.dart';
+import 'package:quickgui/shared/dialogs/message_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
@@ -260,19 +261,8 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     }
   }
 
-  Future<void> _error(String message) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(context.t('Error')),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.t('OK')),
-        ),
-      ],
-    ),
-  );
+  Future<void> _error(String message) =>
+      showMessageDialog(context, title: context.t('Error'), message: message);
 
   @override
   Widget build(BuildContext context) {
