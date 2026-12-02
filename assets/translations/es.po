@@ -7343,40 +7343,253 @@ msgid "Variant"
 msgstr "Variant"
 
 msgid "Collection"
-msgstr ""
+msgstr "Colección"
 
 msgid "Collection name"
-msgstr ""
+msgstr "Nombre de colección"
 
 msgid "Delete \"{0}\"? Its machines stay, only the grouping is removed."
-msgstr ""
+msgstr "¿Eliminar \"{0}\"? Las máquinas se quedan, solo se quita la agrupación."
 
 msgid "Delete collection"
-msgstr ""
+msgstr "Eliminar colección"
 
 msgid "Drop here to ungroup"
-msgstr ""
+msgstr "Suelta aquí para desagrupar"
 
 msgid "New collection"
-msgstr ""
+msgstr "Nueva colección"
 
 msgid "Rename collection"
-msgstr ""
+msgstr "Renombrar colección"
 
 msgid "Use a/b for a nested collection"
-msgstr ""
+msgstr "Usa a/b para una colección anidada"
 
 msgid "Metadata source"
 msgstr "Metadata source"
 
 msgid "Provisioning is re-applied every {0} min while Quickgui stays open — the watch stops when the app closes"
-msgstr ""
+msgstr "El aprovisionamiento se reaplica cada {0} min mientras Quickgui esté abierto — la vigilancia se detiene al cerrar la app"
 
 msgid "Re-verify every min (0 = once, this session)"
-msgstr ""
+msgstr "Reverificar cada min (0 = una vez, esta sesión)"
 
 msgid "re-verify every {0}m (this session)"
-msgstr ""
+msgstr "reverificar cada {0}m (esta sesión)"
 
 msgid "{0} VM folder(s) could not be inspected — the list may be incomplete"
-msgstr ""
+msgstr "No se pudieron inspeccionar {0} carpeta(s) de MV — la lista puede estar incompleta"
+
+msgid "Build date"
+msgstr "Build date"
+
+msgid "Shut down gracefully (ACPI) or force-stop"
+msgstr "Apagar con cuidado (ACPI) o forzar parada"
+
+msgid "Original release date"
+msgstr "Original release date"
+
+msgid "Platform"
+msgstr "Platform"
+
+msgid "Short description"
+msgstr "Short description"
+
+msgid "Launch instructions"
+msgstr "Launch instructions"
+
+msgid "Secondary install"
+msgstr "Secondary install"
+
+msgid "Basic architectures"
+msgstr "Basic architectures"
+
+msgid "Countries"
+msgstr "Countries"
+
+msgid "Introduced"
+msgstr "Introduced"
+
+msgid "OS / distribution"
+msgstr "OS / distribution"
+
+msgid "OS UI types"
+msgstr "OS UI types"
+
+msgid "OS aliases"
+msgstr "OS aliases"
+
+msgid "OS developers"
+msgstr "OS developers"
+
+msgid "OS type"
+msgstr "OS type"
+
+msgid "Parent variant"
+msgstr "Parent variant"
+
+msgid "Software component"
+msgstr "Software component"
+
+msgid "Could not load screenshot"
+msgstr "Could not load screenshot"
+
+msgid "Screenshots"
+msgstr "Screenshots"
+
+msgid "CPU types"
+msgstr "CPU types"
+
+msgid "Family path"
+msgstr "Family path"
+
+msgid "OS family"
+msgstr "Familia de SO"
+
+msgid "Fetching…"
+msgstr "Fetching…"
+
+msgid "Load bundled screenshots ({0})"
+msgstr "Load bundled screenshots ({0})"
+
+msgid "Screenshots unavailable"
+msgstr "Screenshots unavailable"
+
+msgid "Check that quickget is installed and try again."
+msgstr "Comprueba que quickget está instalado e inténtalo de nuevo."
+
+msgid "Could not load the OS catalogue"
+msgstr "No se pudo cargar el catálogo de SO"
+
+msgid "…"
+msgstr "…"
+
+msgid "Advanced filter"
+msgstr "Filtro avanzado"
+
+msgid "Emulator"
+msgstr "Emulador"
+
+msgid "Era"
+msgstr "Época"
+
+msgid "Graphical"
+msgstr "Gráfica"
+
+msgid "Group"
+msgstr "Agrupar"
+
+msgid "Interface"
+msgstr "Interfaz"
+
+msgid "Only with screenshots"
+msgstr "Solo con capturas de pantalla"
+
+msgid "Only with source URL"
+msgstr "Solo con URL de origen"
+
+msgid "Pre-release only"
+msgstr "Solo pre-lanzamientos"
+
+msgid "TUI"
+msgstr "TUI"
+
+msgid "Text (CLI)"
+msgstr "Texto (CLI)"
+
+msgid "Uncategorized"
+msgstr "Sin categoría"
+
+msgid "Museum metadata"
+msgstr "Metadatos del museo"
+
+msgid "OS"
+msgstr "SO"
+
+msgid "Original source"
+msgstr "Fuente original"
+
+msgid "This machine targets {0}; Quickemu always launches QEMU, so it will run with reduced period accuracy."
+msgstr "Esta máquina está pensada para {0}; Quickemu siempre lanza QEMU, por lo que se ejecutará con precisión de época reducida."
+
+msgid "Targets {0} — Quickemu runs QEMU"
+msgstr "Pensada para {0} — Quickemu ejecuta QEMU"
+
+msgid "Live across {0} running machine(s)"
+msgstr "En vivo en {0} máquina(s) en ejecución"
+
+msgid "Boot test"
+msgstr "Prueba de arranque"
+
+msgid "Boot test: BIOS screen only"
+msgstr "Prueba de arranque: solo pantalla del BIOS"
+
+msgid "Boot test: OS booted"
+msgstr "Prueba de arranque: SO arrancado"
+
+msgid "Boot test: QEMU error"
+msgstr "Prueba de arranque: error de QEMU"
+
+msgid "Boot test: guest active"
+msgstr "Prueba de arranque: invitado activo"
+
+msgid "Boot test: guest error"
+msgstr "Prueba de arranque: error del invitado"
+
+msgid "Boot test: inconclusive"
+msgstr "Prueba de arranque: inconclusa"
+
+msgid "Boot test: no bootable media"
+msgstr "Prueba de arranque: sin medio de arranque"
+
+msgid "Boot test: not downloaded"
+msgstr "Prueba de arranque: no descargado"
+
+msgid "Boot test: shutdown"
+msgstr "Prueba de arranque: apagado"
+
+msgid "Boot test: unrecognized ({0})"
+msgstr "Prueba de arranque: no reconocido ({0})"
+
+msgid "CPU {0}"
+msgstr "CPU {0}"
+
+msgid "Disk read {0}"
+msgstr "Lectura de disco {0}"
+
+msgid "Disk write {0}"
+msgstr "Escritura de disco {0}"
+
+msgid "Download {0}"
+msgstr "Descarga {0}"
+
+msgid "Upload {0}"
+msgstr "Subida {0}"
+
+msgid "{0} CPU · {1} RAM"
+msgstr "{0} CPU · {1} RAM"
+
+msgid "Finished, cancelled or failed — applies immediately"
+msgstr "Terminada, cancelada o fallida — se aplica inmediatamente"
+
+msgid "Notify when a download ends"
+msgstr "Notificar cuando termina una descarga"
+
+msgid "This pool cannot be read — it may still hold machines that would disappear from the library until the pool is added back. Files on disk are not touched."
+msgstr "Este pool no se puede leer — puede contener máquinas que desaparecerían de la biblioteca hasta que el pool se vuelva a añadir. Los archivos en disco no se tocan."
+
+msgid "Profile files must be 1 MB or smaller"
+msgstr "Los archivos de perfil deben tener 1 MB o menos"
+
+msgid "The picked file no longer exists"
+msgstr "El archivo seleccionado ya no existe"
+
+msgid "Thumbnail images must be 32 MB or smaller"
+msgstr "Las imágenes en miniatura deben tener 32 MB o menos"
+
+msgid "Could not resolve the working directory."
+msgstr "No se pudo resolver el directorio de trabajo."
+
+msgid "Unable to load configuration: {0}"
+msgstr "No se pudo cargar la configuración: {0}"

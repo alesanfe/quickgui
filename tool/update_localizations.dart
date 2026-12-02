@@ -351,8 +351,7 @@ const _es = <String, String>{
       'Comprueba los permisos y el espacio libre, e inténtalo de nuevo.',
   'Check that the tool is installed and try again.':
       'Comprueba que la herramienta esté instalada e inténtalo de nuevo.',
-  'Check the details and try again.':
-      'Revisa los datos e inténtalo de nuevo.',
+  'Check the details and try again.': 'Revisa los datos e inténtalo de nuevo.',
   'Check your connection and try again.':
       'Comprueba tu conexión e inténtalo de nuevo.',
   'Something went wrong.': 'Algo ha salido mal.',
@@ -364,4 +363,8 @@ const _es = <String, String>{
   'The operation timed out.': 'La operación ha expirado.',
   'Try again — the backend may be busy.':
       'Inténtalo de nuevo — el backend puede estar ocupado.',
+  'Could not resolve the working directory.':
+      'No se pudo resolver el directorio de trabajo.',
+  'Unable to load configuration: {0}':
+      'No se pudo cargar la configuración: {0}',
 };

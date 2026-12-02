@@ -42,13 +42,40 @@ Set<String> extractSourceMsgids(Directory root) {
 }
 
 /// Reverses the Dart escapes the source extractor can produce.
-String unescapeDart(String s) => s
-    .replaceAll(r"\'", "'")
-    .replaceAll(r'\\', r'\')
-    .replaceAll(r'\n', '\n')
-    .replaceAll(r'\t', '\t')
-    .replaceAll(r'\$', r'$')
-    .replaceAll(r'\"', '"');
+/// Single left-to-right pass — sequential replaceAll would collapse
+/// `\\`→`\` first and then misread the result (`'\\n'` is a literal
+/// backslash+n in Dart, not a newline).
+String unescapeDart(String s) => s.replaceAllMapped(
+  RegExp(
+    r'\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|.)',
+    dotAll: true,
+  ),
+  (m) {
+    final e = m.group(1)!;
+    return switch (e) {
+      'n' => '\n',
+      'r' => '\r',
+      't' => '\t',
+      'b' => '\b',
+      'f' => '\f',
+      'v' => '\v',
+      r'\' => r'\',
+      "'" => "'",
+      '"' => '"',
+      r'$' => r'$',
+      _ when e.startsWith('x') => String.fromCharCode(
+        int.parse(e.substring(1), radix: 16),
+      ),
+      _ when e.startsWith('u{') => String.fromCharCode(
+        int.parse(e.substring(2, e.length - 1), radix: 16),
+      ),
+      _ when e.startsWith('u') => String.fromCharCode(
+        int.parse(e.substring(1), radix: 16),
+      ),
+      _ => '\\$e',
+    };
+  },
+);
 
 /// Escapes a raw msgid/msgstr for embedding in a .po double-quoted
 /// string.
@@ -58,12 +85,24 @@ String escapePo(String s) => s
     .replaceAll('\n', r'\n')
     .replaceAll('\t', r'\t');
 
-/// Reverses .po escapes.
-String unescapePo(String s) => s
-    .replaceAll(r'\n', '\n')
-    .replaceAll(r'\t', '\t')
-    .replaceAll(r'\"', '"')
-    .replaceAll(r'\\', r'\');
+/// Reverses .po escapes. Single left-to-right pass — sequential
+/// replaceAll would match `\n` inside an escaped `\\` pair and turn a
+/// literal backslash+n into a newline (same class as unescapeDart).
+String unescapePo(String s) => s.replaceAllMapped(
+  RegExp(r'\\(.)', dotAll: true),
+  (m) => switch (m.group(1)) {
+    'n' => '\n',
+    'r' => '\r',
+    't' => '\t',
+    'b' => '\b',
+    'f' => '\f',
+    'v' => '\v',
+    'a' => '\x07',
+    '"' => '"',
+    r'\' => r'\',
+    _ => '\\${m.group(1)}',
+  },
+);
 
 final _msgidStart = RegExp(r'^msgid "(.*)"\s*$');
 final _continuation = RegExp(r'^"(.*)"\s*$');

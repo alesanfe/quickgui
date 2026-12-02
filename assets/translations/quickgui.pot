@@ -7349,3 +7349,216 @@ msgstr ""
 
 msgid "{0} VM folder(s) could not be inspected — the list may be incomplete"
 msgstr ""
+
+msgid "Build date"
+msgstr ""
+
+msgid "Shut down gracefully (ACPI) or force-stop"
+msgstr ""
+
+msgid "Original release date"
+msgstr ""
+
+msgid "Platform"
+msgstr ""
+
+msgid "Short description"
+msgstr ""
+
+msgid "Launch instructions"
+msgstr ""
+
+msgid "Secondary install"
+msgstr ""
+
+msgid "Basic architectures"
+msgstr ""
+
+msgid "Countries"
+msgstr ""
+
+msgid "Introduced"
+msgstr ""
+
+msgid "OS / distribution"
+msgstr ""
+
+msgid "OS UI types"
+msgstr ""
+
+msgid "OS aliases"
+msgstr ""
+
+msgid "OS developers"
+msgstr ""
+
+msgid "OS type"
+msgstr ""
+
+msgid "Parent variant"
+msgstr ""
+
+msgid "Software component"
+msgstr ""
+
+msgid "Could not load screenshot"
+msgstr ""
+
+msgid "Screenshots"
+msgstr ""
+
+msgid "CPU types"
+msgstr ""
+
+msgid "Family path"
+msgstr ""
+
+msgid "OS family"
+msgstr ""
+
+msgid "Fetching…"
+msgstr ""
+
+msgid "Load bundled screenshots ({0})"
+msgstr ""
+
+msgid "Screenshots unavailable"
+msgstr ""
+
+msgid "Check that quickget is installed and try again."
+msgstr ""
+
+msgid "Could not load the OS catalogue"
+msgstr ""
+
+msgid "…"
+msgstr ""
+
+msgid "Advanced filter"
+msgstr ""
+
+msgid "Emulator"
+msgstr ""
+
+msgid "Era"
+msgstr ""
+
+msgid "Graphical"
+msgstr ""
+
+msgid "Group"
+msgstr ""
+
+msgid "Interface"
+msgstr ""
+
+msgid "Only with screenshots"
+msgstr ""
+
+msgid "Only with source URL"
+msgstr ""
+
+msgid "Pre-release only"
+msgstr ""
+
+msgid "TUI"
+msgstr ""
+
+msgid "Text (CLI)"
+msgstr ""
+
+msgid "Uncategorized"
+msgstr ""
+
+msgid "Museum metadata"
+msgstr ""
+
+msgid "OS"
+msgstr ""
+
+msgid "Original source"
+msgstr ""
+
+msgid "This machine targets {0}; Quickemu always launches QEMU, so it will run with reduced period accuracy."
+msgstr ""
+
+msgid "Targets {0} — Quickemu runs QEMU"
+msgstr ""
+
+msgid "Live across {0} running machine(s)"
+msgstr ""
+
+msgid "Boot test"
+msgstr ""
+
+msgid "Boot test: BIOS screen only"
+msgstr ""
+
+msgid "Boot test: OS booted"
+msgstr ""
+
+msgid "Boot test: QEMU error"
+msgstr ""
+
+msgid "Boot test: guest active"
+msgstr ""
+
+msgid "Boot test: guest error"
+msgstr ""
+
+msgid "Boot test: inconclusive"
+msgstr ""
+
+msgid "Boot test: no bootable media"
+msgstr ""
+
+msgid "Boot test: not downloaded"
+msgstr ""
+
+msgid "Boot test: shutdown"
+msgstr ""
+
+msgid "Boot test: unrecognized ({0})"
+msgstr ""
+
+msgid "CPU {0}"
+msgstr ""
+
+msgid "Disk read {0}"
+msgstr ""
+
+msgid "Disk write {0}"
+msgstr ""
+
+msgid "Download {0}"
+msgstr ""
+
+msgid "Upload {0}"
+msgstr ""
+
+msgid "{0} CPU · {1} RAM"
+msgstr ""
+
+msgid "Finished, cancelled or failed — applies immediately"
+msgstr ""
+
+msgid "Notify when a download ends"
+msgstr ""
+
+msgid "This pool cannot be read — it may still hold machines that would disappear from the library until the pool is added back. Files on disk are not touched."
+msgstr ""
+
+msgid "Profile files must be 1 MB or smaller"
+msgstr ""
+
+msgid "The picked file no longer exists"
+msgstr ""
+
+msgid "Thumbnail images must be 32 MB or smaller"
+msgstr ""
+
+msgid "Could not resolve the working directory."
+msgstr ""
+
+msgid "Unable to load configuration: {0}"
+msgstr ""

@@ -7345,3 +7345,216 @@ msgstr "re-verify every {0}m (this session)"
 
 msgid "{0} VM folder(s) could not be inspected — the list may be incomplete"
 msgstr "{0} VM folder(s) could not be inspected — the list may be incomplete"
+
+msgid "Build date"
+msgstr "Build date"
+
+msgid "Shut down gracefully (ACPI) or force-stop"
+msgstr "Shut down gracefully (ACPI) or force-stop"
+
+msgid "Original release date"
+msgstr "Original release date"
+
+msgid "Platform"
+msgstr "Platform"
+
+msgid "Short description"
+msgstr "Short description"
+
+msgid "Launch instructions"
+msgstr "Launch instructions"
+
+msgid "Secondary install"
+msgstr "Secondary install"
+
+msgid "Basic architectures"
+msgstr "Basic architectures"
+
+msgid "Countries"
+msgstr "Countries"
+
+msgid "Introduced"
+msgstr "Introduced"
+
+msgid "OS / distribution"
+msgstr "OS / distribution"
+
+msgid "OS UI types"
+msgstr "OS UI types"
+
+msgid "OS aliases"
+msgstr "OS aliases"
+
+msgid "OS developers"
+msgstr "OS developers"
+
+msgid "OS type"
+msgstr "OS type"
+
+msgid "Parent variant"
+msgstr "Parent variant"
+
+msgid "Software component"
+msgstr "Software component"
+
+msgid "Could not load screenshot"
+msgstr "Could not load screenshot"
+
+msgid "Screenshots"
+msgstr "Screenshots"
+
+msgid "CPU types"
+msgstr "CPU types"
+
+msgid "Family path"
+msgstr "Family path"
+
+msgid "OS family"
+msgstr "OS family"
+
+msgid "Fetching…"
+msgstr "Fetching…"
+
+msgid "Load bundled screenshots ({0})"
+msgstr "Load bundled screenshots ({0})"
+
+msgid "Screenshots unavailable"
+msgstr "Screenshots unavailable"
+
+msgid "Check that quickget is installed and try again."
+msgstr "Check that quickget is installed and try again."
+
+msgid "Could not load the OS catalogue"
+msgstr "Could not load the OS catalogue"
+
+msgid "…"
+msgstr "…"
+
+msgid "Advanced filter"
+msgstr "Advanced filter"
+
+msgid "Emulator"
+msgstr "Emulator"
+
+msgid "Era"
+msgstr "Era"
+
+msgid "Graphical"
+msgstr "Graphical"
+
+msgid "Group"
+msgstr "Group"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "Only with screenshots"
+msgstr "Only with screenshots"
+
+msgid "Only with source URL"
+msgstr "Only with source URL"
+
+msgid "Pre-release only"
+msgstr "Pre-release only"
+
+msgid "TUI"
+msgstr "TUI"
+
+msgid "Text (CLI)"
+msgstr "Text (CLI)"
+
+msgid "Uncategorized"
+msgstr "Uncategorized"
+
+msgid "Museum metadata"
+msgstr "Museum metadata"
+
+msgid "OS"
+msgstr "OS"
+
+msgid "Original source"
+msgstr "Original source"
+
+msgid "This machine targets {0}; Quickemu always launches QEMU, so it will run with reduced period accuracy."
+msgstr "This machine targets {0}; Quickemu always launches QEMU, so it will run with reduced period accuracy."
+
+msgid "Targets {0} — Quickemu runs QEMU"
+msgstr "Targets {0} — Quickemu runs QEMU"
+
+msgid "Live across {0} running machine(s)"
+msgstr "Live across {0} running machine(s)"
+
+msgid "Boot test"
+msgstr "Boot test"
+
+msgid "Boot test: BIOS screen only"
+msgstr "Boot test: BIOS screen only"
+
+msgid "Boot test: OS booted"
+msgstr "Boot test: OS booted"
+
+msgid "Boot test: QEMU error"
+msgstr "Boot test: QEMU error"
+
+msgid "Boot test: guest active"
+msgstr "Boot test: guest active"
+
+msgid "Boot test: guest error"
+msgstr "Boot test: guest error"
+
+msgid "Boot test: inconclusive"
+msgstr "Boot test: inconclusive"
+
+msgid "Boot test: no bootable media"
+msgstr "Boot test: no bootable media"
+
+msgid "Boot test: not downloaded"
+msgstr "Boot test: not downloaded"
+
+msgid "Boot test: shutdown"
+msgstr "Boot test: shutdown"
+
+msgid "Boot test: unrecognized ({0})"
+msgstr "Boot test: unrecognized ({0})"
+
+msgid "CPU {0}"
+msgstr "CPU {0}"
+
+msgid "Disk read {0}"
+msgstr "Disk read {0}"
+
+msgid "Disk write {0}"
+msgstr "Disk write {0}"
+
+msgid "Download {0}"
+msgstr "Download {0}"
+
+msgid "Upload {0}"
+msgstr "Upload {0}"
+
+msgid "{0} CPU · {1} RAM"
+msgstr "{0} CPU · {1} RAM"
+
+msgid "Finished, cancelled or failed — applies immediately"
+msgstr "Finished, cancelled or failed — applies immediately"
+
+msgid "Notify when a download ends"
+msgstr "Notify when a download ends"
+
+msgid "This pool cannot be read — it may still hold machines that would disappear from the library until the pool is added back. Files on disk are not touched."
+msgstr "This pool cannot be read — it may still hold machines that would disappear from the library until the pool is added back. Files on disk are not touched."
+
+msgid "Profile files must be 1 MB or smaller"
+msgstr "Profile files must be 1 MB or smaller"
+
+msgid "The picked file no longer exists"
+msgstr "The picked file no longer exists"
+
+msgid "Thumbnail images must be 32 MB or smaller"
+msgstr "Thumbnail images must be 32 MB or smaller"
+
+msgid "Could not resolve the working directory."
+msgstr "Could not resolve the working directory."
+
+msgid "Unable to load configuration: {0}"
+msgstr "Unable to load configuration: {0}"
