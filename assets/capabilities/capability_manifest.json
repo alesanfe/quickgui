@@ -2469,6 +2469,36 @@
       }
     },
     {
+      "id": "catalog.variants",
+      "domain": "catalog",
+      "title": "Variant availability matrix",
+      "criticality": "medium",
+      "backend": {
+        "executable": "quickget",
+        "operation": "--variants",
+        "flags": [
+          "--variants"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "implemented",
+        "entry_points": [
+          "create.version_selector",
+          "create.edition_selector"
+        ],
+        "justification": "osVariantsProvider feeds release×edition×arch availability badges; degrades to no badges on older quickget"
+      },
+      "architecture": {
+        "adapter_method": "runQuickget"
+      },
+      "testing": {
+        "surfaces": [
+          "test/widget/catalog_filters_test.dart"
+        ]
+      }
+    },
+    {
       "id": "catalog.show",
       "domain": "catalog",
       "title": "OS detail (--show)",
@@ -2819,6 +2849,42 @@
         "requirement": "optional",
         "status": "unsupported",
         "justification": "TLS bypass stays a deliberate security exclusion; --minimum-trust (the restrictive direction) is implemented separately"
+      }
+    },
+    {
+      "id": "download.cache",
+      "domain": "downloads",
+      "title": "Download image cache",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickget",
+        "operation": "--cache",
+        "flags": [
+          "--cache"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "unsupported",
+        "justification": "quickget 5.3.0 image-cache mode (quickget-vm cache) is not surfaced — the download flow has no cache-strategy picker"
+      }
+    },
+    {
+      "id": "download.overlay",
+      "domain": "downloads",
+      "title": "Overlay disk downloads",
+      "criticality": "low",
+      "backend": {
+        "executable": "quickget",
+        "operation": "--overlay",
+        "flags": [
+          "--overlay"
+        ]
+      },
+      "gui": {
+        "requirement": "optional",
+        "status": "unsupported",
+        "justification": "quickget 5.3.0 overlay-disk mode (quickget-vm overlay) is not surfaced — the download flow has no overlay picker"
       }
     },
     {

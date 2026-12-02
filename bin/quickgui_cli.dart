@@ -234,16 +234,17 @@ void _cmdProfilesExport(String name, String file, String format) {
   }
   final bytes = File(file).lengthSync();
   if (format == 'json') {
-    _emit('profiles-export', true,
-        {'profile': name, 'file': file, 'bytes': bytes},
-        format: format);
+    _emit('profiles-export', true, {
+      'profile': name,
+      'file': file,
+      'bytes': bytes,
+    }, format: format);
     return;
   }
   stdout.writeln('exported $name → $file ($bytes bytes)');
 }
 
-void _cmdProfilesImport(
-    String file, String? name, String format, bool force) {
+void _cmdProfilesImport(String file, String? name, String format, bool force) {
   if (!File(file).existsSync()) {
     throw _CliException('no such archive: $file');
   }
@@ -259,7 +260,8 @@ void _cmdProfilesImport(
       throw _CliException('archive contains unsafe path: $e');
     }
   }
-  final dst = name ??
+  final dst =
+      name ??
       file
           .split('/')
           .last
@@ -278,9 +280,11 @@ void _cmdProfilesImport(
     throw _CliException('tar failed: ${r.stderr}');
   }
   if (format == 'json') {
-    _emit('profiles-import', true,
-        {'file': file, 'profile': dst, 'entries': entries.length - 1},
-        format: format);
+    _emit('profiles-import', true, {
+      'file': file,
+      'profile': dst,
+      'entries': entries.length - 1,
+    }, format: format);
     return;
   }
   stdout.writeln('imported ${entries.length - 1} entries → profile $dst');
@@ -498,13 +502,18 @@ Future<void> main(List<String> argv) async {
           _cmdProfilesCopy(cmd[2], cmd[3], args.format, args.force);
         } else if (cmd.length == 4 && cmd[1] == 'export') {
           _cmdProfilesExport(cmd[2], cmd[3], args.format);
-        } else if ((cmd.length == 3 || cmd.length == 4) &&
-            cmd[1] == 'import') {
+        } else if ((cmd.length == 3 || cmd.length == 4) && cmd[1] == 'import') {
           _cmdProfilesImport(
-              cmd[2], cmd.length == 4 ? cmd[3] : null, args.format, args.force);
+            cmd[2],
+            cmd.length == 4 ? cmd[3] : null,
+            args.format,
+            args.force,
+          );
         } else {
-          _usage('usage: profiles | profiles copy SRC DST | '
-              'profiles export NAME FILE | profiles import FILE [NAME]');
+          _usage(
+            'usage: profiles | profiles copy SRC DST | '
+            'profiles export NAME FILE | profiles import FILE [NAME]',
+          );
         }
       case 'prefs':
         if (cmd.length == 1 ||
@@ -597,8 +606,9 @@ void _cmdList(
 /// cross-referenced with the VMs actually on disk — the same
 /// grouping the library view shows.
 void _cmdGroups(List<MapEntry<String, String>> confs, String format) {
+  final prefs = _readPrefs();
   final tagsByVm = <String, List<String>>{};
-  final raw = _readPrefs()['flutter.vmTags'];
+  final raw = prefs['flutter.vmTags'];
   if (raw is String && raw.isNotEmpty) {
     try {
       final decoded = jsonDecode(raw);
@@ -613,7 +623,23 @@ void _cmdGroups(List<MapEntry<String, String>> confs, String format) {
       // Malformed vmTags (hand-edited prefs) — treat as ungrouped.
     }
   }
-  final grouped = groupMachines(confs.map((e) => e.key), tagsByVm);
+  // Declared-but-empty collections live in their own pref so they
+  // still show up as (empty) groups, same as the app.
+  final declared = <String>{};
+  final rawDeclared = prefs['flutter.vmCollections'];
+  if (rawDeclared is String && rawDeclared.isNotEmpty) {
+    try {
+      final decoded = jsonDecode(rawDeclared);
+      if (decoded is List) declared.addAll(decoded.map((e) => '$e'));
+    } on FormatException {
+      // Malformed pref — ignore.
+    }
+  }
+  final grouped = groupMachines(
+    confs.map((e) => e.key),
+    tagsByVm,
+    declared: declared,
+  );
   if (format == 'json') {
     _emit('groups', true, {
       'groups': {
