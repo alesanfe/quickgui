@@ -295,5 +295,150 @@ void main() {
       expect(find.text('Nothing to select here yet.'), findsOneWidget);
       expect(find.text('Clear filters'), findsNothing);
     });
+
+    testWidgets('edition detail renders subtitle and opens the card', (
+      tester,
+    ) async {
+      final version = Version('latest');
+      version.options.addAll([
+        Option(
+          'gnuppix',
+          'curl',
+          detail: const {
+            'name': 'Gnuppix (Hurd/L4)',
+            'version': '2005-03-01',
+            'release_date': '2005-03-01',
+            'provided_by': 'andrew_warkentin',
+            'boot_script': 'qemu_cd',
+            'size': 1619778,
+          },
+        ),
+        Option('plain', 'curl'),
+      ]);
+      await pumpOptions(tester, OptionSelection(version));
+
+      // Subtitle composes name · version · date · curator; the plain
+      // option stays bare.
+      expect(find.textContaining('Gnuppix (Hurd/L4)'), findsOneWidget);
+      expect(find.textContaining('andrew_warkentin'), findsOneWidget);
+      expect(find.byTooltip('Details'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Boot script'), findsOneWidget);
+      expect(find.text('qemu_cd'), findsOneWidget);
+      expect(find.text('Provided by'), findsOneWidget);
+      expect(find.text('1.5 MB'), findsOneWidget);
+    });
+
+    testWidgets('edition detail renders secondary installs', (tester) async {
+      final version = Version('latest');
+      version.options.add(
+        Option(
+          'grid-os-3.3.1',
+          'curl',
+          detail: const {
+            'name': 'GRID-OS',
+            'version': '3.3.1',
+            'os': {
+              'name': 'GRID-OS',
+              'path': 'misc',
+              'introduced': '1997',
+              'is_os': true,
+              'family': 'misc',
+              'family_name': 'Other OSes',
+              'cpu_types': 'x86-16, x86-32, x86-64',
+            },
+            'screenshots': [
+              'https://virtualosmuseum.org/images/more_screenshots/a.png',
+              'https://virtualosmuseum.org/images/more_screenshots/b.png',
+            ],
+            'secondary': [
+              {
+                'name': 'MS-DOS',
+                'version': '3.30',
+                'release_date': '1987',
+                'provided_by': 'thomas_cherryhomes',
+                'launch_instructions': 'boot from floppy',
+              },
+            ],
+          },
+        ),
+      );
+      await pumpOptions(tester, OptionSelection(version));
+
+      await tester.tap(find.byTooltip('Details'));
+      await tester.pumpAndSettle();
+
+      // Primary record plus a titled secondary section with its own
+      // label/value rows; the secondary name is not duplicated as a
+      // row because the section header carries it.
+      expect(find.textContaining('Secondary install 1'), findsOneWidget);
+      expect(find.textContaining('MS-DOS'), findsWidgets);
+      expect(find.text('Launch instructions'), findsOneWidget);
+      expect(find.text('boot from floppy'), findsOneWidget);
+      expect(find.text('1987'), findsOneWidget);
+
+      // OS/distribution taxonomy section, including the launcher-DB
+      // resolved sets (family, CPU types).
+      expect(find.textContaining('OS / distribution'), findsOneWidget);
+      expect(find.text('Introduced'), findsOneWidget);
+      expect(find.text('1997'), findsOneWidget);
+      expect(find.text('Operating system'), findsOneWidget);
+      expect(find.text('OS family'), findsOneWidget);
+      // Scoped to the detail dialog: the grouped list also renders the
+      // family name as a section header behind it.
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Other OSes'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('CPU types'), findsOneWidget);
+      expect(find.text('x86-16, x86-32, x86-64'), findsOneWidget);
+
+      // Hosted screenshots surface as a count row (network images
+      // fail closed under the test HTTP override).
+      expect(find.text('Screenshots'), findsOneWidget);
+      expect(find.text('2'), findsWidgets);
+    });
+
+    testWidgets('deb-bundled screenshots load via quickget vom-shots', (
+      tester,
+    ) async {
+      final backend = FakeVirtualizationBackend();
+      final version = Version('latest');
+      version.options.add(
+        Option(
+          'templeos-5.03',
+          'curl',
+          detail: const {'name': 'TempleOS', 'deb_shots': 2},
+        ),
+      );
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [backendProvider.overrideWithValue(backend)],
+          child: testApp(home: OptionSelection(version)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Details'));
+      await tester.pumpAndSettle();
+
+      // The deb_bundled count drives the load affordance.
+      expect(find.text('Load bundled screenshots (2)'), findsOneWidget);
+      await tester.tap(find.text('Load bundled screenshots (2)'));
+      await tester.pumpAndSettle();
+
+      // The fake backend captured the verb+slug; its empty stdout
+      // fails closed to the unavailable note.
+      expect(backend.quickgetCalls.last, ['vom-shots', 'templeos-5.03']);
+      expect(find.text('Screenshots unavailable'), findsOneWidget);
+    });
   });
 }

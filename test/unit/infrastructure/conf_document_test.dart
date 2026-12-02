@@ -192,5 +192,40 @@ void main() {
       );
       expect(merged, contains('newkey="x"'));
     });
+
+    test('a key deleted locally propagates instead of crashing', () {
+      // The user removed `ram` in the editor while disk kept it
+      // unchanged — classify picks "local" but l[k] is null and the
+      // old `l[k]!` threw a TypeError, taking the whole merge down.
+      // Deletions must propagate: the merged doc has no ram= line.
+      final merged = mergeConfDocuments(
+        'cpu="8"\n',
+        'ram="4G"\ncpu="4"\n',
+        original: 'ram="4G"\ncpu="4"\n',
+      );
+      expect(merged, isNot(contains('ram=')));
+      expect(merged, contains('cpu="8"'));
+    });
+
+    test('a conflict resolved toward a local deletion removes the key', () {
+      // ram changed on disk AND was deleted locally — a real
+      // conflict. The user picks "use local" (the deletion) and the
+      // merged doc must drop the key, not crash on l[k]!. Unresolved
+      // conflicts still keep the disk value.
+      final merged = mergeConfDocuments(
+        'cpu="8"\n',
+        'ram="8G"\ncpu="4"\n',
+        original: 'ram="4G"\ncpu="4"\n',
+        choices: {'ram': true},
+      );
+      expect(merged, isNot(contains('ram=')));
+      expect(merged, contains('cpu="8"'));
+      final unresolved = mergeConfDocuments(
+        'cpu="8"\n',
+        'ram="8G"\ncpu="4"\n',
+        original: 'ram="4G"\ncpu="4"\n',
+      );
+      expect(unresolved, contains('ram="8G"'));
+    });
   });
 }

@@ -7,9 +7,10 @@ import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
-import 'package:quickgui/features/create/application/import_image.dart';
+import 'package:quickgui/features/create/presentation/import_image.dart';
 import 'package:quickgui/features/create/domain/ovf_descriptor.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
+import 'package:quickgui/features/machines/application/ports/vm_config_store.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_connection_view.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_page.dart';
@@ -293,7 +294,9 @@ void main() {
       await chooseAction(tester, 'Start with profile');
       await tester.tap(find.text('Development'));
       await tester.pumpAndSettle();
-      expect(backend.profileStarts, [('vm1', 'dev')]);
+      // Name-keyed backend calls take the pool-resolved conf stem —
+      // quickemu appends `.conf` and resolves it as a path.
+      expect(backend.profileStarts, [('${dir.path}/vm1', 'dev')]);
     });
 
     testWidgets('hotplug dialog attaches a usb device', (tester) async {
@@ -462,6 +465,48 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
+
+    // 'fullscreen-persist' writes the conf synchronously — a failing
+    // store (read-only fs) must surface a snackbar, not escape the
+    // zone as an unhandled async error.
+    testWidgets('fullscreen persist surfaces a conf write failure', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      backend.states = {
+        'vm1': {'name': 'vm1', 'state': 'running', 'pid': 4242},
+      };
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            backendProvider.overrideWithValue(backend),
+            trackedBackendProvider.overrideWithValue(backend),
+            hostProbeProvider.overrideWithValue(host),
+            preferencesRepositoryProvider.overrideWithValue(prefs),
+            osIconsProvider.overrideWithValue({}),
+            osCatalogueProvider.overrideWithValue(Future.value([])),
+            vmConfigStoreProvider.overrideWithValue(_ReadOnlyConfigStore()),
+          ],
+          child: testApp(home: const VmPage(vmName: 'vm1')),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await tester.tap(find.byTooltip('Advanced'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Start fullscreen: off'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('Start fullscreen: off'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
   });
 
   group('VmConnectionView', () {
@@ -561,4 +606,33 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+}
+
+/// Conf store whose writes always fail — exercises the synchronous
+/// `store.write` error path in the VM page advanced menu.
+class _ReadOnlyConfigStore implements VmConfigStore {
+  @override
+  String? read(String confPath, String key) => null;
+
+  @override
+  Map<String, String?> readKeys(String confPath, Iterable<String> keys) => {
+    for (final k in keys) k: null,
+  };
+
+  @override
+  void write(String confPath, String key, String value) =>
+      throw FileSystemException('read-only file system', confPath);
+
+  @override
+  void writeAll(String confPath, Map<String, String> entries) =>
+      throw FileSystemException('read-only file system', confPath);
+
+  @override
+  void delete(String confPath, String key) {}
+
+  @override
+  Future<String> loadRaw(String confPath) async => '';
+
+  @override
+  Future<void> saveRaw(String confPath, String content) async {}
 }

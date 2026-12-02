@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/shared/forms/dir_list_editor.dart';
 import 'package:quickgui/shared/forms/port_forward_editor.dart';
 import 'package:quickgui/shared/forms/shared_dirs_editor.dart';
+import 'package:quickgui/shared/forms/size_field.dart';
 import 'package:quickgui/shared/forms/usb_device_editor.dart';
 
 import '../support/harness/test_app.dart';
@@ -130,6 +133,63 @@ void main() {
         find.text('Every shared directory needs a mount tag'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a row directory with a space is rejected — the conf '
+        'format cannot represent it', (tester) async {
+      // share_dirs is space-separated upstream: a picked path like
+      // "/mnt/my share" entered in a row serialises ambiguously and
+      // the backend splits it into two bogus entries. DirListEditor
+      // already rejects spaces; the paired editor must too.
+      final spaced = Directory.systemTemp.createTempSync('qg share');
+      addTearDown(() => spaced.deleteSync(recursive: true));
+      await pump(
+        tester,
+        SharedDirsEditor(
+          dirsController: TextEditingController(),
+          tagsController: TextEditingController(),
+        ),
+      );
+      await tester.tap(find.text('Add shared directory'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextFormField).at(0), spaced.path);
+      await tester.enterText(find.byType(TextFormField).at(1), 'media');
+      await tester.pump();
+      expect(
+        find.text('Directory paths cannot contain spaces'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('SizeField', () {
+    testWidgets('a conf unit outside the preset list is kept, not swapped', (
+      tester,
+    ) async {
+      // ram="1T" / disk_size="512K" are valid conf values ([KMGTP]) but
+      // the field only offers G/M — forcing units.first displayed
+      // "1 G"/"512 G" and the next save rewrote the size by orders of
+      // magnitude. Unknown units must stay selectable like
+      // ViewerSelector's unknown viewers.
+      final controller = TextEditingController(text: '1T');
+      await pump(tester, SizeField(controller: controller, label: 'Size'));
+      // The unit dropdown shows T — the amount field keeps 1.
+      expect(find.text('T'), findsOneWidget);
+      expect(controller.text, '1T');
+      final amount = tester.widget<TextFormField>(find.byType(TextFormField));
+      expect(amount.controller!.text, '1');
+    });
+
+    testWidgets('picking a preset unit rewrites the bound value', (
+      tester,
+    ) async {
+      final controller = TextEditingController(text: '512K');
+      await pump(tester, SizeField(controller: controller, label: 'Size'));
+      await tester.tap(find.text('K'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('G').last);
+      await tester.pumpAndSettle();
+      expect(controller.text, '512G');
     });
   });
 

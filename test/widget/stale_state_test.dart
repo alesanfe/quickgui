@@ -239,7 +239,7 @@ void main() {
     await chooseAction(tester, 'Start');
     await tester.pumpAndSettle();
     expect(
-      backend.actionCalls.any((args) => args.contains('linux-test.conf')),
+      backend.actionCalls.any((args) => args.any((a) => a.endsWith('.conf'))),
       isTrue,
     );
     final history = container.read(activityProvider).history;
@@ -263,5 +263,33 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     expect(find.text('linux-test'), findsNothing);
+  });
+
+  // share_dirs/share_tags pair positionally upstream — clearing one
+  // tag serialises a hole (`share_tags="ta "`) that shifts every later
+  // tag onto the wrong directory. The editor's inline error is
+  // display-only, so the dialog's Save must refuse the mismatch.
+  testWidgets('shared dirs save is refused while a mount tag is missing', (
+    tester,
+  ) async {
+    conf.writeAsStringSync(
+      'guest_os="linux"\n'
+      'share_dirs="/tmp /var"\n'
+      'share_tags="ta tb"\n',
+    );
+    await open(tester);
+    await chooseAction(tester, 'Shared folder');
+    await settleIo(tester);
+    // Clear the second row's mount tag — the hole would drop 'tb'.
+    final tagFields = find.widgetWithText(TextFormField, 'Mount tag');
+    expect(tagFields, findsNWidgets(2));
+    await tester.enterText(tagFields.at(1), '');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await settleIo(tester);
+    // The dialog must stay open and the conf must keep the pairing.
+    expect(find.text('Save'), findsOneWidget);
+    expect(conf.readAsStringSync(), contains('share_tags="ta tb"'));
+    expect(tester.takeException(), isNull);
   });
 }
