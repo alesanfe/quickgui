@@ -657,7 +657,7 @@ extension on _SettingsPageState {
         (
           'quickgui version about',
           ListTile(
-            title: const Text('Quickgui'),
+            title: Text(context.t('Quickgui')),
             subtitle: Text(
               context.t(
                 'Version {0} — Powered by Quickemu',

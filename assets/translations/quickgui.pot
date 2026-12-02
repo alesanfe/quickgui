@@ -7574,3 +7574,12 @@ msgstr ""
 
 msgid "Light theme"
 msgstr ""
+
+msgid "Quickgui"
+msgstr ""
+
+msgid "Remote Viewer (remote-viewer)"
+msgstr ""
+
+msgid "SPICE (spicy)"
+msgstr ""

@@ -7570,3 +7570,12 @@ msgstr "Dark theme"
 
 msgid "Light theme"
 msgstr "Light theme"
+
+msgid "Quickgui"
+msgstr "Quickgui"
+
+msgid "Remote Viewer (remote-viewer)"
+msgstr "Remote Viewer (remote-viewer)"
+
+msgid "SPICE (spicy)"
+msgstr "SPICE (spicy)"

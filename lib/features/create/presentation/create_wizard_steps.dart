@@ -178,13 +178,13 @@ extension on _CreateWizardPageState {
             value: _viewer,
             items: [
               DropdownMenuItem(value: '', child: Text(context.t('Automatic'))),
-              const DropdownMenuItem(
+              DropdownMenuItem(
                 value: 'spicy',
-                child: Text('SPICE (spicy)'),
+                child: Text(context.t('SPICE (spicy)')),
               ),
-              const DropdownMenuItem(
+              DropdownMenuItem(
                 value: 'remote-viewer',
-                child: Text('Remote Viewer (remote-viewer)'),
+                child: Text(context.t('Remote Viewer (remote-viewer)')),
               ),
               DropdownMenuItem(
                 value: 'none',
