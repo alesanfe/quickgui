@@ -112,8 +112,7 @@ class _OfflineDiskDialogState extends State<_OfflineDiskDialog> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
       return;
     }

@@ -14,6 +14,7 @@ import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/providers/secret_store_provider.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 part 'vm_security_tiles.dart';
@@ -358,7 +359,7 @@ class VmSecurityView extends ConsumerWidget {
       );
     } catch (e) {
       if (context.mounted) {
-        messenger.showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }
@@ -394,7 +395,7 @@ class VmSecurityView extends ConsumerWidget {
       );
     } catch (e) {
       if (context.mounted) {
-        messenger.showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }

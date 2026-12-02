@@ -11,6 +11,7 @@ import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_stats_sampler.dart';
 import 'package:quickgui/shared/components/organisms/section_card.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/shared/widgets/sparkline.dart';
 
@@ -366,8 +367,7 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
       await _exportInner(format);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }

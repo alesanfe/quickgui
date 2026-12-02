@@ -32,6 +32,7 @@ import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/forms/path_picker_field.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/disabled_reason.dart';
 import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
 import 'package:quickgui/shared/components/molecules/dense_checkbox_tile.dart';
@@ -482,8 +483,7 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
           .previewPlan(_buildProfile(), dir);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
       return;
     }
@@ -513,8 +513,7 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
           .start(_buildProfile(), dir);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }
@@ -667,8 +666,7 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
           .attach(_buildProfile(forAttach: true), dir, target);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }

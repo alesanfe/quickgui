@@ -37,6 +37,7 @@ import 'package:quickgui/infrastructure/vnc/rfb_client.dart';
 import 'package:quickgui/infrastructure/vnc/sendkey_names.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/labeled_icon.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 

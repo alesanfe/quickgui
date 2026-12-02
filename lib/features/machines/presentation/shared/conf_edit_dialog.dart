@@ -7,6 +7,7 @@ import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 import '../../domain/vm_config_value.dart';
 
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/dispose_on_unmount.dart';
 
 /// Edits one or more `key="value"` entries of a VM .conf file.
@@ -30,7 +31,7 @@ Future<void> showConfEditDialog(
     lines = file.existsSync() ? await file.readAsLines() : <String>[];
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      showAppFailureSnackBar(context, e);
     }
     return;
   }
@@ -105,7 +106,7 @@ Future<void> showConfEditDialog(
     await file.writeAsString('${lines.join('\n')}\n');
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      showAppFailureSnackBar(context, e);
     }
   }
 }

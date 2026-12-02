@@ -145,8 +145,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
       return;
     }

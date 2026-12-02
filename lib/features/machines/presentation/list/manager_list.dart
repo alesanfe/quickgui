@@ -427,8 +427,7 @@ extension on _ManagerState {
                 }
               } catch (e) {
                 if (mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('$e')));
+                  showAppFailureSnackBar(context, e);
                 }
               }
             },

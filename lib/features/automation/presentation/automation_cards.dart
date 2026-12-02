@@ -213,8 +213,7 @@ Future<void> _confirmReconfigure(BuildContext context, WidgetRef ref) async {
           .reconfigureCurrent();
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }
@@ -247,8 +246,7 @@ Future<void> _confirmReconfigureExternal(
           .reconfigureExternal(s);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     }
   }

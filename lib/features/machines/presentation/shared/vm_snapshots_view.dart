@@ -14,6 +14,7 @@ import 'package:quickgui/shared/dialogs/plain_text_dialog.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/shared/widgets/disabled_reason.dart';
 import 'package:quickgui/shared/widgets/scroll_dialog.dart';

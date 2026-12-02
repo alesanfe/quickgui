@@ -95,8 +95,7 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
       return;
     }
@@ -178,8 +177,7 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       // snackbar — escaping to the zone leaves the spinner stopped
       // (finally) with no explanation.
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
     } finally {
       if (mounted) {
@@ -322,8 +320,7 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       files = await FilePicker.pickFiles();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        showAppFailureSnackBar(context, e);
       }
       return;
     }

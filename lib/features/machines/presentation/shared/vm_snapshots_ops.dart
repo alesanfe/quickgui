@@ -143,8 +143,7 @@ extension on _VmSnapshotsViewState {
       await remigrateConfIfNeeded(_backend, confAbs);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+        showAppFailureSnackBar(context, error);
       }
       return;
     }
