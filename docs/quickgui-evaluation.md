@@ -45,7 +45,7 @@ Not measured here (no Flutter toolchain in this session).
 ### 1.3 Compatibility — Strong (A)
 
 The hard boundary — Flatpak sandbox — is solved correctly: every
-external tool goes through `runHost()`/`hostWrap()`
+external tool goes through `runHost()`
 (`flatpak-spawn --host`), enforced by convention and AGENTS.
 Consumes the versioned `schemas/v1` envelope, not screen-scraped text.
 

@@ -14,7 +14,7 @@ presentation ──> VirtualizationBackend (interface)
                         │
                         └─ QuickemuBackend ──> ProcessRunner
                                                   └─ SystemProcessRunner
-                                                       └─ runHost/hostWrap
+                                                       └─ runHost
                                                             └─ flatpak-spawn --host (sandboxed)
 ```
 

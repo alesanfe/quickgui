@@ -92,6 +92,7 @@ Generated from `assets/capabilities/capability_manifest.json` by `tool/generate_
 | `launch.extraArgs` | launch | `--extra_args, --cli.extra-args` | vm_settings.tuning_keys | 1 | Sí |
 | `vm.autostart` | desktop | `--autostart` | vm_page.advanced.autostart | 1 | Sí |
 | `catalog.list` | catalog | `--list-json, --list, --list-csv` | create.catalog, home.quick_create | 2 | Sí |
+| `catalog.variants` | catalog | `--variants` | create.version_selector, create.edition_selector | 1 | Sí |
 | `catalog.show` | catalog | `--show` | catalog.os_details.show | 1 | Sí |
 | `download.image` | downloads | `--download` | create.download, download_tasks | 1 | Sí |
 | `download.check` | downloads | `--check, --check-json` | create.download.preflight, download_controls.check | 1 | Sí |
@@ -105,6 +106,8 @@ Generated from `assets/capabilities/capability_manifest.json` by `tool/generate_
 | `download.openHomepage` | downloads | `--open-homepage` | catalog.os_details.homepage | 1 | Sí |
 | `download.urlOverride` | downloads | `--url` | catalog.os_menu.download_urls | 1 | Sí |
 | `download.insecure` | security | `--insecure` | — | 0 | No |
+| `download.cache` | downloads | `--cache` | — | 0 | No |
+| `download.overlay` | downloads | `--overlay` | — | 0 | No |
 | `quickget.version` | diagnostics | `--version` | diagnostics.version_line | 1 | Sí |
 | `config.document.edit` | config | `VmConfigFileStore` | vm_settings.all_dialog | 2 | Sí |
 | `library.state.refresh` | library | `VmLibraryProvider` | machines.list.state_badges | 1 | Sí |
@@ -139,9 +142,9 @@ Generated from `assets/capabilities/capability_manifest.json` by `tool/generate_
 
 | Metric | Value |
 |---|---|
-| Capabilities | 130 |
-| implemented | 116 |
-| unsupported | 5 |
+| Capabilities | 133 |
+| implemented | 117 |
+| unsupported | 7 |
 | notApplicable | 9 |
-| Weighted coverage score | 98.4% |
+| Weighted coverage score | 97.9% |
 

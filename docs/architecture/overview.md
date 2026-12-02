@@ -30,7 +30,7 @@ lib/
     settings/                   preferences, ui preferences
   infrastructure/
     process/                    ProcessRunner, SystemProcessRunner,
-                                host_process.dart (runHost/hostWrap,
+                                host_process.dart (runHost,
                                 flatpak-spawn escape)
     quickemu/                   QuickemuBackend, StructuredQuickemu,
                                 v1 envelope parsing (single protocol)
@@ -49,7 +49,7 @@ test/
 ## Boundary rules
 
 - Presentation → `VirtualizationBackend` interface → `QuickemuBackend`
-  → `ProcessRunner` → `SystemProcessRunner` → `runHost`/`hostWrap`.
+  → `ProcessRunner` → `SystemProcessRunner` → `runHost`.
 - VM commands prefer the **structured contract** (`--format json`
   envelope) via `StructuredQuickemu`/`runVmJson`; legacy text output is
   used only when the backend cannot produce an envelope (see

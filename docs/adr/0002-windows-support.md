@@ -20,7 +20,7 @@ Concrete couplings found:
   (`lib/infrastructure/storage/vm_config.dart` documents them as
   "bash-sourced assignments"). quickemu parses them with shell
   semantics — not a portable format.
-- **Process model assumes a POSIX host.** `runHost`/`hostWrap` route
+- **Process model assumes a POSIX host.** `runHost` routes
   through `flatpak-spawn --host` when sandboxed; `commandAvailable`
   uses `which`; folder opening uses `xdg-open`; file ops use `chmod`,
   `tar`, `openssl`, `sysctl`. Only two files reference `isWindows`
@@ -43,7 +43,7 @@ backend path exists. Candidate paths, in order of feasibility:
 1. **WSL2 backend (most viable).** A Windows quickgui could shell out
    to `wsl.exe` and drive the *Linux* quickemu inside WSL2. Reuses the
    entire existing backend; the GUI work is a `wsl.exe`-aware
-   `runHost`/`hostWrap` + path translation (`\\wsl$\` ↔ `/mnt/`). Still
+   `runHost` + path translation (`\\wsl$\` ↔ `/mnt/`). Still
    a real project (process model, file sharing, display forwarding).
 2. **Full quickemu Windows port.** Requires solving swtpm/SPICE/QEMU
    process management on Windows first (QEMU-WIN-1101..1103) — large,
@@ -60,5 +60,5 @@ backend path exists. Candidate paths, in order of feasibility:
 - The portable-contract docs keep stating **no Windows artifact** so
   users are not misled.
 - If WSL2 proves acceptable, the cheapest first step is a spike that
-  wraps `runHost`/`hostWrap` to prefix `wsl.exe --cd <dir>` and maps
+  wraps `runHost` to prefix `wsl.exe --cd <dir>` and maps
   working-directory paths — no backend rewrite needed.
