@@ -1350,12 +1350,8 @@ Hub 0 |
 
       test('pull passes guest path and dest dir to virt-copy-out', () async {
         final runner = FakeProcessRunner({
-          'virt-copy-out -a /vms/disk.qcow2 /etc/hosts /tmp/out': ProcessResult(
-            0,
-            0,
-            '',
-            '',
-          ),
+          'virt-copy-out -a /vms/disk.qcow2 -- /etc/hosts /tmp/out':
+              ProcessResult(0, 0, '', ''),
         });
         final r = await QuickemuBackend(runner)
             .offlineDiskPull('/vms/disk.qcow2', '/etc/hosts', '/tmp/out');
@@ -1363,8 +1359,31 @@ Hub 0 |
         expectInvocation(runner, 'virt-copy-out', [
           '-a',
           '/vms/disk.qcow2',
+          '--',
           '/etc/hosts',
           '/tmp/out',
+        ]);
+      });
+
+      test('pull separates positionals with -- so dash-leading paths '
+          'are not parsed as options', () async {
+        final runner = FakeProcessRunner({
+          'virt-copy-out -a /vms/disk.qcow2 -- -rf /tmp/-dest': ProcessResult(
+            0,
+            0,
+            '',
+            '',
+          ),
+        });
+        final r = await QuickemuBackend(runner)
+            .offlineDiskPull('/vms/disk.qcow2', '-rf', '/tmp/-dest');
+        expect(r.exitCode, 0);
+        expectInvocation(runner, 'virt-copy-out', [
+          '-a',
+          '/vms/disk.qcow2',
+          '--',
+          '-rf',
+          '/tmp/-dest',
         ]);
       });
 
@@ -1372,7 +1391,7 @@ Hub 0 |
         final runner = FakeProcessRunner({
           'virt-ls -l -a /vms/disk.qcow2 -m dev=/dev/sda2 -- /home':
               ProcessResult(0, 0, '', ''),
-          'virt-copy-out -a /vms/disk.qcow2 -m dev=/dev/sda2 /h /o':
+          'virt-copy-out -a /vms/disk.qcow2 -m dev=/dev/sda2 -- /h /o':
               ProcessResult(0, 0, '', ''),
         });
         final b = QuickemuBackend(runner);
@@ -1389,7 +1408,7 @@ Hub 0 |
         );
         expect(runner.invocations.map((i) => '${i.$1} ${i.$2.join(' ')}'), [
           'virt-ls -l -a /vms/disk.qcow2 -m dev=/dev/sda2 -- /home',
-          'virt-copy-out -a /vms/disk.qcow2 -m dev=/dev/sda2 /h /o',
+          'virt-copy-out -a /vms/disk.qcow2 -m dev=/dev/sda2 -- /h /o',
         ]);
       });
 

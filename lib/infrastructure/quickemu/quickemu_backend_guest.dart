@@ -177,6 +177,10 @@ mixin _BackendGuestOps {
       '-a',
       diskPath,
       ..._mountArgs(device),
+      // '--' keeps dash-leading guest/dest paths (e.g. a file named
+      // '-rf' or a '-x' output dir) from being parsed as options —
+      // same convention as offlineDiskList's virt-ls call.
+      '--',
       guestPath,
       destDir,
     ]),
