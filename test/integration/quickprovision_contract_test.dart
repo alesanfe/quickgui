@@ -135,10 +135,12 @@ void main() {
       expect(res.plan!.steps, contains('verify'));
     });
 
-    test('macos-golden resolves the golden provider', () async {
+    test('golden macOS release resolves the golden provider', () async {
+      // f8f9007 folded macos-golden into macos releases — the engine
+      // keys the provider off os=macos + release=golden-*.
       final profile = AutomationProfile(
-        os: 'macos-golden',
-        release: 'sequoia',
+        os: 'macos',
+        release: 'golden-sequoia',
         name: 'contract-golden',
         checks: defaultChecks(hostname: 'contract-golden', os: 'macos'),
       );
@@ -277,6 +279,7 @@ void main() {
         'warning',
         'run.completed',
         'run.failed',
+        'run.vm_deleted',
       };
       final unknown = emitted.difference(known);
       expect(

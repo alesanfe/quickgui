@@ -52,6 +52,7 @@ class AutomationEvent {
   static const warning = 'warning';
   static const runCompleted = 'run.completed';
   static const runFailed = 'run.failed';
+  static const runVmDeleted = 'run.vm_deleted';
 
   static AutomationEvent? parse(String line) {
     final Object? decoded;
@@ -160,6 +161,7 @@ class AutomationEvent {
         'artifacts: ${(d['files'] is List) ? (d['files'] as List).length : 0} files${d['sealed'] == true ? ' (sealed)' : ''}',
       runCompleted => 'completed — ${d['vm']}',
       runFailed => 'failed [${d['code']}] ${d['error']}',
+      runVmDeleted => 'vm ${d['vm'] ?? ''} deleted',
       _ => type,
     };
   }
