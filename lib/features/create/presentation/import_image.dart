@@ -1,5 +1,3 @@
-import 'dart:io' show ProcessException;
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +9,8 @@ import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/create/domain/os_detect.dart';
 import 'package:quickgui/features/create/domain/ovf_descriptor.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
-import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
+import 'package:quickgui/features/machines/application/ports/proc.dart';
+import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/features/machines/domain/library_pool.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_input_messages.dart';
@@ -33,15 +32,20 @@ const applianceExtensions = {'ova'};
 /// Picks a disk image and runs the import flow (shared by Create and
 /// the wizard's "import" origin).
 Future<void> importImageWithPicker(BuildContext context, WidgetRef ref) async {
-  final files = await FilePicker.pickFiles(
-    dialogTitle: context.t('Select a disk image to import'),
-    type: FileType.custom,
-    allowedExtensions: [
-      ...passthroughExtensions,
-      ...convertibleExtensions,
-      ...applianceExtensions,
-    ],
-  );
+  final List<PlatformFile> files;
+  try {
+    files = await FilePicker.pickFiles(
+      dialogTitle: context.t('Select a disk image to import'),
+      type: FileType.custom,
+      allowedExtensions: [
+        ...passthroughExtensions,
+        ...convertibleExtensions,
+        ...applianceExtensions,
+      ],
+    );
+  } catch (_) {
+    return;
+  }
   final imagePath = files.isNotEmpty ? files.single.path : null;
   if (imagePath == null || imagePath.isEmpty || !context.mounted) {
     return;
@@ -91,7 +95,12 @@ Future<void> importImageFile(
 
   // STO-04: pick the target pool when more than one is registered —
   // quickget writes the generated .conf into its spawn cwd.
-  final pools = await ref.read(libraryPoolsProvider.future);
+  List<LibraryPool> pools;
+  try {
+    pools = await ref.read(libraryPoolsProvider.future);
+  } catch (_) {
+    pools = const []; // pool scan failed — fall back to the working dir.
+  }
   if (!context.mounted) return;
   final targetDir = await _pickImportPool(
     context,
@@ -108,9 +117,14 @@ Future<void> importImageFile(
     final op = ref
         .read(activityProvider.notifier)
         .start(OperationKind.convert, vmName);
-    final conv = await ref
-        .read(backendProvider)
-        .convertDiskImage(imagePath, output);
+    ProcResult conv;
+    try {
+      conv = await ref
+          .read(backendProvider)
+          .convertDiskImage(imagePath, output);
+    } catch (e) {
+      conv = ProcResult(1, '', '$e');
+    }
     if (!context.mounted) return;
     ref
         .read(activityProvider.notifier)
@@ -133,21 +147,30 @@ Future<void> importImageFile(
   final op = ref
       .read(activityProvider.notifier)
       .start(OperationKind.import, vmName);
-  final proc = await ref.read(backendProvider).runQuickget([
-    '--create-config',
-    vmName,
-    effectivePath,
-  ], workingDirectory: targetDir);
+  ProcResult proc;
+  try {
+    proc = await ref.read(backendProvider).runQuickget([
+      '--create-config',
+      vmName,
+      effectivePath,
+    ], workingDirectory: targetDir);
+  } catch (e) {
+    proc = ProcResult(1, '', '$e');
+  }
   if (!context.mounted) return;
   // ONB-03: when the generated conf lacks guest_os, guess it from the
   // image filename so settings/hardware profiles apply on first boot.
   if (proc.exitCode == 0) {
-    final confPath = p.join(targetDir, '$vmName.conf');
-    final store = ref.read(vmConfigStoreProvider);
-    final existing = store.read(confPath, 'guest_os');
-    if (existing == null || existing.isEmpty) {
-      final guess = guessGuestOs(p.basename(imagePath));
-      if (guess != null) store.write(confPath, 'guest_os', guess);
+    try {
+      final confPath = p.join(targetDir, '$vmName.conf');
+      final store = ref.read(vmConfigStoreProvider);
+      final existing = store.read(confPath, 'guest_os');
+      if (existing == null || existing.isEmpty) {
+        final guess = guessGuestOs(p.basename(imagePath));
+        if (guess != null) store.write(confPath, 'guest_os', guess);
+      }
+    } catch (_) {
+      // A failed guest_os guess must not fail a completed import.
     }
   }
   ref
@@ -285,7 +308,12 @@ Future<void> confirmOvaImport(
   );
   if (confirmed != true || !context.mounted) return;
 
-  final pools = await ref.read(libraryPoolsProvider.future);
+  List<LibraryPool> pools;
+  try {
+    pools = await ref.read(libraryPoolsProvider.future);
+  } catch (_) {
+    pools = const [];
+  }
   if (!context.mounted) return;
   final targetDir = await _pickImportPool(
     context,
@@ -300,11 +328,21 @@ Future<void> confirmOvaImport(
   final op = ref
       .read(activityProvider.notifier)
       .start(OperationKind.import, name);
-  final proc = await runVmActionOrLegacy(
-    ref.read(backendProvider),
-    'ova-import',
-    ['--ova-import', ovaPath, '--into', targetDir],
-  );
+  // ova-import has no legacy fallback (LegacyPolicy) — runVmAction
+  // keeps the same structured-only path while projecting the
+  // envelope's output into stdout and converting typed failures into
+  // a ProcResult instead of an uncaught AppFailure.
+  ProcResult proc;
+  try {
+    proc = await runVmAction(ref.read(backendProvider), 'ova-import', [
+      '--ova-import',
+      ovaPath,
+      '--into',
+      targetDir,
+    ]);
+  } catch (e) {
+    proc = ProcResult(1, '', '$e');
+  }
   if (!context.mounted) return;
   ref
       .read(activityProvider.notifier)
@@ -328,7 +366,8 @@ Future<OvfDescriptor?> readOvaDescriptor(String ovaPath) async {
     if (r.exitCode != 0 || (r.stdout as String).trim().isEmpty) return null;
     final d = OvfDescriptor.parse(r.stdout as String);
     return d.name.isEmpty && d.diskRefs.isEmpty ? null : d;
-  } on ProcessException {
+  } catch (_) {
+    // Spawn failure or malformed OVF XML — "no descriptor" either way.
     return null;
   }
 }

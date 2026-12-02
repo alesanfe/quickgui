@@ -25,6 +25,7 @@ import 'package:quickgui/features/catalog/presentation/operating_system_selectio
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
 import 'package:quickgui/features/create/domain/artifact_probe.dart';
 import 'package:quickgui/features/create/presentation/downloader_page_button.dart';
+import 'package:quickgui/features/create/presentation/museum_metadata_card.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
 import 'package:formz/formz.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
@@ -32,6 +33,9 @@ import 'package:quickgui/features/machines/domain/library_pool.dart';
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_input_messages.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/components/molecules/dense_checkbox_tile.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 part 'download_flow.dart';
 part 'download_quickstart.dart';
 
@@ -77,6 +81,7 @@ class _DownloadControlsState extends ConsumerState<DownloadControls> {
                 ),
               )
               .then((selection) {
+                if (!mounted) return;
                 if (selection != null) _selectOs(selection);
               });
         },
@@ -97,6 +102,7 @@ class _DownloadControlsState extends ConsumerState<DownloadControls> {
                       ),
                     )
                     .then((selection) {
+                      if (!mounted) return;
                       if (selection != null) {
                         setState(() {
                           _selectedVersion = selection.item1;

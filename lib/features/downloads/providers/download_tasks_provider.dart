@@ -16,9 +16,24 @@ import 'package:quickgui/shared/providers/working_directory_provider.dart';
 
 final downloadTasksProvider = Provider<DownloadTasks>(DownloadTasks.new);
 
+/// Caps the persisted download history — every successful download
+/// appended a line and nothing trimmed it, so the pref grew without
+/// bound. Keeps the newest [_downloadHistoryLimit] entries.
+const int _downloadHistoryLimit = 100;
+
+List<String> boundedDownloadHistory(List<String> entries) =>
+    entries.length <= _downloadHistoryLimit
+    ? entries
+    : entries.sublist(entries.length - _downloadHistoryLimit);
+
 class DownloadTasks {
   DownloadTasks(this.ref);
   final Ref ref;
+
+  /// Serializes the post-download preference writes — the
+  /// read-modify-write on newly-installed/history drops entries when
+  /// two downloads finish together.
+  Future<void> _persistQueue = Future<void>.value();
 
   AppOperation start({
     required String os,
@@ -34,12 +49,17 @@ class DownloadTasks {
     final String targetDirectory =
         directory ?? ref.read(workingDirectoryProvider);
     final target = '$os-$release';
+    // Activity/history display target: include the edition so museum
+    // machines — hundreds of slugs under a single "vom-latest" release —
+    // stay distinguishable in the operation list. `target` itself still
+    // drives the generated-.conf lookup below.
+    final displayTarget = edition.isEmpty ? target : '$target-$edition';
     RunningProc? process;
     var cancelled = false;
     final activity = ref.read(activityProvider.notifier);
     final operation = activity.start(
       OperationKind.download,
-      target,
+      displayTarget,
       onCancel: () async {
         cancelled = true;
         process?.kill();
@@ -79,8 +99,16 @@ class DownloadTasks {
           workingDirectory: targetDirectory,
         );
         if (cancelled) process!.kill();
-        final stdout = process!.stdout.transform(utf8.decoder).forEach(capture);
-        final stderr = process!.stderr.transform(utf8.decoder).forEach(capture);
+        // allowMalformed: download output can carry non-UTF-8 bytes
+        // (locale text, filenames) — a strict decoder would fail the
+        // Future.wait before the exit code is even read, marking a
+        // successful download as failed.
+        final stdout = process!.stdout
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .forEach(capture);
+        final stderr = process!.stderr
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .forEach(capture);
         final exit = await process!.exitCode;
         await Future.wait([stdout, stderr]);
         if (cancelled || exit < 0) {
@@ -99,9 +127,11 @@ class DownloadTasks {
           );
           return;
         }
-        // Prefer the conventional quickget name (<os>-<release>.conf);
-        // fall back to the newest .conf only when it is absent.
-        final expected = '$target.conf';
+        // Prefer the conventional quickget name — the conf sits next
+        // to the VM dir as <os>-<release>[-<edition>].conf (edition
+        // downloads never produce the bare name); fall back to the
+        // newest .conf only when it is absent.
+        final expected = '$displayTarget.conf';
         final confs =
             Directory(targetDirectory)
                 .listSync()
@@ -127,18 +157,27 @@ class DownloadTasks {
           store.writeAll(conf.path, configuration);
         }
         final vmName = p.basenameWithoutExtension(conf.path);
-        final newlyInstalled =
-            await prefs.getAs<List<String>>(prefNewlyInstalledVms) ?? [];
-        await prefs.set(
-          prefNewlyInstalledVms,
-          {...newlyInstalled, vmName}.toList(),
-        );
-        final history =
-            await prefs.getAs<List<String>>(prefDownloadHistory) ?? [];
-        await prefs.set(prefDownloadHistory, [
-          ...history,
-          '$vmName — ${DateTime.now().toIso8601String()}',
-        ]);
+        final persist = _persistQueue.then((_) async {
+          final newlyInstalled =
+              await prefs.getAs<List<String>>(prefNewlyInstalledVms) ?? [];
+          await prefs.set(
+            prefNewlyInstalledVms,
+            {...newlyInstalled, vmName}.toList(),
+          );
+          final history =
+              await prefs.getAs<List<String>>(prefDownloadHistory) ?? [];
+          await prefs.set(
+            prefDownloadHistory,
+            boundedDownloadHistory([
+              ...history,
+              '$vmName — ${DateTime.now().toIso8601String()}',
+            ]),
+          );
+        });
+        // Keep the chain alive if one persist fails — the op's own
+        // catch still sees the error through `persist`.
+        _persistQueue = persist.catchError((_) {});
+        await persist;
         activity.update(
           operation,
           const OperationState.succeeded(null),

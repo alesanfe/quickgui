@@ -54,7 +54,10 @@ class OvfDescriptor {
 
     // RASD items: <Item>…ResourceType>3 (CPU) / 4 (RAM)…VirtualQuantity —
     // order of RASD children varies by exporter, so scan per-Item.
-    int? rasdScan(String type) {
+    // Returns the quantity plus the item's own AllocationUnits — the
+    // units must be read from THIS item: another resource declaring
+    // 'byte * 2^10' must not rescale the RAM quantity.
+    ({int? quantity, String units})? rasdScan(String type) {
       for (final m in RegExp(
         '<Item>(.*?)</Item>',
         dotAll: true,
@@ -64,16 +67,23 @@ class OvfDescriptor {
         final q = RegExp(
           r'<rasd:(?:Virtual)?Quantity>(\d+)</rasd:(?:Virtual)?Quantity>',
         ).firstMatch(item);
-        if (q != null) return int.tryParse(q.group(1)!);
+        if (q == null) continue;
+        final units =
+            RegExp('<rasd:AllocationUnits>([^<]*)</rasd:AllocationUnits>')
+                .firstMatch(item)
+                ?.group(1) ??
+            '';
+        return (quantity: int.tryParse(q.group(1)!), units: units);
       }
       return null;
     }
 
-    final cpu = rasdScan('3');
-    var mem = rasdScan('4');
+    final cpu = rasdScan('3')?.quantity;
+    final ram = rasdScan('4');
+    var mem = ram?.quantity;
     // AllocationUnits byte * 2^10 → KiB; convert to MiB. Absent units
     // in VMware output default to MiB, VirtualBox declares MiB anyway.
-    if (mem != null && xml.contains('byte * 2^10')) {
+    if (mem != null && (ram?.units ?? '').contains('byte * 2^10')) {
       mem = (mem / 1024).round();
     }
 

@@ -16,8 +16,9 @@ import 'package:quickgui/features/catalog/presentation/operating_system_selectio
 import 'package:quickgui/features/catalog/presentation/os_icon.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
-import 'package:quickgui/features/create/application/import_image.dart';
+import 'package:quickgui/features/create/presentation/import_image.dart';
 import 'package:quickgui/features/create/domain/artifact_probe.dart';
+import 'package:quickgui/features/create/presentation/museum_metadata_card.dart';
 import 'package:quickgui/features/downloads/providers/download_tasks_provider.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
@@ -30,6 +31,8 @@ import 'package:quickgui/shared/dialogs/message_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+part 'create_wizard_steps.dart';
 
 /// Warn (but do not block) when free space is below ~16 GB.
 const int _lowSpaceBytes = 16 * 1024 * 1024 * 1024;
@@ -182,48 +185,48 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     });
   }
 
+  /// Guarded entry — the flow below awaits prefs/probes/backend calls
+  /// that can throw; fired unawaited from the finish button, a failure
+  /// must surface as a dialog, not a zone escape.
   Future<void> _finish() async {
+    try {
+      await _finishFlow();
+    } catch (e) {
+      if (mounted) await _error('$e');
+    }
+  }
+
+  Future<void> _finishFlow() async {
     if (_import) {
       _importDone = true;
       await importImageWithPicker(context, ref);
       return;
     }
-    final String dir =
-        await ref
-            .read(preferencesRepositoryProvider)
-            .getAs<String>(prefWorkingDirectory) ??
-        ref.read(workingDirectoryProvider);
-    if (!await ref.read(hostProbeProvider).canWriteToDirectory(dir)) {
-      if (!mounted) return;
+    final prefDir = await ref
+        .read(preferencesRepositoryProvider)
+        .getAs<String>(prefWorkingDirectory);
+    // Every ref.read after an await needs the widget still alive.
+    if (!mounted) return;
+    final String dir = prefDir ?? ref.read(workingDirectoryProvider);
+    final writable = await ref.read(hostProbeProvider).canWriteToDirectory(dir);
+    if (!mounted) return;
+    if (!writable) {
       await _error('Could not write to the working directory.');
       return;
     }
     final free = await ref.read(hostProbeProvider).freeSpaceBytes(dir);
     if (!mounted) return;
     if (free != null && free < _lowSpaceBytes) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(context.t('Low disk space')),
-          content: Text(
-            context.t(
-              'Only {0} is free in the working directory.',
-              args: [formatBytes(free)],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(context.t('Continue anyway')),
-            ),
-          ],
+      final proceed = await showConfirmDialog(
+        context,
+        title: context.t('Low disk space'),
+        message: context.t(
+          'Only {0} is free in the working directory.',
+          args: [formatBytes(free)],
         ),
+        confirmLabel: context.t('Continue anyway'),
       );
-      if (proceed != true) return;
+      if (!proceed) return;
       if (!mounted) return;
     }
     setState(() => _checking = true);
@@ -331,216 +334,4 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
       ),
     );
   }
-
-  Step _originStep() => Step(
-    title: Text(context.t('Origin')),
-    content: RadioGroup<bool>(
-      groupValue: _import,
-      onChanged: (v) => setState(() => _import = v ?? false),
-      child: Column(
-        children: [
-          RadioListTile<bool>(
-            title: Text(context.t('Download with quickget')),
-            subtitle: Text(context.t('Pick an image from the catalogue')),
-            value: false,
-          ),
-          RadioListTile<bool>(
-            title: Text(context.t('Import a disk image')),
-            subtitle: Text(context.t('ISO, qcow2, vdi, vmdk, vhdx or raw')),
-            value: true,
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Step _systemStep() => Step(
-    title: Text(context.t('System')),
-    content: _import
-        ? Text(
-            _importDone
-                ? context.t('Image imported — continue to review.')
-                : context.t('You will pick the disk image at the end.'),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListTile(
-                leading: _os == null
-                    ? const Icon(Icons.computer)
-                    : OsIcon(
-                        code: _os!.code,
-                        icons: ref.watch(osIconsProvider),
-                        size: 24,
-                      ),
-                title: Text(context.t('Operating system')),
-                subtitle: Text(_os?.name ?? context.t('Select...')),
-                onTap: _pickOs,
-              ),
-              ListTile(
-                leading: const Icon(Icons.tag),
-                title: Text(context.t('Version')),
-                subtitle: Text(
-                  _version == null
-                      ? context.t('Select...')
-                      : '${_version!.version}'
-                            '${(_option?.option ?? '').isNotEmpty ? ' (${_option!.option})' : ''}',
-                ),
-                onTap: _pickVersion,
-              ),
-            ],
-          ),
-  );
-
-  Step _resourcesStep() => Step(
-    title: Text(context.t('Resources')),
-    content: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        DropdownButtonFormField<String>(
-          initialValue: _profile.id,
-          decoration: InputDecoration(labelText: context.t('Profile')),
-          items: [
-            for (final p in vmProfiles)
-              DropdownMenuItem(value: p.id, child: Text(p.name)),
-          ],
-          onChanged: (id) {
-            if (id == null) return;
-            final p = vmProfiles.firstWhere(
-              (e) => e.id == id,
-              orElse: () => _profile,
-            );
-            setState(() {
-              _profile = p;
-              _profileAuto = false;
-              if (p.id != 'custom') {
-                _ram = SizeInput.pure(p.ram.isEmpty ? '4G' : p.ram, true);
-                _cores = CpuCoresInput.pure(p.cpuCores);
-                _disk = SizeInput.pure(
-                  p.diskSize.isEmpty ? '64G' : p.diskSize,
-                  true,
-                );
-              }
-            });
-          },
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          key: ValueKey('w-ram-${_profile.id}'),
-          initialValue: _ram.value,
-          onChanged: (v) => setState(() => _ram = SizeInput.dirty(v, true)),
-          decoration: InputDecoration(
-            labelText: context.t('RAM'),
-            errorText: context.sizeError(_ram.displayError),
-          ),
-        ),
-        TextFormField(
-          key: ValueKey('w-cores-${_profile.id}'),
-          initialValue: _cores.value,
-          onChanged: (v) => setState(() => _cores = CpuCoresInput.dirty(v)),
-          decoration: InputDecoration(
-            labelText: context.t('CPU cores'),
-            errorText: context.cpuCoresError(_cores.displayError),
-          ),
-        ),
-        TextFormField(
-          key: ValueKey('w-disk-${_profile.id}'),
-          initialValue: _disk.value,
-          onChanged: (v) => setState(() => _disk = SizeInput.dirty(v, true)),
-          decoration: InputDecoration(
-            labelText: context.t('Disk size'),
-            errorText: context.sizeError(_disk.displayError),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Step _integrationStep() => Step(
-    title: Text(context.t('Integration')),
-    content: Column(
-      children: [
-        SwitchListTile(
-          title: Text(context.t('Start the machine after creation')),
-          value: _startAfter,
-          onChanged: (v) => setState(() => _startAfter = v),
-        ),
-        ListTile(
-          title: Text(context.t('Display viewer')),
-          trailing: DropdownButton<String>(
-            value: _viewer,
-            items: [
-              DropdownMenuItem(value: '', child: Text(context.t('Automatic'))),
-              const DropdownMenuItem(
-                value: 'spicy',
-                child: Text('SPICE (spicy)'),
-              ),
-              const DropdownMenuItem(
-                value: 'remote-viewer',
-                child: Text('Remote Viewer (remote-viewer)'),
-              ),
-              DropdownMenuItem(
-                value: 'none',
-                child: Text(context.t('No viewer')),
-              ),
-            ],
-            onChanged: (v) => setState(() => _viewer = v ?? ''),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Step _reviewStep() => Step(
-    title: Text(context.t('Review')),
-    content: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_import)
-          ListTile(
-            leading: const Icon(Icons.upload_file),
-            title: Text(context.t('Import a disk image')),
-          )
-        else ...[
-          ListTile(
-            leading: const Icon(Icons.download),
-            title: Text(
-              '${_os?.name ?? ''} ${_version?.version ?? ''}'
-              '${(_option?.option ?? '').isNotEmpty ? ' (${_option!.option})' : ''}',
-            ),
-            subtitle: Text(_profile.name),
-          ),
-          // Typed recap rows for the known overrides; anything else the
-          // profile injects (tpm, secureboot…) is listed verbatim so raw
-          // keys stay honest instead of pretending to be labels.
-          for (final (label, key) in [
-            (context.t('Memory'), 'ram'),
-            (context.t('CPU cores'), 'cpu_cores'),
-            (context.t('Disk size'), 'disk_size'),
-            (context.t('Display viewer'), 'viewer'),
-          ])
-            if (_confOverrides[key] case final v?)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(label),
-                trailing: Text(v),
-              ),
-          for (final e in _confOverrides.entries)
-            if (!const {
-              'ram',
-              'cpu_cores',
-              'disk_size',
-              'viewer',
-            }.contains(e.key))
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(e.key),
-                trailing: Text(e.value),
-              ),
-        ],
-      ],
-    ),
-  );
 }

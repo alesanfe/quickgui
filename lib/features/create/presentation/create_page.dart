@@ -12,7 +12,7 @@ import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
-import 'package:quickgui/features/create/application/import_image.dart';
+import 'package:quickgui/features/create/presentation/import_image.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/create/presentation/create_wizard_page.dart';
 import 'package:quickgui/features/create/presentation/download_controls.dart';
@@ -56,6 +56,9 @@ class _CreatePageState extends ConsumerState<CreatePage> {
     super.initState();
     final prefs = ref.read(preferencesRepositoryProvider);
     prefs.getAs<String>(prefWorkingDirectory).then((pref) async {
+      // `ref` throws once the widget is unmounted — check before the
+      // first read, not just before the setState-equivalents below.
+      if (!mounted) return;
       final writable = await ref
           .read(hostProbeProvider)
           .canWriteToDirectory(ref.read(workingDirectoryProvider));
@@ -217,13 +220,12 @@ class _CreatePageState extends ConsumerState<CreatePage> {
                   foregroundColor: Theme.of(context).colorScheme.onSurface,
                 ),
                 onPressed: () async {
+                  final wd = ref.read(workingDirectoryProvider.notifier);
                   final folder = await FilePicker.getDirectoryPath(
                     dialogTitle: context.t('Pick a folder'),
                   );
                   if (folder != null && folder.isNotEmpty) {
-                    await ref
-                        .read(workingDirectoryProvider.notifier)
-                        .set(folder);
+                    await wd.set(folder);
                   }
                 },
                 child: Text(
