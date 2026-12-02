@@ -83,6 +83,7 @@ class PathPickerField extends StatelessWidget {
                 final dir = await FilePicker.getDirectoryPath(
                   dialogTitle: context.t('Pick a folder'),
                 );
+                if (!context.mounted) return;
                 if (dir != null && dir.isNotEmpty) {
                   controller.text = dir;
                 }
@@ -90,6 +91,7 @@ class PathPickerField extends StatelessWidget {
                 final picked = await FilePicker.pickFiles(
                   dialogTitle: context.t('Pick a file'),
                 );
+                if (!context.mounted) return;
                 final file = picked.firstOrNull?.path;
                 if (file != null && file.isNotEmpty) {
                   controller.text = file;

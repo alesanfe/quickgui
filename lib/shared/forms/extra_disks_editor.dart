@@ -21,11 +21,12 @@ class ExtraDisksEditor extends StatelessWidget {
 
   static const formats = {'', 'qcow2', 'raw', 'vmdk', 'vdi', 'vhdx', 'img'};
 
-  /// `a.qcow2, b.raw:raw` → rows of [path, format]. The format suffix
-  /// splits at the LAST ':' (matching the launcher) so host paths with
-  /// drive letters (`C:\img.qcow2`) survive intact.
+  /// `a.qcow2, b.raw:raw` → rows of [path, format]. Entries also split
+  /// on whitespace: hand-written confs use the backend's space form.
+  /// The format suffix splits at the LAST ':' (matching the launcher)
+  /// so host paths with drive letters (`C:\img.qcow2`) survive intact.
   static List<List<String>> parseRows(String raw) => [
-    for (final part in raw.split(','))
+    for (final part in raw.split(RegExp(r'[\s,]+')))
       if (part.trim().isNotEmpty)
         () {
           final p = part.trim();

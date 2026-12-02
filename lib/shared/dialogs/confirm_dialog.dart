@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:quickgui/shared/components/atoms/destructive_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
 /// Yes/no confirmation dialog: localized title + plain-text body +
 /// Cancel/[confirmLabel] actions. Returns true only when the user
@@ -15,6 +16,7 @@ Future<bool> showConfirmDialog(
   required String title,
   required String message,
   required String confirmLabel,
+  String? cancelLabel,
   bool destructive = false,
 }) async {
   final result = await showDialog<bool>(
@@ -23,20 +25,17 @@ Future<bool> showConfirmDialog(
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(ctx.t('Cancel')),
-        ),
-        FilledButton(
-          style: destructive
-              ? FilledButton.styleFrom(
-                  backgroundColor: Theme.of(ctx).colorScheme.error,
-                  foregroundColor: Theme.of(ctx).colorScheme.onError,
-                )
-              : null,
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(confirmLabel),
-        ),
+        DialogCancelButton(result: false, label: cancelLabel),
+        if (destructive)
+          DestructiveButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            label: confirmLabel,
+          )
+        else
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
       ],
     ),
   );

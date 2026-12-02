@@ -19,6 +19,7 @@ const String prefQuickemuApiToken = 'quickemuApiToken';
 /// copy recommends an SSH tunnel for untrusted networks.
 const String prefQuickemuApiEndpoint = 'quickemuApiEndpoint';
 const String prefVmTags = 'vmTags';
+const String prefVmCollections = 'vmCollections';
 const String prefCollapsedGroups = 'collapsedGroups';
 const String prefLiveThumbnails = 'liveThumbnails';
 const String prefUiFontScale = 'uiFontScale';
@@ -26,6 +27,7 @@ const String prefRefreshIntervalSeconds = 'refreshIntervalSeconds';
 const String prefPreferredViewer = 'preferredViewer';
 const String prefNotifyOnComplete = 'notifyOnComplete';
 const String prefVmNotifications = 'vmNotifications';
+const String prefVmEventCursors = 'vmEventCursors';
 const String prefConfirmRiskyActions = 'confirmRiskyActions';
 const String prefVmDefaultRam = 'vmDefaultRam';
 const String prefVmDefaultCpuCores = 'vmDefaultCpuCores';

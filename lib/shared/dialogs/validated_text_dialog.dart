@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:formz/formz.dart';
-import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/widgets/dispose_on_unmount.dart';
 
 /// Single-field dialog backed by a Formz input: shows the validation
 /// message once the user edits, and disables confirm while invalid.
@@ -26,40 +27,40 @@ Future<String?> showValidatedTextDialog<E>({
           if (input.isValid) Navigator.of(context).pop(controller.text.trim());
         }
 
-        return AlertDialog(
-          title: Text(title),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (description != null) ...[
-                description,
-                const SizedBox(height: 16),
-              ],
-              TextField(
-                controller: controller,
-                autofocus: true,
-                onChanged: (v) => setState(() {
-                  touched = true;
-                  input = dirty(v);
-                }),
-                onSubmitted: (_) => submit(),
-                decoration: InputDecoration(
-                  labelText: label,
-                  errorText: touched ? message(context, input.error) : null,
+        return DisposeOnUnmount(
+          onDispose: [controller.dispose],
+          child: AlertDialog(
+            title: Text(title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (description != null) ...[
+                  description,
+                  const SizedBox(height: 16),
+                ],
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  onChanged: (v) => setState(() {
+                    touched = true;
+                    input = dirty(v);
+                  }),
+                  onSubmitted: (_) => submit(),
+                  decoration: InputDecoration(
+                    labelText: label,
+                    errorText: touched ? message(context, input.error) : null,
+                  ),
                 ),
+              ],
+            ),
+            actions: [
+              const DialogCancelButton(),
+              TextButton(
+                onPressed: input.isValid ? submit : null,
+                child: Text(confirmLabel),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.t('Cancel')),
-            ),
-            TextButton(
-              onPressed: input.isValid ? submit : null,
-              child: Text(confirmLabel),
-            ),
-          ],
         );
       },
     ),

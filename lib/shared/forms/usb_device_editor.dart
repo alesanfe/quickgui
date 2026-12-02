@@ -29,14 +29,27 @@ class UsbDeviceEditor extends StatelessWidget {
 
   static final _hex4 = RegExp(r'^[0-9a-fA-F]{4}$');
 
+  /// Whitespace splits too — hand-written confs use the backend's
+  /// space-separated list form.
   static List<(String, String)> parse(String raw) => [
-    for (final part in raw.split(','))
+    for (final part in raw.split(RegExp(r'[\s,]+')))
       if (part.trim().isNotEmpty)
         switch (part.trim().split(':')) {
           [final v, final p] => (v.trim(), p.trim()),
           _ => (part.trim(), ''),
         },
   ];
+
+  /// `vendor:product` pairs joined by `, `. A fragment with an empty
+  /// product slot serialises verbatim — appending ':' would make
+  /// 'a:b:c' grow a colon every edit cycle.
+  static String serialise(List<(String, String)> rows) => rows
+      .where((r) => r.$1.trim().isNotEmpty || r.$2.trim().isNotEmpty)
+      .map((r) {
+        final p = r.$2.trim();
+        return p.isEmpty ? r.$1.trim() : '${r.$1.trim()}:$p';
+      })
+      .join(', ');
 
   Future<void> _detect(
     BuildContext context,
@@ -112,10 +125,9 @@ class UsbDeviceEditor extends StatelessWidget {
     initialRows: [
       for (final (v, p) in parse(controller.text)) [v, p],
     ],
-    onSync: (rows) => controller.text = rows
-        .where((r) => r[0].trim().isNotEmpty || r[1].trim().isNotEmpty)
-        .map((r) => '${r[0].trim()}:${r[1].trim()}')
-        .join(', '),
+    onSync: (rows) => controller.text = UsbDeviceEditor.serialise([
+      for (final r in rows) (r[0], r[1]),
+    ]),
     validate: (context, rows) {
       for (final r in rows) {
         if (r[0].trim().isEmpty && r[1].trim().isEmpty) continue;

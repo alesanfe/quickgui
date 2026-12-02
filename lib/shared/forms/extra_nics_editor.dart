@@ -28,10 +28,14 @@ class ExtraNicsEditor extends StatelessWidget {
 
   static const modes = {'user', 'restrict', 'passt'};
 
-  static bool _validMode(String v) {
+  static bool isValidNicMode(String v) {
     final m = v.trim();
+    // The backend splits extra_nics on whitespace AND commas — a mode
+    // with internal whitespace ('bridge: br0') would reload as two
+    // broken entries, so it must be rejected at edit time.
+    if (m.contains(' ') || m.contains('\t')) return false;
     return modes.contains(m) ||
-        m.startsWith('bridge:') ||
+        (m.startsWith('bridge:') && m.length > 'bridge:'.length) ||
         // NET-04: isolated VM↔VM segment (socket,mcast in the launcher).
         (m.startsWith('internal:') && m.length > 'internal:'.length) ||
         // NET-02/07: managed net with optional 802.1Q tag.
@@ -39,12 +43,21 @@ class ExtraNicsEditor extends StatelessWidget {
   }
 
   /// Parses `user, bridge:br0` → rows; MACs come from [macsRaw].
+  /// Whitespace splits too — hand-written confs use the backend's
+  /// space-separated list form. Empty fragments are dropped before
+  /// indexing so nic↔mac positions stay aligned.
   static List<List<String>> parseRows(String nicsRaw, String macsRaw) {
-    final macs = [for (final m in macsRaw.split(',')) m.trim()];
+    final macs = [
+      for (final m in macsRaw.split(RegExp(r'[\s,]+')))
+        if (m.trim().isNotEmpty) m.trim(),
+    ];
+    final nics = [
+      for (final n in nicsRaw.split(RegExp(r'[\s,]+')))
+        if (n.trim().isNotEmpty) n.trim(),
+    ];
     return [
-      for (final (i, n) in nicsRaw.split(',').indexed)
-        if (n.trim().isNotEmpty)
-          [n.trim(), if (i < macs.length) macs[i] else ''],
+      for (final (i, n) in nics.indexed)
+        [n, if (i < macs.length) macs[i] else ''],
     ];
   }
 
@@ -92,7 +105,7 @@ class ExtraNicsEditor extends StatelessWidget {
         final mode = r[0].trim();
         final mac = r[1].trim();
         if (mode.isEmpty && mac.isEmpty) continue;
-        if (!_validMode(mode)) {
+        if (!isValidNicMode(mode)) {
           return context.t(
             'Use user, restrict, passt, bridge:<interface>, internal:<segment> or qenet:<name>[:vlan]',
           );

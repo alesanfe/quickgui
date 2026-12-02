@@ -1,4 +1,4 @@
-import 'package:quickgui/infrastructure/quickemu/vm_event_log.dart';
+import 'package:quickgui/features/machines/domain/vm_event.dart';
 
 /// Kinds of backend events the user can toggle individually (QG-081).
 /// Kept coarse — the journal carries many fine-grained event names that
@@ -128,8 +128,14 @@ class VmEventNotificationPolicy {
     if (type == 'vm.paused' || type == 'vm.resumed') {
       return NotificationEventKind.vmPausedResumed;
     }
-    if (type == 'vm.deleted') return NotificationEventKind.vmDeleted;
-    if (type.startsWith('op.')) {
+    if (type == 'vm.deleted' || type == 'run.vm_deleted') {
+      return NotificationEventKind.vmDeleted;
+    }
+    // The journal's operation lifecycle comes from quickprovision
+    // (run.completed/run.failed); op.* stays for forward compatibility.
+    if (type.startsWith('op.') ||
+        type == 'run.completed' ||
+        type == 'run.failed') {
       final failed =
           type.contains('fail') ||
           event.data['state'] == 'failed' ||
@@ -138,7 +144,14 @@ class VmEventNotificationPolicy {
           ? NotificationEventKind.opFailed
           : NotificationEventKind.opCompleted;
     }
-    if (type.startsWith('snapshot.')) return NotificationEventKind.snapshot;
+    // quickemu-cli journals vm.snapshot.<op>, quickemu-vm the dashed
+    // vm.snapshot-<op> spelling — both collapse onto one kind.
+    if (type.startsWith('vm.snapshot') || type.startsWith('snapshot.')) {
+      return NotificationEventKind.snapshot;
+    }
+    // vm.backup is journaled on success only (failures go through
+    // emitFail, never the journal) — it must not raise "Backup
+    // problem"; only the backup.* failure spelling maps here.
     if (type.startsWith('backup.')) return NotificationEventKind.backup;
     if (type.startsWith('qga.') || type.startsWith('guest.agent')) {
       return NotificationEventKind.qga;

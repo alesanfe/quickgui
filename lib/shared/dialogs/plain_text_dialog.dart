@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/widgets/dispose_on_unmount.dart';
 
 /// Single free-text field dialog for values that need no validation
 /// (notes, descriptions, tags, capacities the backend re-checks).
@@ -22,33 +24,33 @@ Future<String?> showPlainTextDialog(
   final controller = TextEditingController(text: initialValue);
   return showDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        maxLines: maxLines,
-        keyboardType: keyboardType,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          helperText: helper,
-          border: outlined ? const OutlineInputBorder() : null,
+    builder: (context) => DisposeOnUnmount(
+      onDispose: [controller.dispose],
+      child: AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: maxLines,
+          keyboardType: keyboardType,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: hint,
+            helperText: helper,
+            border: outlined ? const OutlineInputBorder() : null,
+          ),
+          onSubmitted: maxLines == 1
+              ? (_) => Navigator.of(context).pop(controller.text.trim())
+              : null,
         ),
-        onSubmitted: maxLines == 1
-            ? (_) => Navigator.of(context).pop(controller.text.trim())
-            : null,
+        actions: [
+          const DialogCancelButton(),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: Text(confirmLabel ?? context.t('Save')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.t('Cancel')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-          child: Text(confirmLabel ?? context.t('Save')),
-        ),
-      ],
     ),
   );
 }

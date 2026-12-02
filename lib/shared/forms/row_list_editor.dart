@@ -1,7 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 
 /// One editable column inside a [RowListEditor] row.
 class RowFieldSpec {
@@ -185,16 +185,15 @@ class _RowListEditorState extends State<RowListEditor> {
                     ),
                   ),
                   if (widget.columns[c].browseForDirectory)
-                    IconButton(
-                      tooltip: context.t('Browse'),
-                      icon: labeledIcon(
-                        const Icon(Icons.folder_open, size: 20),
-                        context.t('Browse'),
-                      ),
+                    LabeledIconButton(
+                      icon: Icons.folder_open,
+                      label: context.t('Browse'),
+                      iconSize: 20,
                       onPressed: () async {
                         final dir = await FilePicker.getDirectoryPath(
                           dialogTitle: context.t('Pick a folder'),
                         );
+                        if (!mounted) return;
                         if (dir != null && dir.isNotEmpty) {
                           _rows[i][c].text = dir;
                           _sync();
@@ -202,38 +201,29 @@ class _RowListEditorState extends State<RowListEditor> {
                       },
                     ),
                 ],
-                IconButton(
-                  tooltip: context.t('Move up'),
-                  icon: labeledIcon(
-                    const Icon(Icons.arrow_upward, size: 18),
-                    context.t('Move up'),
-                  ),
+                LabeledIconButton(
+                  icon: Icons.arrow_upward,
+                  label: context.t('Move up'),
+                  iconSize: 18,
                   onPressed: i == 0 ? null : () => _moveRow(i, -1),
                 ),
-                IconButton(
-                  tooltip: context.t('Move down'),
-                  icon: labeledIcon(
-                    const Icon(Icons.arrow_downward, size: 18),
-                    context.t('Move down'),
-                  ),
+                LabeledIconButton(
+                  icon: Icons.arrow_downward,
+                  label: context.t('Move down'),
+                  iconSize: 18,
                   onPressed: i == _rows.length - 1
                       ? null
                       : () => _moveRow(i, 1),
                 ),
-                IconButton(
-                  tooltip: context.t('Duplicate'),
-                  icon: labeledIcon(
-                    const Icon(Icons.copy, size: 18),
-                    context.t('Duplicate'),
-                  ),
+                LabeledIconButton(
+                  icon: Icons.copy,
+                  label: context.t('Duplicate'),
+                  iconSize: 18,
                   onPressed: () => _duplicateRow(i),
                 ),
-                IconButton(
-                  tooltip: widget.removeTooltip,
-                  icon: labeledIcon(
-                    const Icon(Icons.remove_circle_outline),
-                    widget.removeTooltip,
-                  ),
+                LabeledIconButton(
+                  icon: Icons.remove_circle_outline,
+                  label: widget.removeTooltip,
                   onPressed: () => _removeRow(i),
                 ),
               ],

@@ -35,7 +35,6 @@ class LegacyPolicy {
     'clone',
     'delete-vm',
     'delete-disk',
-    'delete-plan',
     'disk-resize',
     'snapshot-create',
     'snapshot-apply',
@@ -51,6 +50,7 @@ class LegacyPolicy {
     'list-vms',
     'status',
     'vm-status',
+    'delete-plan',
   };
 
   /// Whether [command] may degrade to the legacy text protocol when the

@@ -61,8 +61,10 @@ class _SizeFieldState extends State<SizeField> {
     super.initState();
     final (a, u) = SizeField.split(widget.controller.text);
     _amountCtrl = TextEditingController(text: a);
+    // Keep the parsed unit even when it is not in [widget.units] —
+    // forcing units.first silently rewrote e.g. ram="1T" to 1G on the
+    // next save. Foreign units are offered as an extra dropdown item.
     _unit = u;
-    if (!widget.units.contains(_unit)) _unit = widget.units.first;
     widget.controller.addListener(_syncExternal);
   }
 
@@ -82,7 +84,7 @@ class _SizeFieldState extends State<SizeField> {
       _amountCtrl.text = a;
       dirty = true;
     }
-    if (widget.units.contains(u) && u != _unit) {
+    if (u != _unit) {
       _unit = u;
       dirty = true;
     }
@@ -156,6 +158,10 @@ class _SizeFieldState extends State<SizeField> {
             items: [
               for (final u in widget.units)
                 DropdownMenuItem(value: u, child: Text(u)),
+              // A conf unit outside the presets stays selectable —
+              // dropping it would rewrite the size on the next save.
+              if (!widget.units.contains(_unit))
+                DropdownMenuItem(value: _unit, child: Text(_unit)),
             ],
             onChanged: (u) {
               if (u == null) return;

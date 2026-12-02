@@ -75,6 +75,11 @@ class SharedDirsEditor extends StatelessWidget {
         if (r[1].trim().isEmpty) {
           return context.t('Every shared directory needs a mount tag');
         }
+        // share_dirs is space-separated upstream — a spaced path
+        // serialises ambiguously (DirListEditor rejects the same).
+        if (dir.contains(' ')) {
+          return context.t('Directory paths cannot contain spaces');
+        }
         if (!Directory(dir).existsSync()) {
           return context.t('The directory does not exist: {0}', args: [dir]);
         }
