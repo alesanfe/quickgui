@@ -15,8 +15,23 @@ void main() {
     ) as Map<String, dynamic>;
     final jsonLabels = (vocab['labels'] as Map).cast<String, dynamic>();
 
-    final src = File('lib/features/catalog/presentation/catalog_labels.dart')
-        .readAsStringSync();
+    // The label switch is partitioned across catalog_labels.dart and
+    // its part files (a_f / g_l / m_r / s_z slices) — scan the whole
+    // library, not just the entry file.
+    final dir = Directory('lib/features/catalog/presentation');
+    final src = dir
+        .listSync()
+        .whereType<File>()
+        .where(
+          (f) =>
+              f.path
+                  .split(Platform.pathSeparator)
+                  .last
+                  .startsWith('catalog_labels') &&
+              f.path.endsWith('.dart'),
+        )
+        .map((f) => f.readAsStringSync())
+        .join('\n');
     // Explicit cases only: `'id' => context.t('English label'`. The
     // category-label switch uses unquoted enum values and the bottom
     // humanizer uses `'id': 'Label'` pairs — neither matches.
