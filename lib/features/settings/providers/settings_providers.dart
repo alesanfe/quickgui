@@ -15,8 +15,8 @@ class SettingsController extends Notifier<SettingsState> {
   @override
   SettingsState build() => ref.read(initialSettingsProvider);
 
-  void setDarkMode({required bool enabled}) =>
-      _update(state.copyWith(darkMode: enabled));
+  void setThemeMode(AppThemePreference mode) =>
+      _update(state.copyWith(themeMode: mode));
 
   void setLocale(String locale) => _update(state.copyWith(locale: locale));
 

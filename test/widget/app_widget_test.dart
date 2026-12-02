@@ -182,7 +182,10 @@ void main() {
   });
 
   testWidgets('theme mode follows the settings provider', (tester) async {
-    await pumpApp(tester, const SettingsState(darkMode: true));
+    await pumpApp(
+      tester,
+      const SettingsState(themeMode: AppThemePreference.dark),
+    );
     await tester.pumpAndSettle();
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.themeMode, ThemeMode.dark);

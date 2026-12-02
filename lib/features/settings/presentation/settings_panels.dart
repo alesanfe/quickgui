@@ -124,12 +124,16 @@ extension on _SettingsPageState {
     // (scope, label, current-value display, apply). Only non-default
     // entries are listed — the dialog previews exactly what changes.
     final entries = <(_SettingsScope, String, String, Future<void> Function())>[
-      if (settings.darkMode)
+      if (settings.themeMode != AppThemePreference.system)
         (
           _SettingsScope.appearance,
-          context.t('Use dark mode'),
-          context.t('Enabled'),
-          () async => settingsCtl.setDarkMode(enabled: false),
+          context.t('Theme'),
+          switch (settings.themeMode) {
+            AppThemePreference.light => context.t('Light theme'),
+            AppThemePreference.dark => context.t('Dark theme'),
+            AppThemePreference.system => context.t('System'),
+          },
+          () async => settingsCtl.setThemeMode(AppThemePreference.system),
         ),
       if (settings.locale != systemLocale)
         (

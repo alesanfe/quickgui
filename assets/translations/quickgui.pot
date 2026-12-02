@@ -7562,3 +7562,15 @@ msgstr ""
 
 msgid "Unable to load configuration: {0}"
 msgstr ""
+
+msgid "Dark"
+msgstr ""
+
+msgid "Theme"
+msgstr ""
+
+msgid "Dark theme"
+msgstr ""
+
+msgid "Light theme"
+msgstr ""

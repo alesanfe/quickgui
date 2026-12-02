@@ -12,12 +12,40 @@ extension on _SettingsPageState {
       context.t('Appearance'),
       [
         (
-          'dark mode theme appearance',
-          SwitchListTile(
-            title: Text(context.t('Use dark mode')),
-            subtitle: Text(context.t('Applies immediately')),
-            value: settings.darkMode,
-            onChanged: (v) => settingsCtl.setDarkMode(enabled: v),
+          'theme dark mode appearance',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListTile(
+                title: Text(context.t('Theme')),
+                subtitle: Text(context.t('Applies immediately')),
+              ),
+              // SegmentedButton expands to the tile width — it cannot
+              // live in ListTile.trailing (full-width assertion), so it
+              // sits below the labels aligned with the tile content.
+              Padding(
+                padding: const EdgeInsets.only(left: 16, bottom: 8),
+                child: SegmentedButton<AppThemePreference>(
+                  segments: [
+                    ButtonSegment(
+                      value: AppThemePreference.system,
+                      label: Text(context.t('System')),
+                    ),
+                    ButtonSegment(
+                      value: AppThemePreference.light,
+                      label: Text(context.t('Light theme')),
+                    ),
+                    ButtonSegment(
+                      value: AppThemePreference.dark,
+                      label: Text(context.t('Dark theme')),
+                    ),
+                  ],
+                  selected: {settings.themeMode},
+                  onSelectionChanged: (sel) =>
+                      settingsCtl.setThemeMode(sel.first),
+                ),
+              ),
+            ],
           ),
         ),
         (

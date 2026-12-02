@@ -29,10 +29,56 @@ void main() {
     });
   });
 
+  group('LoadSettings themeMode', () {
+    Future<SettingsState> load(FakePreferencesRepository prefs) async {
+      final r = await LoadSettings(
+        prefs,
+        supportedLocales: supported,
+        systemLocale: 'en_US.UTF-8',
+      )();
+      return (r as Ok<SettingsState>).value;
+    }
+
+    test('defaults to system when nothing is stored (new install)', () async {
+      final s = await load(FakePreferencesRepository());
+      expect(s.themeMode, AppThemePreference.system);
+    });
+
+    test('migrates legacy bool true to dark', () async {
+      final prefs = FakePreferencesRepository()
+        ..store[SettingsKeys.darkMode] = true;
+      expect((await load(prefs)).themeMode, AppThemePreference.dark);
+    });
+
+    test('migrates legacy bool false to light (visible choice kept)', () async {
+      final prefs = FakePreferencesRepository()
+        ..store[SettingsKeys.darkMode] = false;
+      expect((await load(prefs)).themeMode, AppThemePreference.light);
+    });
+
+    test('reads persisted enum names', () async {
+      for (final (raw, expected) in const [
+        ('system', AppThemePreference.system),
+        ('light', AppThemePreference.light),
+        ('dark', AppThemePreference.dark),
+      ]) {
+        final prefs = FakePreferencesRepository()
+          ..store[SettingsKeys.darkMode] = raw;
+        expect((await load(prefs)).themeMode, expected, reason: raw);
+      }
+    });
+
+    test('unknown stored values fall back to system', () async {
+      final prefs = FakePreferencesRepository()
+        ..store[SettingsKeys.darkMode] = 'neon';
+      expect((await load(prefs)).themeMode, AppThemePreference.system);
+    });
+  });
+
   group('LoadSettings', () {
     test('reads persisted values', () async {
       final prefs = FakePreferencesRepository()
-        ..store[SettingsKeys.darkMode] = true
+        ..store[SettingsKeys.darkMode] = 'dark'
         ..store[SettingsKeys.locale] = 'fr';
       final r = await LoadSettings(
         prefs,
@@ -41,7 +87,7 @@ void main() {
       )();
       expect(
         (r as Ok<SettingsState>).value,
-        const SettingsState(darkMode: true, locale: 'fr'),
+        const SettingsState(themeMode: AppThemePreference.dark, locale: 'fr'),
       );
     });
 
@@ -76,11 +122,16 @@ void main() {
       expect(container.read(settingsProvider).locale, 'es');
     });
 
-    test('setDarkMode updates state and persists', () async {
-      container.read(settingsProvider.notifier).setDarkMode(enabled: true);
+    test('setThemeMode updates state and persists the enum name', () async {
+      container
+          .read(settingsProvider.notifier)
+          .setThemeMode(AppThemePreference.dark);
       await Future<void>.delayed(Duration.zero);
-      expect(container.read(settingsProvider).darkMode, isTrue);
-      expect(prefs.store[SettingsKeys.darkMode], true);
+      expect(
+        container.read(settingsProvider).themeMode,
+        AppThemePreference.dark,
+      );
+      expect(prefs.store[SettingsKeys.darkMode], 'dark');
       expect(prefs.store[SettingsKeys.locale], 'es');
     });
 

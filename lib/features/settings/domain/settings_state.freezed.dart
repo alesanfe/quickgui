@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$SettingsState {
 
- bool get darkMode; String get locale;
+ AppThemePreference get themeMode; String get locale;
 /// Create a copy of SettingsState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +25,16 @@ $SettingsStateCopyWith<SettingsState> get copyWith => _$SettingsStateCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SettingsState&&(identical(other.darkMode, darkMode) || other.darkMode == darkMode)&&(identical(other.locale, locale) || other.locale == locale));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SettingsState&&(identical(other.themeMode, themeMode) || other.themeMode == themeMode)&&(identical(other.locale, locale) || other.locale == locale));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,darkMode,locale);
+int get hashCode => Object.hash(runtimeType,themeMode,locale);
 
 @override
 String toString() {
-  return 'SettingsState(darkMode: $darkMode, locale: $locale)';
+  return 'SettingsState(themeMode: $themeMode, locale: $locale)';
 }
 
 
@@ -45,7 +45,7 @@ abstract mixin class $SettingsStateCopyWith<$Res>  {
   factory $SettingsStateCopyWith(SettingsState value, $Res Function(SettingsState) _then) = _$SettingsStateCopyWithImpl;
 @useResult
 $Res call({
- bool darkMode, String locale
+ AppThemePreference themeMode, String locale
 });
 
 
@@ -62,10 +62,10 @@ class _$SettingsStateCopyWithImpl<$Res>
 
 /// Create a copy of SettingsState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? darkMode = null,Object? locale = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? themeMode = null,Object? locale = null,}) {
   return _then(_self.copyWith(
-darkMode: null == darkMode ? _self.darkMode : darkMode // ignore: cast_nullable_to_non_nullable
-as bool,locale: null == locale ? _self.locale : locale // ignore: cast_nullable_to_non_nullable
+themeMode: null == themeMode ? _self.themeMode : themeMode // ignore: cast_nullable_to_non_nullable
+as AppThemePreference,locale: null == locale ? _self.locale : locale // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -151,10 +151,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool darkMode,  String locale)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( AppThemePreference themeMode,  String locale)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SettingsState() when $default != null:
-return $default(_that.darkMode,_that.locale);case _:
+return $default(_that.themeMode,_that.locale);case _:
   return orElse();
 
 }
@@ -172,10 +172,10 @@ return $default(_that.darkMode,_that.locale);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool darkMode,  String locale)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( AppThemePreference themeMode,  String locale)  $default,) {final _that = this;
 switch (_that) {
 case _SettingsState():
-return $default(_that.darkMode,_that.locale);case _:
+return $default(_that.themeMode,_that.locale);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -192,10 +192,10 @@ return $default(_that.darkMode,_that.locale);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool darkMode,  String locale)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( AppThemePreference themeMode,  String locale)?  $default,) {final _that = this;
 switch (_that) {
 case _SettingsState() when $default != null:
-return $default(_that.darkMode,_that.locale);case _:
+return $default(_that.themeMode,_that.locale);case _:
   return null;
 
 }
@@ -207,10 +207,10 @@ return $default(_that.darkMode,_that.locale);case _:
 
 
 class _SettingsState extends SettingsState {
-  const _SettingsState({this.darkMode = false, this.locale = 'en'}): super._();
+  const _SettingsState({this.themeMode = AppThemePreference.system, this.locale = 'en'}): super._();
   
 
-@override@JsonKey() final  bool darkMode;
+@override@JsonKey() final  AppThemePreference themeMode;
 @override@JsonKey() final  String locale;
 
 /// Create a copy of SettingsState
@@ -223,16 +223,16 @@ _$SettingsStateCopyWith<_SettingsState> get copyWith => __$SettingsStateCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SettingsState&&(identical(other.darkMode, darkMode) || other.darkMode == darkMode)&&(identical(other.locale, locale) || other.locale == locale));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _SettingsState&&(identical(other.themeMode, themeMode) || other.themeMode == themeMode)&&(identical(other.locale, locale) || other.locale == locale));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,darkMode,locale);
+int get hashCode => Object.hash(runtimeType,themeMode,locale);
 
 @override
 String toString() {
-  return 'SettingsState(darkMode: $darkMode, locale: $locale)';
+  return 'SettingsState(themeMode: $themeMode, locale: $locale)';
 }
 
 
@@ -243,7 +243,7 @@ abstract mixin class _$SettingsStateCopyWith<$Res> implements $SettingsStateCopy
   factory _$SettingsStateCopyWith(_SettingsState value, $Res Function(_SettingsState) _then) = __$SettingsStateCopyWithImpl;
 @override @useResult
 $Res call({
- bool darkMode, String locale
+ AppThemePreference themeMode, String locale
 });
 
 
@@ -260,10 +260,10 @@ class __$SettingsStateCopyWithImpl<$Res>
 
 /// Create a copy of SettingsState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? darkMode = null,Object? locale = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? themeMode = null,Object? locale = null,}) {
   return _then(_SettingsState(
-darkMode: null == darkMode ? _self.darkMode : darkMode // ignore: cast_nullable_to_non_nullable
-as bool,locale: null == locale ? _self.locale : locale // ignore: cast_nullable_to_non_nullable
+themeMode: null == themeMode ? _self.themeMode : themeMode // ignore: cast_nullable_to_non_nullable
+as AppThemePreference,locale: null == locale ? _self.locale : locale // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

@@ -7558,3 +7558,15 @@ msgstr "Could not resolve the working directory."
 
 msgid "Unable to load configuration: {0}"
 msgstr "Unable to load configuration: {0}"
+
+msgid "Dark"
+msgstr "Dark"
+
+msgid "Theme"
+msgstr "Theme"
+
+msgid "Dark theme"
+msgstr "Dark theme"
+
+msgid "Light theme"
+msgstr "Light theme"

@@ -129,55 +129,60 @@ void main() {
     expect(rate, lessThan(1000));
   });
 
-  test('same-named VMs in different pools keep separate rate baselines', () async {
-    // Pool dirs are independent — 'alpine.conf' can exist in two of
-    // them. vmStats is invoked per confPath, so the delta baselines
-    // must be keyed the same way: by bare name they collide and one
-    // VM's cumulative counters get differenced against the other's.
-    final backend = FakeVirtualizationBackend()
-      ..vmStatsByTarget['/poolA/alpine'] = _stats(rd: 1000)
-      ..vmStatsByTarget['/poolB/alpine'] = _stats(rd: 5000);
-    LibraryMachine m(String pool) => LibraryMachine(
-      name: 'alpine',
-      confPath: '$pool/alpine.conf',
-      state: 'running',
-      values: const {},
-    );
-    final c = ProviderContainer(
-      overrides: [
-        backendProvider.overrideWithValue(backend),
-        vmLibraryProvider.overrideWith((_) async => [m('/poolA'), m('/poolB')]),
-        preferencesRepositoryProvider.overrideWithValue(
-          FakePreferencesRepository()..store[prefRefreshIntervalSeconds] = 10,
-        ),
-      ],
-    );
-    addTearDown(c.dispose);
+  test(
+    'same-named VMs in different pools keep separate rate baselines',
+    () async {
+      // Pool dirs are independent — 'alpine.conf' can exist in two of
+      // them. vmStats is invoked per confPath, so the delta baselines
+      // must be keyed the same way: by bare name they collide and one
+      // VM's cumulative counters get differenced against the other's.
+      final backend = FakeVirtualizationBackend()
+        ..vmStatsByTarget['/poolA/alpine'] = _stats(rd: 1000)
+        ..vmStatsByTarget['/poolB/alpine'] = _stats(rd: 5000);
+      LibraryMachine m(String pool) => LibraryMachine(
+        name: 'alpine',
+        confPath: '$pool/alpine.conf',
+        state: 'running',
+        values: const {},
+      );
+      final c = ProviderContainer(
+        overrides: [
+          backendProvider.overrideWithValue(backend),
+          vmLibraryProvider.overrideWith(
+            (_) async => [m('/poolA'), m('/poolB')],
+          ),
+          preferencesRepositoryProvider.overrideWithValue(
+            FakePreferencesRepository()..store[prefRefreshIntervalSeconds] = 10,
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
 
-    final ticks = <FleetTick>[];
-    final sub = c.listen(fleetStatsProvider, (_, next) {
-      final v = next.value;
-      if (v != null) ticks.addAll(v);
-    });
-    addTearDown(sub.close);
+      final ticks = <FleetTick>[];
+      final sub = c.listen(fleetStatsProvider, (_, next) {
+        final v = next.value;
+        if (v != null) ticks.addAll(v);
+      });
+      addTearDown(sub.close);
 
-    for (var i = 0; i < 100 && ticks.isEmpty; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    expect(ticks, hasLength(1));
-    // A +10000, B +1000 → the honest fleet delta is 11000 B over the
-    // ~10 s cadence ≈ 1050–1100 B/s. Name-keyed baselines instead
-    // difference across VMs: ~670 B/s (only one delta survives) or
-    // ~1430 B/s (a cross-VM delta) depending on write order.
-    backend.vmStatsByTarget['/poolA/alpine'] = _stats(rd: 11000);
-    backend.vmStatsByTarget['/poolB/alpine'] = _stats(rd: 6000);
-    for (var i = 0; i < 300 && ticks.length < 2; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    expect(ticks.length, greaterThanOrEqualTo(2));
-    final rate = ticks.last.sample.diskReadBps;
-    expect(rate, isNotNull);
-    expect(rate, greaterThan(950));
-    expect(rate, lessThan(1150));
-  });
+      for (var i = 0; i < 100 && ticks.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(ticks, hasLength(1));
+      // A +10000, B +1000 → the honest fleet delta is 11000 B over the
+      // ~10 s cadence ≈ 1050–1100 B/s. Name-keyed baselines instead
+      // difference across VMs: ~670 B/s (only one delta survives) or
+      // ~1430 B/s (a cross-VM delta) depending on write order.
+      backend.vmStatsByTarget['/poolA/alpine'] = _stats(rd: 11000);
+      backend.vmStatsByTarget['/poolB/alpine'] = _stats(rd: 6000);
+      for (var i = 0; i < 300 && ticks.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(ticks.length, greaterThanOrEqualTo(2));
+      final rate = ticks.last.sample.diskReadBps;
+      expect(rate, isNotNull);
+      expect(rate, greaterThan(950));
+      expect(rate, lessThan(1150));
+    },
+  );
 }

@@ -384,31 +384,34 @@ void main() {
     expect(await err, isA<StateError>());
   });
 
-  test('SetColorMapEntries consumes the colour data before the next message', () async {
-    // RFC 6143 §7.5.1: after the type byte the header is
-    // pad(1) + first-colour(2) + number-of-colours(2) + pad(2), then
-    // number-of-colours * 6 bytes of RGB data. Reading `n` from the
-    // trailing padding field instead leaves the colour bytes in the
-    // stream — they get parsed as the next message header (desync).
-    server.serve(serverInitTail: serverInit(w: 8, h: 8));
-    await client.connect('127.0.0.1', server.port);
-    final updates = client.rects.first;
-    server.send([
-      1, // SetColorMapEntries
-      0, // padding
-      0, 0, // first-colour
-      0, 2, // number-of-colours = 2
-      0, 0, // padding
-      // colour 0: r=0x11 g=0x22 b=0x33, colour 1: r=0x44 g=0x55 b=0x66
-      0, 0x11, 0, 0x22, 0, 0x33,
-      0, 0x44, 0, 0x55, 0, 0x66,
-      ...frameUpdate([
-        rawRect(0, 0, 1, 1, [1, 2, 3, 0]),
-      ]),
-    ]);
-    final rects = await updates.timeout(const Duration(seconds: 2));
-    expect(rects.single.width, 1);
-  });
+  test(
+    'SetColorMapEntries consumes the colour data before the next message',
+    () async {
+      // RFC 6143 §7.5.1: after the type byte the header is
+      // pad(1) + first-colour(2) + number-of-colours(2) + pad(2), then
+      // number-of-colours * 6 bytes of RGB data. Reading `n` from the
+      // trailing padding field instead leaves the colour bytes in the
+      // stream — they get parsed as the next message header (desync).
+      server.serve(serverInitTail: serverInit(w: 8, h: 8));
+      await client.connect('127.0.0.1', server.port);
+      final updates = client.rects.first;
+      server.send([
+        1, // SetColorMapEntries
+        0, // padding
+        0, 0, // first-colour
+        0, 2, // number-of-colours = 2
+        0, 0, // padding
+        // colour 0: r=0x11 g=0x22 b=0x33, colour 1: r=0x44 g=0x55 b=0x66
+        0, 0x11, 0, 0x22, 0, 0x33,
+        0, 0x44, 0, 0x55, 0, 0x66,
+        ...frameUpdate([
+          rawRect(0, 0, 1, 1, [1, 2, 3, 0]),
+        ]),
+      ]);
+      final rects = await updates.timeout(const Duration(seconds: 2));
+      expect(rects.single.width, 1);
+    },
+  );
 
   test('surfaces an error when the server drops mid-message', () async {
     server.serve(serverInitTail: serverInit());

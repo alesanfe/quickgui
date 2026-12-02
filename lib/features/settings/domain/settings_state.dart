@@ -8,13 +8,17 @@ abstract final class SettingsKeys {
   static const locale = 'currentLocale';
 }
 
+/// Tri-state theme preference (QG-UX-001). Order matches Flutter's
+/// `ThemeMode` so `app.dart` can map by index.
+enum AppThemePreference { system, light, dark }
+
 /// Immutable user-facing app settings (pure Dart: no Flutter types).
 @freezed
 abstract class SettingsState with _$SettingsState {
   const SettingsState._();
 
   const factory SettingsState({
-    @Default(false) bool darkMode,
+    @Default(AppThemePreference.system) AppThemePreference themeMode,
     @Default('en') String locale,
   }) = _SettingsState;
 

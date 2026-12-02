@@ -29,7 +29,7 @@ class App extends ConsumerWidget {
       darkTheme: uiPrefs.highContrast
           ? AppTheme.highContrast(dark: true)
           : AppTheme.dark(),
-      themeMode: settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+      themeMode: ThemeMode.values[settings.themeMode.index],
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)
             .copyWith(textScaler: TextScaler.linear(uiPrefs.fontScale)),

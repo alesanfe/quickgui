@@ -45,7 +45,7 @@ void main() {
       ).call();
       expect(r, isA<Ok<SettingsState>>());
       final s = (r as Ok<SettingsState>).value;
-      expect(s.darkMode, isFalse);
+      expect(s.themeMode, AppThemePreference.system);
       expect(s.locale, isNotEmpty);
     });
 

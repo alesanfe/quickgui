@@ -1605,7 +1605,11 @@ List<Override> _appOverrides({
         'debian-12 netinst — completed',
       ],
   ),
-  initialSettingsProvider.overrideWithValue(SettingsState(darkMode: dark)),
+  initialSettingsProvider.overrideWithValue(
+    SettingsState(
+      themeMode: dark ? AppThemePreference.dark : AppThemePreference.light,
+    ),
+  ),
   // Pin the availability probe so the automation form renders
   // regardless of whether the capture host has quickprovision installed.
   automationAvailableProvider.overrideWith((ref) async => automationAvailable),

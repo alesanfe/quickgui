@@ -8,7 +8,7 @@ class UpdateSettings {
   final PreferencesRepository _prefs;
 
   Future<Result<void>> call(SettingsState settings) async {
-    await _prefs.set(SettingsKeys.darkMode, settings.darkMode);
+    await _prefs.set(SettingsKeys.darkMode, settings.themeMode.name);
     await _prefs.set(SettingsKeys.locale, settings.locale);
     return const Ok(null);
   }

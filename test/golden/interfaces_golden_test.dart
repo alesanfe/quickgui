@@ -60,7 +60,10 @@ Widget _app({required Widget home, required bool dark}) => ProviderScope(
       FakePreferencesRepository(),
     ),
     initialSettingsProvider.overrideWithValue(
-      SettingsState(darkMode: dark, locale: 'es'),
+      SettingsState(
+        themeMode: dark ? AppThemePreference.dark : AppThemePreference.light,
+        locale: 'es',
+      ),
     ),
     vmLibraryProvider.overrideWith((ref) async => _goldMachines),
   ],
