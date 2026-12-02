@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart'
+    show kMiddleMouseButton, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,16 +29,21 @@ import 'package:quickgui/infrastructure/media/recording_rotation.dart';
 import 'package:quickgui/infrastructure/media/video_encoder.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/vnc/console_scale.dart';
+import 'package:quickgui/infrastructure/vnc/framebuffer_composite.dart';
 import 'package:quickgui/infrastructure/vnc/keymap.dart';
 import 'package:quickgui/infrastructure/vnc/ppm.dart';
 import 'package:quickgui/infrastructure/vnc/reconnect_policy.dart';
 import 'package:quickgui/infrastructure/vnc/rfb_client.dart';
 import 'package:quickgui/infrastructure/vnc/sendkey_names.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 
 part 'vm_console_input.dart';
+part 'vm_console_monitors.dart';
 part 'vm_console_ui.dart';
+part 'vm_console_recording.dart';
 
 /// Embedded console: prefers a live RFB/VNC stream (full physical
 /// keyboard, pointer, clipboard sync, scaling, fullscreen, reconnection
@@ -68,9 +76,9 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   RfbClient? _vnc;
   StreamSubscription<List<RfbRect>>? _vncSub;
   StreamSubscription<String>? _cutSub;
+  StreamSubscription<Object>? _errSub;
   Uint8List? _fb;
   bool _vncActive = false;
-  int _pointerMask = 0;
   bool _decoding = false;
 
   // Physical keyboard (QG-001): tracked keysyms so nothing stays
@@ -101,10 +109,6 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   bool _ffmpegAvailable = false;
   Timer? _recTimer;
   final _recFrames = <img.Image>[];
-  static const _recMaxFrames = 150;
-  static const _recIntervalMs = 400;
-  static const _recMaxWidth = 640;
-  static const _recordingsKeep = 10;
 
   // Clipboard (QG-005).
   bool _clipboardSync = true;
@@ -150,13 +154,20 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   /// mode is remembered per VM (QG-004).
   Future<void> _loadPrefs() async {
     final prefs = ref.read(preferencesRepositoryProvider);
-    final grab = await prefs.getAs<bool>(prefConsoleKeyboardGrab);
-    final clip = await prefs.getAs<bool>(prefConsoleClipboardSync);
-    final scale = await prefs.getAs<String>(
-      '$prefConsoleScaleMode${widget.vm}',
-    );
-    final ar = await prefs.getAs<bool>('$prefConsoleAutoResize${widget.vm}');
-    final dpi = await prefs.getAs<int>('$prefConsoleGuestDpi${widget.vm}');
+    bool? grab;
+    bool? clip;
+    String? scale;
+    bool? ar;
+    int? dpi;
+    try {
+      grab = await prefs.getAs<bool>(prefConsoleKeyboardGrab);
+      clip = await prefs.getAs<bool>(prefConsoleClipboardSync);
+      scale = await prefs.getAs<String>('$prefConsoleScaleMode${widget.vm}');
+      ar = await prefs.getAs<bool>('$prefConsoleAutoResize${widget.vm}');
+      dpi = await prefs.getAs<int>('$prefConsoleGuestDpi${widget.vm}');
+    } catch (_) {
+      // Preferences backend unavailable — keep the defaults below.
+    }
     if (!mounted) return;
     setState(() {
       _prefGrab = grab ?? true;
@@ -228,9 +239,33 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     }
     _lastRequestedSize = target;
     _resizeDebounce?.cancel();
-    _resizeDebounce = Timer(const Duration(milliseconds: 700), () {
-      if (!mounted || _resizeInFlight) return;
-      _resizeInFlight = true;
+    _resizeDebounce = Timer(
+      const Duration(milliseconds: 700),
+      _fireGuestResize,
+    );
+  }
+
+  /// Fires the pending guest resize once the viewport settles. A
+  /// request landing while a previous xrandr exec is still in flight
+  /// re-arms briefly instead of dropping — [_lastRequestedSize] was
+  /// already updated when the debounce was scheduled, so the dedup in
+  /// [_maybeResizeGuest] would never re-arm a dropped target and the
+  /// guest would stay at the stale resolution.
+  void _fireGuestResize() {
+    if (!mounted) return;
+    if (_resizeInFlight) {
+      _resizeDebounce = Timer(
+        const Duration(milliseconds: 700),
+        _fireGuestResize,
+      );
+      return;
+    }
+    final target = _lastRequestedSize;
+    if (target == Size.zero) return;
+    _resizeInFlight = true;
+    final w = target.width.round();
+    final h = target.height.round();
+    unawaitedLogged(
       ref
           .read(backendProvider)
           .guestExec(widget.confPath, [
@@ -238,8 +273,10 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
             '-c',
             'xrandr --fb ${w}x$h 2>/dev/null || xrandr -s ${w}x$h 2>/dev/null || true',
           ])
-          .whenComplete(() => _resizeInFlight = false);
-    });
+          .whenComplete(() => _resizeInFlight = false),
+      AppLog.vmLifecycle,
+      'guest auto-resize',
+    );
   }
 
   /// DISP-06: guest font/UI scale — `xrandr --dpi` through the agent
@@ -286,11 +323,15 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
 
   void _applyGuestDpi(int dpi) {
     if (!_vncActive) return;
-    ref.read(backendProvider).guestExec(widget.confPath, [
-      'sh',
-      '-c',
-      'xrandr --dpi $dpi 2>/dev/null || true',
-    ]);
+    unawaitedLogged(
+      ref.read(backendProvider).guestExec(widget.confPath, [
+        'sh',
+        '-c',
+        'xrandr --dpi $dpi 2>/dev/null || true',
+      ]),
+      AppLog.vmLifecycle,
+      'guest dpi',
+    );
   }
 
   /// DISP-06 multi-monitor: per-output controls — the agent runs
@@ -312,233 +353,40 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   // Console recording (DISP-07)
   // ------------------------------------------------------------------
 
-  /// Toggles frame capture: periodic ui.Image→img.Image snapshots
-  /// (downscaled) while recording; on stop encodes an animated GIF via
-  /// the `image` package and asks where to save it.
-  Future<void> _toggleRecording() async {
-    if (_recording) {
-      _stopRecording();
-      return;
-    }
-    setState(() {
-      _recording = true;
-      _recPaused = false;
-      _recFrames.clear();
-    });
-    _captureFrame();
-    _recTimer = Timer.periodic(
-      const Duration(milliseconds: _recIntervalMs),
-      (_) => _captureFrame(),
-    );
-  }
-
-  /// Pause keeps captured frames but stops grabbing new ones; resume
-  /// restarts the ticker where it left off. A paused recording still
-  /// encodes whatever was captured on stop.
-  void _togglePauseRecording() {
-    if (!_recording) return;
-    setState(() => _recPaused = !_recPaused);
-    if (_recPaused) {
-      _recTimer?.cancel();
-      _recTimer = null;
-    } else {
-      _recTimer = Timer.periodic(
-        const Duration(milliseconds: _recIntervalMs),
-        (_) => _captureFrame(),
-      );
-    }
-  }
-
-  void _stopRecording() {
-    _recTimer?.cancel();
-    _recTimer = null;
-    setState(() {
-      _recording = false;
-      _recPaused = false;
-    });
-    unawaited(_saveRecording());
-  }
-
-  /// One snapshot per tick — ui.Image → RGBA bytes → img.Image,
-  /// downscaled so a long capture stays in tens of MB, not GB.
-  Future<void> _captureFrame() async {
-    final frame = _frame;
-    if (frame == null || _recFrames.length >= _recMaxFrames) {
-      if (_recFrames.length >= _recMaxFrames) _stopRecording();
-      return;
-    }
-    final data = await frame.toByteData();
-    if (data == null || !mounted) return;
-    var f = img.Image.fromBytes(
-      width: frame.width,
-      height: frame.height,
-      bytes: data.buffer,
-      numChannels: 4,
-    );
-    if (f.width > _recMaxWidth) {
-      f = img.copyResize(
-        f,
-        width: _recMaxWidth,
-        interpolation: img.Interpolation.average,
-      );
-    }
-    f.frameDuration = _recIntervalMs ~/ 10; // GIF delay is centiseconds
-    _recFrames.add(f);
-    setState(() {});
-  }
-
-  Future<void> _saveRecording() async {
-    final frames = List<img.Image>.of(_recFrames);
-    _recFrames.clear();
-    if (frames.length < 2 || !mounted) return;
-    // ffmpeg opens real video formats; without it GIF is the only path.
-    var format = 'gif';
-    if (_ffmpegAvailable) {
-      format = await _pickRecordingFormat() ?? 'gif';
-      if (!mounted) return;
-    }
-    Uint8List? bytes;
-    var ext = 'gif';
-    var mime = 'image/gif';
-    if (format != 'gif') {
-      final encoded = await const VideoEncoder().encode(frames, format: format);
-      if (encoded != null) {
-        bytes = Uint8List.fromList(encoded);
-        ext = format;
-        mime = format == 'mp4' ? 'video/mp4' : 'video/webm';
-      }
-      // ffmpeg failure falls through to the GIF path below.
-    }
-    if (bytes == null) {
-      final anim = img.Image(
-        width: frames.first.width,
-        height: frames.first.height,
-      )..frames.addAll(frames);
-      // GIF encode is CPU-heavy — run it off the UI isolate.
-      bytes = await Future<Uint8List>(
-        () => img.encodeGif(anim, samplingFactor: 20),
-      );
-      ext = 'gif';
-      mime = 'image/gif';
-    }
-    if (!mounted) return;
-    // DISP-07 rotation: "VM folder" writes under <vmdir>/recordings/
-    // and keeps only the newest _recordingsKeep files per format;
-    // "Choose location" preserves the saveFile flow untouched.
-    final dest = await _pickRecordingDest();
-    if (dest == null || !mounted) return;
-    if (dest == 'vm') {
-      final recDir = Directory(
-        p.join(p.dirname(widget.confPath), 'recordings'),
-      );
-      await recDir.create(recursive: true);
-      final stamp = DateTime.now()
-          .toIso8601String()
-          .replaceAll(':', '')
-          .split('.')
-          .first;
-      final target = p.join(recDir.path, '${widget.vm}-console-$stamp.$ext');
-      await File(target).writeAsBytes(bytes);
-      final pruned = rotateRecordings(recDir, ext, keep: _recordingsKeep);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            pruned > 0
-                ? context.t(
-                    'Saved to {0} — {1} old recording(s) rotated out',
-                    args: [target, '$pruned'],
-                  )
-                : context.t('Saved to {0}', args: [target]),
-          ),
-        ),
-      );
-      return;
-    }
-    // file_picker 12: saveFile writes the bytes itself, returns the URI.
-    final target = await FilePicker.saveFile(
-      dialogTitle: context.t('Save recording'),
-      fileName: '${widget.vm}-console.$ext',
-      bytes: bytes,
-      mimeType: mime,
-    );
-    if (target == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.t('Saved to {0}', args: ['$target']))),
-    );
-  }
-
-  Future<String?> _pickRecordingDest() => showDialog<String>(
-    context: context,
-    builder: (dialogContext) => SimpleDialog(
-      title: Text(dialogContext.t('Save recording')),
-      children: [
-        SimpleDialogOption(
-          onPressed: () => Navigator.pop(dialogContext, 'vm'),
-          child: Text(
-            dialogContext.t(
-              'VM folder — auto-rotates, keeps last {0}',
-              args: ['$_recordingsKeep'],
-            ),
-          ),
-        ),
-        SimpleDialogOption(
-          onPressed: () => Navigator.pop(dialogContext, 'file'),
-          child: Text(dialogContext.t('Choose location…')),
-        ),
-      ],
-    ),
-  );
-
-  /// Format chooser shown once per recording stop when ffmpeg exists —
-  /// GIF keeps zero dependencies, MP4/WebM trade size for quality.
-  Future<String?> _pickRecordingFormat() => showDialog<String>(
-    context: context,
-    builder: (dialogContext) => SimpleDialog(
-      title: Text(dialogContext.t('Recording format')),
-      children: [
-        for (final f in const ['gif', 'mp4', 'webm'])
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialogContext, f),
-            child: Text(
-              f == 'gif'
-                  ? 'GIF — ${dialogContext.t('no ffmpeg needed')}'
-                  : '${f.toUpperCase()} — ${dialogContext.t('smaller, needs ffmpeg')}',
-            ),
-          ),
-      ],
-    ),
-  );
-
   Future<bool> _connectVnc(String host, int port) async {
     final vnc = RfbClient();
     try {
       await vnc.connect(host, port);
+      if (!mounted) {
+        await vnc.dispose();
+        return true;
+      }
+      // Re-allocate on resolution change after reconnect (QG-006).
+      // Allocate the framebuffer before publishing _vnc — a hostile
+      // resolution making this throw must not leave _vnc pointing at
+      // a client the catch block is about to dispose.
+      final fb = Uint8List(vnc.width * vnc.height * 4);
+      _fb = fb;
+      _vnc = vnc;
+      _vncSub = vnc.rects.listen(_composite);
+      _cutSub = vnc.cutText.listen(_onGuestCutText);
+      _errSub = vnc.errors.listen((_) => _onVncLost(host, port));
+      setState(() {
+        _vncActive = true;
+        _running = true;
+        _everConnected = true;
+        _retryAttempt = 0;
+        _vncState = VncConnectionState.connected;
+      });
+      final dpi = _guestDpi;
+      if (dpi != null) _applyGuestDpi(dpi);
+      return true;
     } catch (e) {
       AppLog.vmLifecycle.info('VNC connect to $host:$port failed: $e');
+      if (_vnc == vnc) _vnc = null;
       await vnc.dispose();
       return false;
     }
-    if (!mounted) {
-      await vnc.dispose();
-      return true;
-    }
-    _vnc = vnc;
-    // Re-allocate on resolution change after reconnect (QG-006).
-    _fb = Uint8List(vnc.width * vnc.height * 4);
-    _vncSub = vnc.rects.listen(_composite);
-    _cutSub = vnc.cutText.listen(_onGuestCutText);
-    vnc.errors.listen((_) => _onVncLost(host, port));
-    setState(() {
-      _vncActive = true;
-      _running = true;
-      _everConnected = true;
-      _retryAttempt = 0;
-      _vncState = VncConnectionState.connected;
-    });
-    final dpi = _guestDpi;
-    if (dpi != null) _applyGuestDpi(dpi);
-    return true;
   }
 
   void _onVncLost(String host, int port) {
@@ -548,6 +396,8 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     _vncSub = null;
     _cutSub?.cancel();
     _cutSub = null;
+    _errSub?.cancel();
+    _errSub = null;
     unawaitedLogged(_vnc?.dispose(), AppLog.vmLifecycle, 'dispose vnc');
     _vnc = null;
     _vncActive = false;
@@ -605,6 +455,8 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     _vncSub = null;
     _cutSub?.cancel();
     _cutSub = null;
+    _errSub?.cancel();
+    _errSub = null;
     unawaitedLogged(_vnc?.dispose(), AppLog.vmLifecycle, 'dispose vnc');
     _vnc = null;
     _vncActive = false;
@@ -640,6 +492,8 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     _recTimer?.cancel();
     _vncSub?.cancel();
     _cutSub?.cancel();
+    _errSub?.cancel();
+    _errSub = null;
     unawaitedLogged(_vnc?.dispose(), AppLog.vmLifecycle, 'dispose vnc');
     _scrollX.dispose();
     _scrollY.dispose();
@@ -779,191 +633,3 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
 /// DISP-06 multi-monitor: lists the guest's connected X11 outputs via
 /// `xrandr` and applies per-output settings — primary selection and
 /// per-output scale — leaving the global DPI alone.
-class _GuestMonitorsDialog extends StatefulWidget {
-  const _GuestMonitorsDialog({required this.backend, required this.confPath});
-  final VirtualizationBackend backend;
-  final String confPath;
-
-  @override
-  State<_GuestMonitorsDialog> createState() => _GuestMonitorsDialogState();
-}
-
-class _GuestMonitorsDialogState extends State<_GuestMonitorsDialog> {
-  List<XrandrOutput> _outputs = const [];
-  String? _error;
-  bool _busy = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
-
-  Future<GuestExecResult?> _xrandr(List<String> argv) =>
-      widget.backend.guestExec(widget.confPath, argv);
-
-  Future<void> _refresh() async {
-    setState(() => _busy = true);
-    try {
-      final r = await _xrandr(['xrandr']);
-      if (!mounted) return;
-      if (r == null || r.exitCode != 0) {
-        setState(() {
-          _busy = false;
-          _error = r == null
-              ? context.t('Guest agent not available')
-              : '${r.stdout}${r.stderr}'.trim();
-        });
-        return;
-      }
-      final parsed = parseXrandrOutputs(r.stdout);
-      setState(() {
-        _busy = false;
-        _outputs = parsed ?? const [];
-        _error = parsed == null
-            ? context.t(
-                'No X11 outputs — Wayland guests manage monitors themselves',
-              )
-            : null;
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = '$e';
-        });
-      }
-    }
-  }
-
-  Future<void> _apply(List<String> argv) async {
-    setState(() => _busy = true);
-    final r = await _xrandr(argv);
-    if (!mounted) return;
-    if (r != null && r.exitCode != 0) {
-      setState(() {
-        _busy = false;
-        _error = '${r.stdout}${r.stderr}'.trim();
-      });
-      return;
-    }
-    await _refresh();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.t('Guest monitors')),
-    content: SizedBox(
-      width: 420,
-      child: _busy
-          ? const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                for (final o in _outputs)
-                  ListTile(
-                    dense: true,
-                    leading: Icon(
-                      o.primary ? Icons.monitor : Icons.monitor_outlined,
-                    ),
-                    title: Text(o.name),
-                    subtitle: Text('${o.width}×${o.height} +${o.x},${o.y}'),
-                    trailing: Wrap(
-                      spacing: 4,
-                      children: [
-                        if (!o.primary)
-                          TextButton(
-                            onPressed: () => _apply([
-                              'xrandr',
-                              '--output',
-                              o.name,
-                              '--primary',
-                            ]),
-                            child: Text(context.t('Set primary')),
-                          ),
-                        PopupMenuButton<double>(
-                          tooltip: context.t('Scale'),
-                          onSelected: (s) => _apply([
-                            'xrandr',
-                            '--output',
-                            o.name,
-                            '--scale',
-                            '${s}x$s',
-                          ]),
-                          itemBuilder: (context) => [
-                            for (final s in const [0.75, 1.0, 1.25, 1.5, 2.0])
-                              PopupMenuItem(value: s, child: Text('×$s')),
-                          ],
-                          child: const Icon(Icons.zoom_in, size: 18),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _busy ? null : _refresh,
-        child: Text(context.t('Refresh')),
-      ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.t('Close')),
-      ),
-    ],
-  );
-}
-
-/// Resolves the (host, port) pair QEMU's `-vnc host:display` maps to:
-/// TCP 5900 + display number. Published as `vnc,port,host` in
-/// `<vm>.ports` by quickemu; falls back to `vnc_listen` in the conf.
-(String, int)? vncEndpointFor(String confPath, String vm) {
-  final dir = p.dirname(confPath);
-  final ports = File(p.join(dir, '$vm.ports'));
-  if (ports.existsSync()) {
-    for (final line in ports.readAsLinesSync()) {
-      final parts = line.split(',');
-      if (parts.length >= 2 && parts[0] == 'vnc') {
-        final port = int.tryParse(parts[1]);
-        if (port != null) {
-          return (parts.length > 2 ? parts[2] : '127.0.0.1', port);
-        }
-      }
-    }
-  }
-  final conf = File(confPath);
-  if (!conf.existsSync()) return null;
-  String? display;
-  String? listen;
-  for (final line in conf.readAsLinesSync()) {
-    final m = RegExp(r'^(\w+)\s*=\s*"?([^"#]*)"?').firstMatch(line);
-    if (m == null) continue;
-    if (m.group(1) == 'display') display = m.group(2);
-    if (m.group(1) == 'vnc_listen') listen = m.group(2);
-  }
-  if (display != 'vnc') return null;
-  listen ??= '127.0.0.1:0';
-  final i = listen.lastIndexOf(':');
-  final disp = int.tryParse(i >= 0 ? listen.substring(i + 1) : listen);
-  if (disp == null) return null;
-  final host = (i > 0 && listen.substring(0, i).isNotEmpty)
-      ? listen.substring(0, i)
-      : '127.0.0.1';
-  return (host, 5900 + disp);
-}

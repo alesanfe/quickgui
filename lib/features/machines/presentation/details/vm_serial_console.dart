@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 
 import 'package:quickgui/features/machines/domain/serial_console.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 
 /// DISP-10: embedded serial console — attaches to the VM's
 /// `-serial unix:...socket` endpoint, streams into a persisted,
@@ -48,9 +49,12 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
         final len = logFile.lengthSync();
         final start = len > _back.maxBytes ? len - _back.maxBytes : 0;
         final raf = logFile.openSync();
-        raf.setPositionSync(start);
-        _back.append(String.fromCharCodes(raf.readSync(len - start)));
-        raf.closeSync();
+        try {
+          raf.setPositionSync(start);
+          _back.append(String.fromCharCodes(raf.readSync(len - start)));
+        } finally {
+          raf.closeSync();
+        }
       }
       _log = logFile.openWrite(mode: FileMode.append);
     } catch (_) {
@@ -67,13 +71,22 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
           0,
           timeout: const Duration(seconds: 3),
         );
+        // done completes with the socket's stored write error on an
+        // abrupt drop; consume it so it cannot escape the zone as an
+        // unhandled async error.
+        unawaited(s.done.catchError((Object _) {}));
+        if (!mounted) {
+          // Disposed while the handshake was in flight — do not
+          // leak the socket. destroy() cannot rethrow a stored
+          // socket error the way close() does.
+          s.destroy();
+          return;
+        }
         _socket = s;
         _sub = s.listen(
           (chunk) => _ingest(String.fromCharCodes(chunk)),
-          onError: (_) => setState(() => _connected = false),
-          onDone: () {
-            if (mounted) setState(() => _connected = false);
-          },
+          onError: (_) => _onTerminal(),
+          onDone: _onTerminal,
         );
         setState(() => _connected = true);
         return;
@@ -81,9 +94,16 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
         _error = '$e';
       }
     }
+    if (!mounted) return;
     setState(() {
       _error ??= 'No serial socket — set serial="socket" and start the VM';
     });
+  }
+
+  /// Terminal transition — shared by `onError`/`onDone`, idempotent
+  /// because either may fire after the other or after dispose.
+  void _onTerminal() {
+    if (mounted) setState(() => _connected = false);
   }
 
   void _ingest(String chunk) {
@@ -110,9 +130,14 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
 
   @override
   void dispose() {
-    unawaited(_sub?.cancel() ?? Future.value());
-    unawaited(_socket?.close() ?? Future.value());
-    unawaited(_log?.close() ?? Future.value());
+    // cancel()/close() complete with the resource's stored error on
+    // an abrupt drop — unawaited, that escapes the zone as an
+    // unhandled async error. Swallow: teardown is best-effort.
+    unawaited((_sub?.cancel() ?? Future.value()).catchError((_) {}));
+    // destroy() cannot rethrow a stored socket error the way
+    // close() does.
+    _socket?.destroy();
+    unawaited((_log?.close() ?? Future.value()).catchError((_) {}));
     _search.dispose();
     _input.dispose();
     _scroll.dispose();
@@ -147,34 +172,19 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            IconButton(
-              tooltip: context.t('Follow output'),
-              isSelected: _follow,
-              icon: labeledIcon(
-                const Icon(Icons.vertical_align_bottom, size: 18),
-                context.t('Follow output'),
-              ),
+            LabeledIconButton(
+              icon: Icons.vertical_align_bottom,
+              label: context.t('Follow output'),
+              iconSize: 18,
               onPressed: () => setState(() => _follow = !_follow),
+              isSelected: _follow,
             ),
           ],
         ),
-        TextField(
+        FilterSearchField(
           controller: _search,
-          decoration: InputDecoration(
-            isDense: true,
-            prefixIcon: const Icon(Icons.search, size: 18),
-            hintText: context.t('Filter output…'),
-            suffixIcon: _search.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: context.t('Clear search'),
-                    icon: labeledIcon(
-                      const Icon(Icons.clear, size: 16),
-                      context.t('Clear search'),
-                    ),
-                    onPressed: () => setState(_search.clear),
-                  ),
-          ),
+          hint: context.t('Filter output…'),
+          iconSize: 18,
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 8),
@@ -225,12 +235,10 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
               ),
             ),
             const SizedBox(width: 8),
-            IconButton(
-              tooltip: context.t('Send'),
-              icon: labeledIcon(
-                const Icon(Icons.send, size: 18),
-                context.t('Send'),
-              ),
+            LabeledIconButton(
+              icon: Icons.send,
+              label: context.t('Send'),
+              iconSize: 18,
               onPressed: _connected ? _send : null,
             ),
           ],

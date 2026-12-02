@@ -72,12 +72,9 @@ extension on _VmConsolePageState {
         ],
       ),
       // Clipboard sync + paste (QG-005).
-      IconButton(
-        tooltip: context.t('Paste clipboard into guest'),
-        icon: labeledIcon(
-          const Icon(Icons.paste),
-          context.t('Paste clipboard into guest'),
-        ),
+      LabeledIconButton(
+        icon: Icons.paste,
+        label: context.t('Paste clipboard into guest'),
         onPressed: _vncActive && _clipboardSync ? _pasteClipboard : null,
       ),
       IconButton(
@@ -153,25 +150,19 @@ extension on _VmConsolePageState {
           ),
           onPressed: _togglePauseRecording,
         ),
-      IconButton(
-        tooltip: context.t('Fullscreen (F11)'),
-        icon: labeledIcon(
-          const Icon(Icons.fullscreen),
-          context.t('Fullscreen (F11)'),
-        ),
+      LabeledIconButton(
+        icon: Icons.fullscreen,
+        label: context.t('Fullscreen (F11)'),
         onPressed: _toggleFullscreen,
       ),
-      IconButton(
-        tooltip: context.t('Refresh'),
-        icon: labeledIcon(const Icon(Icons.refresh), context.t('Refresh')),
+      LabeledIconButton(
+        icon: Icons.refresh,
+        label: context.t('Refresh'),
         onPressed: _grab,
       ),
-      IconButton(
-        tooltip: context.t('Open external viewer'),
-        icon: labeledIcon(
-          const Icon(Icons.open_in_new),
-          context.t('Open external viewer'),
-        ),
+      LabeledIconButton(
+        icon: Icons.open_in_new,
+        label: context.t('Open external viewer'),
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) =>
@@ -227,15 +218,13 @@ extension on _VmConsolePageState {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: context.t('Zoom out'),
-              icon: labeledIcon(
-                const Icon(Icons.zoom_out, size: 18),
-                context.t('Zoom out'),
-              ),
-              visualDensity: VisualDensity.compact,
+            LabeledIconButton(
+              icon: Icons.zoom_out,
+              label: context.t('Zoom out'),
+              iconSize: 18,
               onPressed: () =>
                   setState(() => _zoom = (_zoom - 0.25).clamp(0.25, 8.0)),
+              visualDensity: VisualDensity.compact,
             ),
             SizedBox(
               width: 44,
@@ -244,15 +233,13 @@ extension on _VmConsolePageState {
                 textAlign: TextAlign.center,
               ),
             ),
-            IconButton(
-              tooltip: context.t('Zoom in'),
-              icon: labeledIcon(
-                const Icon(Icons.zoom_in, size: 18),
-                context.t('Zoom in'),
-              ),
-              visualDensity: VisualDensity.compact,
+            LabeledIconButton(
+              icon: Icons.zoom_in,
+              label: context.t('Zoom in'),
+              iconSize: 18,
               onPressed: () =>
                   setState(() => _zoom = (_zoom + 0.25).clamp(0.25, 8.0)),
+              visualDensity: VisualDensity.compact,
             ),
           ],
         ),
@@ -322,12 +309,9 @@ extension on _VmConsolePageState {
                       ? context.t('Ctrl+Alt+G releases the keyboard')
                       : context.t('F11 or Esc exits fullscreen'),
                 ),
-                IconButton(
-                  tooltip: context.t('Exit fullscreen'),
-                  icon: labeledIcon(
-                    const Icon(Icons.fullscreen_exit),
-                    context.t('Exit fullscreen'),
-                  ),
+                LabeledIconButton(
+                  icon: Icons.fullscreen_exit,
+                  label: context.t('Exit fullscreen'),
                   onPressed: () => _setFullscreen(false),
                 ),
               ],
@@ -410,18 +394,28 @@ extension on _VmConsolePageState {
             zoom: _zoom,
             devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
           );
-          final image = GestureDetector(
-            onTapDown: (d) => _pointer(1, d.localPosition),
-            onTapUp: (d) => _pointer(0, d.localPosition),
-            onSecondaryTapDown: (d) => _pointer(4, d.localPosition),
-            onSecondaryTapUp: (d) => _pointer(0, d.localPosition),
-            onPanUpdate: (d) => _pointer(_pointerMask, d.localPosition),
-            onTap: _grabbed ? null : _requestGrab,
-            child: MouseRegion(
-              cursor: _grabbed
-                  ? SystemMouseCursors.none
-                  : SystemMouseCursors.basic,
-              child: RawImage(image: _frame),
+          final image = Listener(
+            // Button state comes from raw pointer events, not the tap
+            // recognizer: onTapDown only fires after kPressTimeout or
+            // when the tap wins the arena, and a drag wins it first —
+            // tracking buttons here keeps drags pressing guest-side.
+            onPointerDown: (e) =>
+                _pointer(_vncButtonMask(e.buttons), e.localPosition),
+            onPointerMove: (e) {
+              if (e.buttons != 0) {
+                _pointer(_vncButtonMask(e.buttons), e.localPosition);
+              }
+            },
+            onPointerUp: (e) => _pointer(0, e.localPosition),
+            onPointerCancel: (e) => _pointer(0, e.localPosition),
+            child: GestureDetector(
+              onTap: _grabbed ? null : _requestGrab,
+              child: MouseRegion(
+                cursor: _grabbed
+                    ? SystemMouseCursors.none
+                    : SystemMouseCursors.basic,
+                child: RawImage(image: _frame),
+              ),
             ),
           );
           return Container(
@@ -535,37 +529,29 @@ extension on _VmConsolePageState {
     final t = _text.text;
     if (t.isEmpty) return;
     _text.clear();
-    for (final ch in t.split('')) {
+    // Iterate code points, not UTF-16 units — split('') would cut
+    // non-BMP characters into lone surrogates and send garbage keysyms.
+    for (final cp in t.runes) {
       if (_vncActive) {
-        _typeRfb(ch);
+        _typeRfb(cp);
       } else {
-        // --type maps chars to sendkey chords; do the same here via HMP.
-        _send('sendkey ${keyName(ch)}');
+        // --type maps chars to sendkey chords and SKIPS unmapped ones;
+        // do the same here via HMP — a null name must not become a
+        // phantom 'spc' keystroke in the guest.
+        final name = keyName(String.fromCharCode(cp));
+        if (name != null) _send('sendkey $name');
       }
     }
   }
 
   /// Typed text goes through RFB KeyEvents — Latin-1 maps 1:1; C0
   /// controls and higher code points take the special/Unicode paths.
-  void _typeRfb(String ch) {
+  void _typeRfb(int cp) {
     final vnc = _vnc;
     if (vnc == null) return;
-    final c = ch.codeUnitAt(0);
-    int? keysym;
-    var shift = false;
-    if (ch == '\n') {
-      keysym = Keysyms.enter;
-    } else if (ch == '\t') {
-      keysym = Keysyms.tab;
-    } else if (c >= 0x20 && c <= 0x7e) {
-      keysym = c;
-      // Shifted ASCII symbols and uppercase need Shift held.
-      shift = (c >= 0x41 && c <= 0x5a) || r'!@#$%^&*()_+{}|:"<>?~'.contains(ch);
-    } else if (c > 0x7e) {
-      // Latin-1 direct; higher → UCS keysym (QEMU drops unknowns).
-      keysym = c <= 0xff ? c : 0x01000000 | c;
-    }
-    if (keysym == null) return;
+    final mapped = rfbTypedKeysym(cp);
+    if (mapped == null) return;
+    final (keysym, shift) = mapped;
     if (shift) vnc.sendKey(Keysyms.shiftL, down: true);
     vnc
       ..sendKey(keysym, down: true)

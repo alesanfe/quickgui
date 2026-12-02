@@ -4,11 +4,31 @@
 // ignore_for_file: invalid_use_of_protected_member
 part of 'vm_console_page.dart';
 
+/// Characters QEMU's HMP argument splitter treats as delimiters or
+/// syntax — stripped from values interpolated into monitor commands.
+final _hmpUnsafeNameChars = RegExp('[^A-Za-z0-9._-]');
+
+/// Maps Flutter's `PointerEvent.buttons` bitmask to the VNC button mask
+/// (1=left, 2=middle, 4=right). Flutter orders primary/secondary/
+/// middle; VNC orders left/middle/right — the middle and secondary
+/// bits swap places between the two.
+int _vncButtonMask(int buttons) {
+  var mask = 0;
+  if (buttons & kPrimaryButton != 0) mask |= 1;
+  if (buttons & kMiddleMouseButton != 0) mask |= 2;
+  if (buttons & kSecondaryButton != 0) mask |= 4;
+  return mask;
+}
+
 extension on _VmConsolePageState {
   /// Guest pushed text via ServerCutText → host clipboard.
   Future<void> _onGuestCutText(String text) async {
     if (!_clipboardSync || text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (e) {
+      AppLog.vmLifecycle.warning('guest cut-text clipboard write failed: $e');
+    }
   }
 
   // ------------------------------------------------------------------
@@ -98,53 +118,35 @@ extension on _VmConsolePageState {
     final fb = _fb;
     final vnc = _vnc;
     if (fb == null || vnc == null) return;
-    final w = vnc.width;
-    for (final r in rects) {
-      if (r.isCopyRect) {
-        // Region copy inside the framebuffer.
-        for (var row = 0; row < r.height; row++) {
-          final src = ((r.srcY! + row) * w + r.srcX!) * 4;
-          final dst = ((r.y + row) * w + r.x) * 4;
-          fb.setRange(dst, dst + r.width * 4, fb, src);
-        }
-      } else {
-        final px = r.pixels!;
-        for (var row = 0; row < r.height; row++) {
-          final dst = ((r.y + row) * w + r.x) * 4;
-          final src = row * r.width * 4;
-          fb.setRange(dst, dst + r.width * 4, px, src);
-          // QEMU's unused byte may be 0 — force opaque alpha.
-          for (var i = dst + 3; i < dst + r.width * 4; i += 4) {
-            fb[i] = 0xff;
-          }
-        }
-      }
-    }
+    compositeRfbRects(fb, vnc.width, vnc.height, rects);
     if (_decoding) return;
     _decoding = true;
-    ui.decodeImageFromPixels(fb, w, vnc.height, ui.PixelFormat.bgra8888, (
-      image,
-    ) {
-      _decoding = false;
-      if (!mounted) {
-        image.dispose();
-        return;
-      }
-      setState(() {
-        _frame?.dispose();
-        _frame = image;
-      });
-    });
+    ui.decodeImageFromPixels(
+      fb,
+      vnc.width,
+      vnc.height,
+      ui.PixelFormat.bgra8888,
+      (image) {
+        _decoding = false;
+        if (!mounted) {
+          image.dispose();
+          return;
+        }
+        setState(() {
+          _frame?.dispose();
+          _frame = image;
+        });
+      },
+    );
   }
 
-  /// Forwards a PointerEvent to the guest. The GestureDetector lives
-  /// inside the framebuffer-sized child, so [pos] already arrives in
+  /// Forwards a PointerEvent to the guest. The Listener lives inside
+  /// the framebuffer-sized child, so [pos] already arrives in
   /// framebuffer coordinates regardless of the active scale mode —
   /// FittedBox performs the display transform.
   void _pointer(int mask, Offset pos) {
     final vnc = _vnc;
     if (vnc == null) return;
-    _pointerMask = mask;
     vnc.sendPointer(
       mask,
       pos.dx.round().clamp(0, vnc.width - 1),
@@ -166,6 +168,7 @@ extension on _VmConsolePageState {
     } catch (e) {
       AppLog.vmLifecycle.warning('setFullScreen($value) failed: $e');
     }
+    if (!mounted) return;
     _armOverlayTimer();
   }
 
@@ -187,38 +190,36 @@ extension on _VmConsolePageState {
   /// content asks for confirmation first — pasting several lines into a
   /// console can execute commands unintentionally.
   Future<void> _pasteClipboard() async {
-    final data = await Clipboard.getData('text/plain');
+    final ClipboardData? data;
+    try {
+      data = await Clipboard.getData('text/plain');
+    } catch (e) {
+      AppLog.vmLifecycle.warning('clipboard read failed: $e');
+      return;
+    }
     final text = data?.text;
     if (!mounted || text == null || text.isEmpty) return;
-    final risky = await ref
-        .read(preferencesRepositoryProvider)
-        .getAs<bool>(prefConfirmRiskyActions);
+    bool? risky;
+    try {
+      risky = await ref
+          .read(preferencesRepositoryProvider)
+          .getAs<bool>(prefConfirmRiskyActions);
+    } catch (_) {
+      // Unreadable pref — keep the safe default (confirm risky pastes).
+    }
     if (text.contains('\n') && (risky ?? true)) {
       if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(context.t('Paste into console')),
-          content: Text(
-            context.t(
-              'The clipboard contains {0} lines. Sending them will type '
-              'each line into the guest — continue?',
-              args: ['\n'.allMatches(text).length + 1],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(context.t('Paste')),
-            ),
-          ],
+      final ok = await showConfirmDialog(
+        context,
+        title: context.t('Paste into console'),
+        message: context.t(
+          'The clipboard contains {0} lines. Sending them will type '
+          'each line into the guest — continue?',
+          args: ['\n'.allMatches(text).length + 1],
         ),
+        confirmLabel: context.t('Paste'),
       );
-      if (ok != true) return;
+      if (!ok) return;
     }
     _vnc?.sendCutText(text);
   }
@@ -228,29 +229,16 @@ extension on _VmConsolePageState {
   /// QEMU `sendkey` chords — sensitive ones ask first (QG-005).
   Future<void> _sendChord(String chord) async {
     if (_chordConfirmPrefixes.contains(chord)) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(context.t('Send {0}', args: [chord])),
-          content: Text(
-            context.t(
-              'This sends a system-level key combination to the guest. '
-              'Continue?',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(context.t('Send')),
-            ),
-          ],
+      final ok = await showConfirmDialog(
+        context,
+        title: context.t('Send {0}', args: [chord]),
+        message: context.t(
+          'This sends a system-level key combination to the guest. '
+          'Continue?',
         ),
+        confirmLabel: context.t('Send'),
       );
-      if (ok != true) return;
+      if (!ok) return;
     }
     await _send('sendkey $chord');
   }
@@ -259,8 +247,13 @@ extension on _VmConsolePageState {
   // Screendump fallback (unchanged behaviour)
   // ------------------------------------------------------------------
 
-  String get _tmpShot =>
-      p.join(Directory.systemTemp.path, 'quickgui-console-${widget.vm}.ppm');
+  String get _tmpShot => p.join(
+    Directory.systemTemp.path,
+    // The name lands inside an HMP command line — a space would split
+    // the screendump filename into stray arguments, so keep only
+    // characters that survive QEMU's argument splitter untouched.
+    'quickgui-console-${widget.vm.replaceAll(_hmpUnsafeNameChars, '_')}.ppm',
+  );
 
   Future<void> _grab() async {
     if (_busy) return;
@@ -292,20 +285,36 @@ extension on _VmConsolePageState {
           _frame = null;
         });
       }
+    } catch (e) {
+      AppLog.vmLifecycle.warning('console screendump failed: $e');
+      if (mounted) {
+        setState(() {
+          _running = false;
+          _frame?.dispose();
+          _frame = null;
+        });
+      }
     } finally {
       _busy = false;
     }
   }
 
   Future<void> _send(String command) async {
-    final result = await ref
-        .read(backendProvider)
-        .monitorCommand(widget.vm, command);
-    if (!mounted) return;
-    if (result.exitCode != 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${result.stdout}${result.stderr}'.trim())),
-      );
+    try {
+      final result = await ref
+          .read(backendProvider)
+          .monitorCommand(widget.vm, command);
+      if (!mounted) return;
+      if (result.exitCode != 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${result.stdout}${result.stderr}'.trim())),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
     }
   }
 }

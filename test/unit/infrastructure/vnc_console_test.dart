@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/infrastructure/vnc/console_scale.dart';
 import 'package:quickgui/infrastructure/vnc/reconnect_policy.dart';
+import 'package:quickgui/infrastructure/vnc/sendkey_names.dart';
 
 void main() {
   group('ReconnectPolicy', () {
@@ -15,6 +16,14 @@ void main() {
       expect(policy.delayFor(3), const Duration(seconds: 8));
       expect(policy.delayFor(4), const Duration(seconds: 15)); // capped
       expect(policy.delayFor(20), const Duration(seconds: 15));
+    });
+
+    test('huge attempts saturate at the cap instead of overflowing', () {
+      // 2^attempt outgrows int64 around attempt ~43 — pow() yields a
+      // finite double whose toInt() throws. The cap makes the exact
+      // value irrelevant, so saturate before converting.
+      expect(policy.delayFor(100), const Duration(seconds: 15));
+      expect(policy.delayFor(1000), const Duration(seconds: 15));
     });
 
     test('attempts are bounded — no infinite retry loop', () {
@@ -175,6 +184,52 @@ void main() {
         ),
         const Offset(40, 40),
       );
+    });
+
+    test('stretch maps each axis independently', () {
+      // Stretch is non-uniform: a single scale factor cannot express
+      // it. fb 100x100 in a 200x400 viewport → x halves, y quarters.
+      // The centre (100,200) must land on fb (50,50) — the old code
+      // divided both axes by min(2,4)=2, sending y to 100 (edge/null).
+      expect(
+        consolePointToFb(
+          point: const Offset(100, 200),
+          fbSize: fb,
+          viewport: const Size(200, 400),
+          mode: ConsoleScaleMode.stretch,
+        ),
+        const Offset(50, 50),
+      );
+      expect(
+        consolePointToFb(
+          point: const Offset(200, 400),
+          fbSize: fb,
+          viewport: const Size(200, 400),
+          mode: ConsoleScaleMode.stretch,
+        ),
+        isNull, // bottom-right corner maps past the last fb pixel
+      );
+    });
+  });
+
+  group('keyName (HMP sendkey fallback)', () {
+    test('maps printable ASCII like the Go --type loop', () {
+      expect(keyName('a'), 'a');
+      expect(keyName('Z'), 'shift-z');
+      expect(keyName(' '), 'spc');
+      expect(keyName(';'), 'semicolon');
+      expect(keyName(':'), 'shift-semicolon');
+      expect(keyName('\n'), 'ret');
+    });
+
+    test('unmapped chars return null — never a phantom space', () {
+      // Go SendkeyName returns "" and actType SKIPS the char. The old
+      // Dart fallback 'spc' typed a space for 'á'/'ñ'/'€' — silently
+      // corrupting any accented text sent through the HMP path.
+      expect(keyName('á'), isNull);
+      expect(keyName('ñ'), isNull);
+      expect(keyName('€'), isNull);
+      expect(keyName('𝄞'), isNull);
     });
   });
 

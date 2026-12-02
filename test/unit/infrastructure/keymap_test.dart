@@ -62,6 +62,30 @@ void main() {
       }
     });
 
+    test('function keys F13..F24 map to consecutive keysyms', () {
+      // X11 continues the F-key block: F13 = F1 + 12 … F24 = F1 + 23.
+      // The map must cover the full documented F1–F24 range — an
+      // unmapped F-key has no character either, so rfbKeysymFor
+      // returns null and _onKeyEvent swallows the press entirely.
+      const fKeys = [
+        LogicalKeyboardKey.f13,
+        LogicalKeyboardKey.f14,
+        LogicalKeyboardKey.f15,
+        LogicalKeyboardKey.f16,
+        LogicalKeyboardKey.f17,
+        LogicalKeyboardKey.f18,
+        LogicalKeyboardKey.f19,
+        LogicalKeyboardKey.f20,
+        LogicalKeyboardKey.f21,
+        LogicalKeyboardKey.f22,
+        LogicalKeyboardKey.f23,
+        LogicalKeyboardKey.f24,
+      ];
+      for (var i = 0; i < fKeys.length; i++) {
+        expect(rfbKeysymFor(keyDown(fKeys[i])), Keysyms.f1 + 12 + i);
+      }
+    });
+
     test('modifiers map to left/right keysyms, AltGr to ISO_Level3', () {
       expect(
         rfbKeysymFor(keyDown(LogicalKeyboardKey.shiftLeft)),
@@ -220,6 +244,15 @@ void main() {
       );
     });
 
+    test('non-BMP characters keep the full code point', () {
+      // '𝄞' is U+1D11E — two UTF-16 units. codeUnitAt(0) would yield the
+      // high surrogate and send a garbage keysym to the guest.
+      expect(
+        rfbKeysymFor(keyDown(LogicalKeyboardKey.keyA, character: '𝄞')),
+        0x01000000 | 0x1D11E,
+      );
+    });
+
     test('null or control characters map to nothing useful', () {
       expect(rfbKeysymFor(keyDown(LogicalKeyboardKey.keyA)), isNull);
       expect(
@@ -258,6 +291,36 @@ void main() {
     test('release of an unheld key returns null', () {
       final tracker = RfbKeyTracker();
       expect(tracker.release(LogicalKeyboardKey.keyZ), isNull);
+    });
+  });
+
+  group('rfbTypedKeysym', () {
+    test('ASCII letters and digits map 1:1', () {
+      expect(rfbTypedKeysym(0x61), (0x61, false)); // 'a'
+      expect(rfbTypedKeysym(0x41), (0x41, true)); // 'A' needs shift
+      expect(rfbTypedKeysym(0x31), (0x31, false)); // '1'
+      expect(rfbTypedKeysym(0x20), (0x20, false)); // space
+    });
+
+    test('shifted punctuation asks for shift', () {
+      expect(rfbTypedKeysym(0x21), (0x21, true)); // '!'
+      expect(rfbTypedKeysym(0x3f), (0x3f, true)); // '?'
+      expect(rfbTypedKeysym(0x2c), (0x2c, false)); // ','
+    });
+
+    test('newline and tab map to enter/tab', () {
+      expect(rfbTypedKeysym(0x0a), (Keysyms.enter, false));
+      expect(rfbTypedKeysym(0x09), (Keysyms.tab, false));
+    });
+
+    test('non-BMP code points become UCS keysyms', () {
+      expect(rfbTypedKeysym(0x1F600), (0x01000000 | 0x1F600, false));
+    });
+
+    test('other C0 controls map to nothing', () {
+      expect(rfbTypedKeysym(0x01), isNull);
+      // DEL is a valid Latin-1 keysym — same as the pre-refactor path.
+      expect(rfbTypedKeysym(0x7f), (0x7f, false));
     });
   });
 }
