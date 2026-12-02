@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/features/catalog/domain/operating_system.dart';
@@ -14,8 +17,12 @@ import 'package:quickgui/features/activity/presentation/activity_page.dart';
 import 'package:quickgui/features/create/presentation/create_page.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/home/presentation/dashboard_page.dart';
+import 'package:quickgui/features/settings/infrastructure/app_autostart.dart';
 import 'package:quickgui/features/settings/presentation/settings_page.dart';
 import 'package:quickgui/features/settings/providers/profile_providers.dart';
+import 'package:quickgui/features/settings/providers/update_check_providers.dart';
+import 'package:quickgui/infrastructure/networking/quickgui_releases.dart';
+import 'package:quickgui/infrastructure/networking/update_install.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_config_editor.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
@@ -24,6 +31,7 @@ import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/dependency_warning.dart';
 
 import '../support/fakes/fake_backend_preflight.dart';
+import '../support/fakes/fake_file_picker.dart';
 import '../support/fakes/fake_host_probe.dart';
 import '../support/fakes/fake_preferences_repository.dart';
 import '../support/fakes/fake_process.dart';
@@ -76,6 +84,7 @@ void main() {
     Widget home, {
     List<OperatingSystem> catalogue = const [],
     bool fullPage = false,
+    List<Override> extraOverrides = const [],
   }) async {
     tester.view.physicalSize = const Size(1600, 1200);
     tester.view.devicePixelRatio = 1;
@@ -91,6 +100,7 @@ void main() {
           preferencesRepositoryProvider.overrideWithValue(preferences),
           osIconsProvider.overrideWithValue({}),
           osCatalogueProvider.overrideWithValue(Future.value(catalogue)),
+          ...extraOverrides,
         ],
         child: testApp(
           home: fullPage ? home : Scaffold(body: Row(children: [home])),
@@ -248,7 +258,11 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Download'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Could not write'), findsOneWidget);
-      expect(backend.quickgetCalls, isEmpty);
+      // --variants is a selector-open probe, not part of the download.
+      expect(
+        backend.quickgetCalls.where((c) => c.first != '--variants'),
+        isEmpty,
+      );
     });
 
     testWidgets('an unavailable image reports the backend check failure', (
@@ -264,7 +278,7 @@ void main() {
       await pick(tester);
       await tester.tap(find.widgetWithText(ElevatedButton, 'Download'));
       await tester.pumpAndSettle();
-      expect(backend.quickgetCalls, [
+      expect(backend.quickgetCalls.where((c) => c.first != '--variants'), [
         ['--check-json', 'ubuntu', '24.04'],
       ]);
       expect(find.textContaining('currently unavailable'), findsOneWidget);
@@ -283,7 +297,7 @@ void main() {
       // resources, straight into pre-flight and the customise dialog.
       await tester.tap(find.text('Ubuntu 24.04'));
       await tester.pumpAndSettle();
-      expect(backend.quickgetCalls, [
+      expect(backend.quickgetCalls.where((c) => c.first != '--variants'), [
         ['--check-json', 'ubuntu', '24.04'],
       ]);
       expect(find.text('Customise VM (optional)'), findsOneWidget);
@@ -409,6 +423,83 @@ void main() {
       expect(find.textContaining('4.9.7'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('a stored font scale outside the offered set cannot assert', (
+      tester,
+    ) async {
+      // An older build or hand-edited prefs may hold a functional
+      // value that is not one of the dropdown choices — the tile must
+      // surface it, not crash on "exactly one item".
+      preferences.store[prefFontScale] = 1.1;
+      await open(tester, const SettingsPage(), fullPage: true);
+      await tester.scrollUntilVisible(
+        find.textContaining('Scales all text'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.widgetWithText(DropdownMenuItem<double>, '110%'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'stored activity limits outside the offered sets cannot assert',
+      (tester) async {
+        preferences.store[prefActivityRetentionDays] = 45;
+        preferences.store[prefActivityMaxEntries] = 250;
+        await open(tester, const SettingsPage(), fullPage: true);
+        await tester.scrollUntilVisible(
+          find.text('Activity history retention'),
+          400,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.widgetWithText(DropdownMenuItem<int>, '45 days'),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.text('Activity history limit'),
+          400,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.widgetWithText(DropdownMenuItem<int>, '250'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('SettingsPage — backend compatibility', () {
+    // _checkBackendCompat awaits backendCapabilitiesProvider.future
+    // with no guard — a probe failure escapes as an unhandled async
+    // error instead of a snackbar.
+    testWidgets('a failed capabilities probe surfaces an error, not a crash', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        const SettingsPage(),
+        fullPage: true,
+        extraOverrides: [
+          backendCapabilitiesProvider.overrideWith(
+            (ref) async => throw StateError('backend gone'),
+          ),
+        ],
+      );
+      await tester.scrollUntilVisible(
+        find.text('Backend version'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Backend version'));
+      await flush(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
   });
 
   group('SettingsPage — profile picker (PLAT-06)', () {
@@ -473,7 +564,7 @@ void main() {
       await tester.pumpAndSettle();
       // The preview lists only Behaviour-scope settings — the VMs
       // refresh interval must not appear.
-      expect(find.textContaining('Notify when downloads finish'), findsWidgets);
+      expect(find.textContaining('Notify when a download ends'), findsWidgets);
       expect(find.textContaining('Confirm risky actions'), findsWidgets);
       expect(find.textContaining('Refresh interval'), findsNothing);
       await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
@@ -482,7 +573,7 @@ void main() {
         tester.element(find.byType(SettingsPage)),
       );
       final prefs = container.read(uiPreferencesProvider);
-      expect(prefs.notifyOnComplete, isTrue);
+      expect(prefs.notifyOnDownloadEnd, isTrue);
       expect(prefs.confirmRiskyActions, isTrue);
       // Untouched scope keeps its non-default value.
       expect(prefs.refreshIntervalSeconds, 30);
@@ -810,5 +901,287 @@ void main() {
       expect(File(confPath).readAsStringSync(), contains('ram="2G"'));
       expect(tester.takeException(), isNull);
     });
+
+    // bash identifiers cannot contain '-': the store's saveRaw rejects
+    // `my-key=` lines, so the editor must flag them up front instead
+    // of letting Save hit an uncaught VmConfigWriteException.
+    testWidgets('a dash in a key is rejected before saveRaw throws', (
+      tester,
+    ) async {
+      final confPath = '${directory.path}/linux-test.conf';
+      File(confPath).writeAsStringSync(minimalVmConf());
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => VmConfigEditorDialog(
+                vmName: 'linux-test',
+                confPath: confPath,
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      for (var i = 0; i < 6; i++) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      await flush(tester);
+      await tester.enterText(
+        find.byType(TextField).first,
+        minimalVmConf(rawLines: ['my-key="v"']),
+      );
+      await tester.tap(find.text('Save'));
+      await flush(tester);
+      expect(find.textContaining('expected key="value"'), findsWidgets);
+      expect(File(confPath).readAsStringSync(), isNot(contains('my-key')));
+      expect(tester.takeException(), isNull);
+    });
+
+    // Choosing 'Save' in the discard-changes prompt runs _save() — when
+    // that save is refused (malformed lines), the pop guard must stay
+    // armed or the next close silently drops the edits.
+    testWidgets('a refused save-from-close keeps the dirty guard armed', (
+      tester,
+    ) async {
+      final confPath = '${directory.path}/linux-test.conf';
+      File(confPath).writeAsStringSync(minimalVmConf());
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => VmConfigEditorDialog(
+                vmName: 'linux-test',
+                confPath: confPath,
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      for (var i = 0; i < 6; i++) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      await flush(tester);
+      // Dirty AND unsavable: 'bogus line' fails key="value" validation.
+      await tester.enterText(
+        find.byType(TextField).first,
+        minimalVmConf(rawLines: ['bogus line']),
+      );
+      await flush(tester);
+      await tester.tap(find.text('Cancel'));
+      await flush(tester);
+      expect(find.text('Discard unsaved changes?'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Save'),
+        ),
+      );
+      await flush(tester);
+      // The save was refused — the editor stays open showing the error.
+      expect(find.text('Edit VM: linux-test'), findsOneWidget);
+      // A second close attempt must re-prompt, not pop silently.
+      await tester.tap(find.text('Cancel'));
+      await flush(tester);
+      expect(find.text('Discard unsaved changes?'), findsOneWidget);
+      expect(find.text('Edit VM: linux-test'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
+
+  group('SettingsPage — async dispose gaps', () {
+    late ValueNotifier<bool> showPage;
+
+    /// Pumps the page inside a ProviderScope whose home can be swapped
+    /// out without disposing the container — models navigating away
+    /// while a native picker / file write is still in flight.
+    Future<ProviderContainer> openSwitchable(
+      WidgetTester tester,
+      Widget page,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      showPage = ValueNotifier(true);
+      addTearDown(showPage.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            backendProvider.overrideWithValue(backend),
+            hostProbeProvider.overrideWithValue(host),
+            backendPreflightProbeProvider.overrideWithValue(
+              FakeBackendPreflightProbe(),
+            ),
+            preferencesRepositoryProvider.overrideWithValue(preferences),
+            osIconsProvider.overrideWithValue({}),
+            osCatalogueProvider.overrideWithValue(
+              Future.value(const <OperatingSystem>[]),
+            ),
+          ],
+          child: ValueListenableBuilder<bool>(
+            valueListenable: showPage,
+            builder: (context, visible, _) =>
+                testApp(home: visible ? page : const SizedBox()),
+          ),
+        ),
+      );
+      await flush(tester);
+      return ProviderScope.containerOf(
+        tester.element(find.byType(SettingsPage)),
+      );
+    }
+
+    testWidgets('working-directory picker resolving after unmount still '
+        'applies the directory', (tester) async {
+      final prior = FilePickerPlatform.instance;
+      final picker = FakeFilePicker()..directoryGate = Completer<String?>();
+      FilePickerPlatform.instance = picker;
+      addTearDown(() => FilePickerPlatform.instance = prior);
+      final target = Directory.systemTemp.createTempSync('qg-wd-');
+      addTearDown(() => target.deleteSync(recursive: true));
+
+      final container = await openSwitchable(tester, const SettingsPage());
+      await tester.scrollUntilVisible(
+        find.text('Working directory'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Working directory'),
+          matching: find.byType(TextButton),
+        ),
+      );
+      await tester.pump();
+      // Navigate away while the native picker is still in flight.
+      showPage.value = false;
+      await tester.pump();
+      picker.directoryGate!.complete(target.path);
+      await tester.pump();
+      await flush(tester);
+      // The picked directory is still applied — the write is app-scoped.
+      expect(container.read(workingDirectoryProvider), target.path);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('autostart toggle resolving after unmount does not crash', (
+      tester,
+    ) async {
+      final autostartHome = Directory.systemTemp.createTempSync('qg-auto-');
+      addTearDown(() => autostartHome.deleteSync(recursive: true));
+      final autostart = _GatedAutostart(autostartHome.path);
+      await openSwitchable(tester, SettingsPage(autostart: autostart));
+      await tester.scrollUntilVisible(
+        find.text('Launch Quickgui at login'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(SwitchListTile, 'Launch Quickgui at login'),
+          matching: find.byType(Switch),
+        ),
+      );
+      await tester.pump();
+      // Navigate away while the desktop-file write is still in flight.
+      showPage.value = false;
+      await tester.pump();
+      autostart.gate.complete();
+      await tester.pump();
+      await flush(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('restore-defaults loop resolving after unmount cannot '
+        'throw on the activity notifier read', (tester) async {
+      // Two non-default prefs put a plain apply before the retention
+      // applies — the first parks on the repo gate while the page
+      // unmounts, so the retention closure's ref.read runs disposed.
+      preferences.store[prefVmDefaultRam] = '8G';
+      preferences.store[prefActivityRetentionDays] = 7;
+      await openSwitchable(tester, const SettingsPage());
+      await tester.tap(find.byTooltip('Restore defaults'));
+      await tester.pumpAndSettle();
+      preferences.setGate = Completer<void>();
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      // Navigate away while the first apply's prefs write is in flight.
+      showPage.value = false;
+      await tester.pump();
+      preferences.setGate!.complete();
+      await flush(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('update download picker resolving after dialog dismiss '
+        'does not crash', (tester) async {
+      final picker = FakeFilePicker()..directoryGate = Completer<String?>();
+      final prior = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = picker;
+      addTearDown(() => FilePickerPlatform.instance = prior);
+      await open(
+        tester,
+        const SettingsPage(),
+        fullPage: true,
+        extraOverrides: [
+          latestReleaseProvider.overrideWithValue(
+            ({bool includePrerelease = false}) async => (
+              version: '9.9.9',
+              errorKind: null,
+              errorDetail: null,
+              notes: '',
+              assets: const <ReleaseAsset>[
+                (
+                  name: 'quickgui-9.9.9-x86_64.appimage',
+                  url: 'https://example.com/qg.appimage',
+                  size: 0,
+                ),
+              ],
+              prerelease: false,
+            ),
+          ),
+          installChannelProvider.overrideWithValue(InstallChannel.appimage),
+        ],
+      );
+      await tester.scrollUntilVisible(
+        find.text('Check for updates'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Check for updates'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download update'));
+      await tester.pump();
+      // Dismiss the dialog while the native folder picker is in flight.
+      await tester.tap(find.text('Dismiss'));
+      await tester.pumpAndSettle();
+      picker.directoryGate!.complete('/tmp');
+      await flush(tester);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+/// Autostart backend whose setEnabled stays in flight until released —
+/// models the desktop-file write resolving after the page unmounts.
+class _GatedAutostart extends AppAutostart {
+  _GatedAutostart(String home) : super(home: home);
+
+  final gate = Completer<void>();
+
+  @override
+  Future<void> setEnabled(bool value) => gate.future;
 }

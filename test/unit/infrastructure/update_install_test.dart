@@ -223,6 +223,106 @@ void main() {
       expect(await run(goodBytes, status: 503), 'http');
     });
 
+    test('closes the http client on an early non-200 return', () async {
+      // The 'http' early return must still release the client — an
+      // unclosed HttpClient pins its idle keep-alive sockets.
+      _FakeDlClient? made;
+      final r = await HttpOverrides.runZoned(
+        () => downloadReleaseAsset(
+          asset,
+          '${tmp.path}/q.deb',
+          InstallChannel.deb,
+        ),
+        createHttpClient: (_) => made = _FakeDlClient(goodBytes, 503),
+      );
+      expect(r, 'http');
+      expect(made!.closed, isTrue);
+    });
+
+    test('closes the http client when the body stream errors', () async {
+      // A mid-stream reset previously left both the IOSink and the
+      // client unclosed.
+      _FakeDlClient? made;
+      final r = await HttpOverrides.runZoned(
+        () => downloadReleaseAsset(
+          asset,
+          '${tmp.path}/q.deb',
+          InstallChannel.deb,
+        ),
+        createHttpClient: (_) => made = _FakeDlClient(
+          goodBytes,
+          200,
+          stream: Stream<List<int>>.error(
+            const SocketException('reset by peer'),
+          ),
+        ),
+      );
+      expect(r, 'connection');
+      expect(made!.closed, isTrue);
+      expect(File('${tmp.path}/q.deb.part').existsSync(), isFalse);
+    });
+
+    test('empty download with unknown size degrades to mismatch', () async {
+      // asset.size == 0 (manifest without a size) skips the size check;
+      // a 0-byte partial then reaches the magic read with an empty
+      // stream — .first on it must not throw, the verdict is mismatch.
+      const noSize = (name: 'q-1.0-linux.deb', url: 'https://x/q.deb', size: 0);
+      expect(
+        await HttpOverrides.runZoned(
+          () => downloadReleaseAsset(
+            noSize,
+            '${tmp.path}/q.deb',
+            InstallChannel.deb,
+          ),
+          createHttpClient: (_) => _FakeDlClient(const [], 200),
+        ),
+        'mismatch',
+      );
+      expect(File('${tmp.path}/q.deb.part').existsSync(), isFalse);
+    });
+
+    test('empty download with sha also degrades to mismatch', () async {
+      // The sha check runs before the magic read — a 0-byte partial
+      // emits no digest chunk and `.first` must not throw; the verdict
+      // is mismatch, not io (a corrupt download is not a disk error).
+      const noSize = (name: 'q-1.0-linux.deb', url: 'https://x/q.deb', size: 0);
+      expect(
+        await HttpOverrides.runZoned(
+          () => downloadReleaseAsset(
+            noSize,
+            '${tmp.path}/q.deb',
+            InstallChannel.deb,
+            expectedSha256: '0' * 64,
+          ),
+          createHttpClient: (_) => _FakeDlClient(const [], 200),
+        ),
+        'mismatch',
+      );
+      expect(File('${tmp.path}/q.deb.part').existsSync(), isFalse);
+    });
+
+    test('a stalled body times out instead of hanging', () async {
+      // Headers arrive, one chunk lands, then the peer goes silent —
+      // the body read must be bounded or the update hangs forever.
+      final pending = StreamController<List<int>>();
+      addTearDown(pending.close);
+      pending.add(utf8.encode('partial'));
+      _FakeDlClient? made;
+      final r = await HttpOverrides.runZoned(
+        () => downloadReleaseAsset(
+          asset,
+          '${tmp.path}/q.deb',
+          InstallChannel.deb,
+          idleTimeout: const Duration(milliseconds: 200),
+        ).timeout(const Duration(seconds: 10)),
+        createHttpClient: (_) =>
+            made = _FakeDlClient(const [], 200, stream: pending.stream),
+      );
+      expect(r, 'connection');
+      expect(made!.closed, isTrue);
+      expect(File('${tmp.path}/q.deb.part').existsSync(), isFalse);
+    });
+
     test('sha256 match verifies; mismatch discards the partial', () async {
       final digest = sha256.convert(goodBytes).toString();
       expect(await run(goodBytes, sha: digest), isNull);
@@ -251,32 +351,54 @@ void main() {
       expect(sums.sums['q-1.0-linux.deb'], 'a' * 64);
       expect(sums.sums['q-1.0-linux.zip'], 'b' * 64);
     });
+
+    test('a stalled manifest body degrades instead of hanging', () async {
+      // Same stalled-peer shape as the asset download: the manifest
+      // fetch must degrade to size+magic, not pend forever.
+      final pending = StreamController<List<int>>();
+      addTearDown(pending.close);
+      pending.add(utf8.encode('partial'));
+      final sums = await HttpOverrides.runZoned(
+        () => fetchReleaseChecksums(
+          const [(name: 'SHA256SUMS', url: 'https://x/S', size: 0)],
+          idleTimeout: const Duration(milliseconds: 200),
+        ).timeout(const Duration(seconds: 10)),
+        createHttpClient: (_) =>
+            _FakeDlClient(const [], 200, stream: pending.stream),
+      );
+      expect(sums.sums, isEmpty);
+      expect(sums.signed, isFalse);
+    });
   });
 }
 
 class _FakeDlClient extends Fake implements HttpClient {
-  _FakeDlClient(this._bytes, this._status);
+  _FakeDlClient(this._bytes, this._status, {this._stream});
   final List<int> _bytes;
   final int _status;
+  final Stream<List<int>>? _stream;
+  bool closed = false;
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async =>
-      _FakeDlRequest(_bytes, _status);
+      _FakeDlRequest(_bytes, _status, stream: _stream);
 
   @override
-  void close({bool force = false}) {}
+  void close({bool force = false}) => closed = true;
 }
 
 class _FakeDlRequest extends Fake implements HttpClientRequest {
-  _FakeDlRequest(this._bytes, this._status);
+  _FakeDlRequest(this._bytes, this._status, {this._stream});
   final List<int> _bytes;
   final int _status;
+  final Stream<List<int>>? _stream;
 
   @override
   final HttpHeaders headers = _FakeDlHeaders();
 
   @override
-  Future<HttpClientResponse> close() async => _FakeDlResponse(_bytes, _status);
+  Future<HttpClientResponse> close() async =>
+      _FakeDlResponse(_bytes, _status, stream: _stream);
 }
 
 class _FakeDlHeaders extends Fake implements HttpHeaders {
@@ -285,8 +407,8 @@ class _FakeDlHeaders extends Fake implements HttpHeaders {
 }
 
 class _FakeDlResponse extends Fake implements HttpClientResponse {
-  _FakeDlResponse(List<int> bytes, this.statusCode)
-    : _stream = Stream.value(bytes);
+  _FakeDlResponse(List<int> bytes, this.statusCode, {Stream<List<int>>? stream})
+    : _stream = stream ?? Stream.value(bytes);
   final Stream<List<int>> _stream;
 
   @override
@@ -308,6 +430,12 @@ class _FakeDlResponse extends Fake implements HttpClientResponse {
   @override
   Stream<S> transform<S>(StreamTransformer<List<int>, S> streamTransformer) =>
       _stream.transform(streamTransformer);
+
+  @override
+  Stream<List<int>> timeout(
+    Duration timeLimit, {
+    void Function(EventSink<List<int>> sink)? onTimeout,
+  }) => _stream.timeout(timeLimit, onTimeout: onTimeout);
 
   @override
   Future<S> fold<S>(

@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:clock/clock.dart';
+
 import 'dart:io';
 
 import 'package:quickgui/core/constants/preference_keys.dart';
@@ -15,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:quickgui/app/app_version.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/features/settings/providers/profile_providers.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
@@ -43,14 +47,19 @@ import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 import 'package:quickgui/features/automation/domain/dev_purposes.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/shared/providers/secret_store_provider.dart';
 import 'package:quickgui/features/machines/presentation/shared/pool_manager_dialog.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/components/atoms/section_header.dart';
 import 'package:quickgui/shared/widgets/shortcuts_dialog.dart';
+import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
 part 'settings_panels.dart';
+part 'settings_sections.dart';
 part 'settings_report.dart';
 part 'settings_updates.dart';
 
@@ -58,7 +67,11 @@ part 'settings_updates.dart';
 /// behaviour (refresh interval, preferred viewer, notifications,
 /// confirmations, advanced configuration mode).
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.autostart});
+
+  /// PLAT-03: autostart backend — injectable so tests can gate the
+  /// async toggle without touching the real `~/.config/autostart`.
+  final AppAutostart? autostart;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
@@ -95,7 +108,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   /// PLAT-03: freedesktop autostart entry — the file's existence is
   /// the truth, refreshed each build cheaply (one stat call).
-  bool get _autostartOn => const AppAutostart().isEnabled;
+  AppAutostart get _autostart => widget.autostart ?? const AppAutostart();
+  bool get _autostartOn => _autostart.isEnabled;
 
   /// Remote-management settings: the quickemu-api endpoint on another
   /// host plus the bearer token. Saving re-probes the service so the
@@ -174,7 +188,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       for (final p in devPurposes)
         for (final v in p.needsEnv) (v, p.id),
     }.toList()..sort((a, b) => a.$1.compareTo(b.$1));
-    final store = SecretStore();
+    final store = ref.read(secretStoreProvider);
     final configured = <String, bool>{
       for (final (v, _) in vars)
         v: await store
@@ -193,63 +207,64 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           title: Text(ctx.t('AI CLI API keys')),
           content: SizedBox(
             width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  backend == SecretBackend.keyring
-                      ? ctx.t(
-                          'Stored in the system keyring — injected into provision runs that declare the variable.',
-                        )
-                      : backend == SecretBackend.file
-                      ? ctx.t(
-                          'Stored in the encrypted local vault — injected into provision runs that declare the variable.',
-                        )
-                      : ctx.t(
-                          'No keyring or encrypted vault available — keys cannot be saved on this host.',
-                        ),
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                for (final (v, label) in vars)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: controllers[v],
-                            obscureText: true,
-                            enabled: backend != SecretBackend.none,
-                            decoration: InputDecoration(
-                              labelText: label,
-                              hintText: v,
-                              helperText: cleared.contains(v)
-                                  ? ctx.t('Will be removed')
-                                  : (configured[v] ?? false)
-                                  ? ctx.t('Configured — type to replace')
-                                  : ctx.t('Not set'),
+            // ~25 key rows exceed any normal dialog height — the list
+            // must scroll rather than overflow the flex.
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    backend == SecretBackend.keyring
+                        ? ctx.t(
+                            'Stored in the system keyring — injected into provision runs that declare the variable.',
+                          )
+                        : backend == SecretBackend.file
+                        ? ctx.t(
+                            'Stored in the encrypted local vault — injected into provision runs that declare the variable.',
+                          )
+                        : ctx.t(
+                            'No keyring or encrypted vault available — keys cannot be saved on this host.',
+                          ),
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  for (final (v, label) in vars)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: controllers[v],
+                              obscureText: true,
+                              enabled: backend != SecretBackend.none,
+                              decoration: InputDecoration(
+                                labelText: label,
+                                hintText: v,
+                                helperText: cleared.contains(v)
+                                    ? ctx.t('Will be removed')
+                                    : (configured[v] ?? false)
+                                    ? ctx.t('Configured — type to replace')
+                                    : ctx.t('Not set'),
+                              ),
                             ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: ctx.t('Clear'),
-                          icon: Icon(
-                            Icons.delete_outline,
-                            semanticLabel: ctx.t('Clear'),
+                          LabeledIconButton(
+                            icon: Icons.delete_outline,
+                            label: ctx.t('Clear'),
+                            onPressed: backend == SecretBackend.none
+                                ? null
+                                : () => setState(() {
+                                    controllers[v]!.clear();
+                                    cleared.add(v);
+                                  }),
                           ),
-                          onPressed: backend == SecretBackend.none
-                              ? null
-                              : () => setState(() {
-                                  controllers[v]!.clear();
-                                  cleared.add(v);
-                                }),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -345,616 +360,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     super.dispose();
   }
 
-  (String, List<(String, Widget)>) _appearanceSection() {
-    final settings = ref.watch(settingsProvider);
-    final settingsCtl = ref.read(settingsProvider.notifier);
-    return (
-      context.t('Appearance'),
-      [
-        (
-          'dark mode theme appearance',
-          SwitchListTile(
-            title: Text(context.t('Use dark mode')),
-            subtitle: Text(context.t('Applies immediately')),
-            value: settings.darkMode,
-            onChanged: (v) => settingsCtl.setDarkMode(enabled: v),
-          ),
-        ),
-        (
-          'language locale idioma',
-          ListTile(
-            title: Text(context.t('Language')),
-            subtitle: Text(context.t('Applies immediately')),
-            trailing: DropdownButton<String>(
-              value: settings.locale,
-              items: supportedLocales
-                  .map(
-                    (e) => DropdownMenuItem(
-                      value: e,
-                      // I18N-001: community catalogs only cover the
-                      // legacy base-UI subset — label them honestly
-                      // instead of implying full support.
-                      child: _boundedText(
-                        localeTier(e) == LocaleTier.stable
-                            ? (localeNames[e] ?? e)
-                            : '${localeNames[e] ?? e} '
-                                  '(${context.t('experimental')})',
-                      ),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) settingsCtl.setLocale(v);
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  (String, List<(String, Widget)>) _vmsSection() {
-    final prefs = ref.watch(uiPreferencesProvider);
-    final prefsCtl = ref.read(uiPreferencesProvider.notifier);
-    final workingDir = ref.watch(workingDirectoryProvider);
-    final profileNames = ref.watch(profileProvider);
-    return (
-      context.t('Virtual machines'),
-      [
-        (
-          'profile user account switch profiles',
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: Text(context.t('Profile')),
-            subtitle: Text(
-              profileNames.active == null
-                  ? context.t(
-                      'default — separate preferences and secrets per profile',
-                    )
-                  : '${profileNames.active} — ${context.t('separate preferences and secrets')}',
-            ),
-            onTap: () => _showProfilePicker(context),
-          ),
-        ),
-        (
-          'working directory folder path machines',
-          ListTile(
-            title: Text(context.t('Working directory')),
-            subtitle: Text(
-              '$workingDir — ${context.t('Applies to new machines and scans')}',
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                final folder = await FilePicker.getDirectoryPath(
-                  dialogTitle: context.t('Pick a folder'),
-                );
-                if (folder != null && folder.isNotEmpty) {
-                  await ref.read(workingDirectoryProvider.notifier).set(folder);
-                }
-              },
-              child: Text(context.t('Change')),
-            ),
-          ),
-        ),
-        (
-          'storage pools library directories machines',
-          ListTile(
-            title: Text(context.t('Storage pools')),
-            subtitle: Text(
-              context.t(
-                'Library directories scanned for machines — extra '
-                'pools plus the working directory.',
-              ),
-            ),
-            trailing: TextButton(
-              onPressed: () => PoolManagerDialog.show(context),
-              child: Text(context.t('Manage')),
-            ),
-          ),
-        ),
-        (
-          'default ram memory new machines',
-          ListTile(
-            title: Text(context.t('Default memory')),
-            subtitle: Text(
-              context.t('Applies to new machines without a profile value'),
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                final v = await showValidatedTextDialog<SizeError>(
-                  context: context,
-                  title: context.t('Default memory'),
-                  label: context.t('RAM (e.g. 4G)'),
-                  confirmLabel: context.t('Save'),
-                  initialValue: prefs.vmDefaultRam,
-                  dirty: SizeInput.dirty,
-                  message: (context, e) => context.sizeError(e),
-                );
-                if (v == null) return;
-                await prefsCtl.setVmDefaultRam(v);
-              },
-              child: Text(
-                prefs.vmDefaultRam.isEmpty
-                    ? context.t('Auto')
-                    : prefs.vmDefaultRam,
-              ),
-            ),
-          ),
-        ),
-        (
-          'default cpu cores vcpu new machines',
-          ListTile(
-            title: Text(context.t('Default CPU cores')),
-            subtitle: Text(
-              context.t('Applies to new machines without a profile value'),
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                final v = await showValidatedTextDialog<CpuCoresError>(
-                  context: context,
-                  title: context.t('Default CPU cores'),
-                  label: context.t('Cores'),
-                  confirmLabel: context.t('Save'),
-                  initialValue: prefs.vmDefaultCpuCores,
-                  dirty: CpuCoresInput.dirty,
-                  message: (context, e) => context.cpuCoresError(e),
-                );
-                if (v == null) return;
-                await prefsCtl.setVmDefaultCpuCores(v);
-              },
-              child: Text(
-                prefs.vmDefaultCpuCores.isEmpty
-                    ? context.t('Auto')
-                    : prefs.vmDefaultCpuCores,
-              ),
-            ),
-          ),
-        ),
-        (
-          'default disk size new machines',
-          ListTile(
-            title: Text(context.t('Default disk size')),
-            subtitle: Text(
-              context.t('Applies to new machines without a profile value'),
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                final v = await showValidatedTextDialog<SizeError>(
-                  context: context,
-                  title: context.t('Default disk size'),
-                  label: context.t('Disk (e.g. 64G)'),
-                  confirmLabel: context.t('Save'),
-                  initialValue: prefs.vmDefaultDiskSize,
-                  dirty: SizeInput.dirty,
-                  message: (context, e) => context.sizeError(e),
-                );
-                if (v == null) return;
-                await prefsCtl.setVmDefaultDiskSize(v);
-              },
-              child: Text(
-                prefs.vmDefaultDiskSize.isEmpty
-                    ? context.t('Auto')
-                    : prefs.vmDefaultDiskSize,
-              ),
-            ),
-          ),
-        ),
-        (
-          'live thumbnails screenshots machine list',
-          ListTile(
-            title: Text(context.t('Live thumbnails')),
-            subtitle: Text(
-              context.t(
-                'Console preview in the machine list (refreshed while running)',
-              ),
-            ),
-            trailing: Switch(
-              value: prefs.liveThumbnails,
-              onChanged: prefsCtl.setLiveThumbnails,
-            ),
-          ),
-        ),
-        (
-          'refresh interval update frequency poll',
-          ListTile(
-            title: Text(context.t('Refresh interval')),
-            subtitle: Text(
-              context.t(
-                'How often the machine list is updated — applies immediately',
-              ),
-            ),
-            trailing: DropdownButton<int>(
-              value: prefs.refreshIntervalSeconds,
-              items: [
-                for (final s in const [2, 5, 10, 30])
-                  DropdownMenuItem(value: s, child: Text('$s s')),
-              ],
-              onChanged: (v) {
-                if (v != null) prefsCtl.setRefreshIntervalSeconds(v);
-              },
-            ),
-          ),
-        ),
-        (
-          'idle pause suspend inactivity automatic battery',
-          ListTile(
-            title: Text(context.t('Auto-pause idle machines')),
-            subtitle: Text(
-              context.t(
-                'Pauses running machines after this many minutes below ~1% CPU — Disabled by default',
-              ),
-            ),
-            trailing: DropdownButton<int>(
-              value: prefs.idlePauseMinutes,
-              items: [
-                for (final (v, label) in [
-                  (0, context.t('Disabled')),
-                  (15, '15 min'),
-                  (30, '30 min'),
-                  (60, '60 min'),
-                ])
-                  DropdownMenuItem(value: v, child: _boundedText(label)),
-              ],
-              onChanged: (v) {
-                if (v != null) prefsCtl.setIdlePauseMinutes(v);
-              },
-            ),
-          ),
-        ),
-        (
-          'text font size scale accessibility zoom',
-          ListTile(
-            title: Text(context.t('Text scale')),
-            subtitle: Text(
-              context.t('Scales all text in the app — applies immediately'),
-            ),
-            trailing: DropdownButton<double>(
-              value: prefs.fontScale,
-              items: [
-                for (final (v, label) in [
-                  (0.8, '80%'),
-                  (1.0, '100%'),
-                  (1.25, '125%'),
-                  (1.5, '150%'),
-                  (2.0, '200%'),
-                ])
-                  DropdownMenuItem(value: v, child: _boundedText(label)),
-              ],
-              onChanged: (v) {
-                if (v != null) prefsCtl.setFontScale(v);
-              },
-            ),
-          ),
-        ),
-        (
-          'contrast accessibility vision dark theme',
-          SwitchListTile(
-            title: Text(context.t('High contrast theme')),
-            subtitle: Text(context.t('Black/white colours for low vision')),
-            value: prefs.highContrast,
-            onChanged: prefsCtl.setHighContrast,
-          ),
-        ),
-        (
-          'preferred display viewer spicy remote-viewer console',
-          ListTile(
-            title: Text(context.t('Preferred display viewer')),
-            subtitle: Text(
-              context.t(
-                'Used to open the console of running machines — applies on next connect',
-              ),
-            ),
-            trailing: DropdownButton<String>(
-              value: prefs.preferredViewer,
-              items: [
-                for (final (v, label) in [
-                  ('', context.t('Automatic')),
-                  ('spicy', 'spicy'),
-                  ('remote-viewer', 'remote-viewer'),
-                  ('none', 'none'),
-                ])
-                  DropdownMenuItem(value: v, child: _boundedText(label)),
-              ],
-              onChanged: (v) {
-                if (v != null) prefsCtl.setPreferredViewer(v);
-              },
-            ),
-          ),
-        ),
-        (
-          'advanced configuration keys expert',
-          SwitchListTile(
-            title: Text(context.t('Advanced configuration mode')),
-            subtitle: Text(
-              context.t(
-                'Show every configuration key in the VM settings page — applies on next open',
-              ),
-            ),
-            value: prefs.advancedConfig,
-            onChanged: prefsCtl.setAdvancedConfig,
-          ),
-        ),
-      ],
-    );
-  }
-
-  (String, List<(String, Widget)>) _quickemuSection() {
-    return (
-      context.t('Quickemu'),
-      [
-        (
-          'backend version quickemu installation compatibility',
-          ListTile(
-            leading: const Icon(Icons.terminal),
-            title: Text(context.t('Backend version')),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.t(
-                    'Detected Quickemu installation — tap to check compatibility',
-                  ),
-                ),
-                if (_lastCompatCheck != null)
-                  Text(
-                    _lastCompatCheck!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-              ],
-            ),
-            trailing: ref
-                .watch(backendVersionProvider)
-                .when(
-                  data: (v) => Text(v.isEmpty ? context.t('Not found') : v),
-                  loading: () => const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  error: (_, _) => Text(context.t('Unknown')),
-                ),
-            onTap: _checkBackendCompat,
-          ),
-        ),
-        (
-          'remote api endpoint host token daemon machine virt-manager',
-          ListTile(
-            leading: const Icon(Icons.cloud_outlined),
-            title: Text(context.t('Remote API')),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.t(
-                    'Manage VMs on another host via quickemu-api — endpoint and token',
-                  ),
-                ),
-                ref
-                    .watch(apiServiceProvider)
-                    .when(
-                      data: (d) => Text(
-                        d.probe.detail,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: switch (d.probe.status) {
-                            ApiServiceStatus.ready => Colors.green,
-                            ApiServiceStatus.unavailable => Theme.of(
-                              context,
-                            ).disabledColor,
-                            _ => Colors.orange,
-                          },
-                        ),
-                      ),
-                      loading: () => const SizedBox.shrink(),
-                      error: (_, _) => const SizedBox.shrink(),
-                    ),
-              ],
-            ),
-            onTap: _editRemoteApi,
-          ),
-        ),
-        (
-          'ai cli api keys gemini claude devin secrets provision guest tools',
-          ListTile(
-            leading: const Icon(Icons.key_outlined),
-            title: Text(context.t('AI CLI API keys')),
-            subtitle: Text(
-              context.t(
-                'Gemini, Claude and Devin keys — stored in the keyring and injected into provision runs that declare them',
-              ),
-            ),
-            onTap: _editCliApiKeys,
-          ),
-        ),
-        (
-          'managed networks qenet hostonly dhcp subnet',
-          ListTile(
-            leading: const Icon(Icons.hub_outlined),
-            title: Text(context.t('Managed networks')),
-            subtitle: Text(
-              context.t(
-                'Private host-only networks with DHCP (qenet) — create, destroy and health check',
-              ),
-            ),
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (_) => const ManagedNetworksDialog(),
-            ),
-          ),
-        ),
-        (
-          'diagnostics integration tools compatibility',
-          ListTile(
-            leading: const Icon(Icons.handyman_outlined),
-            title: Text(context.t('Diagnostics')),
-            // User-facing wording, not internal jargon (QGUI-SET-001).
-            subtitle: Text(
-              context.t(
-                'Quickemu integration, required tools and compatibility status',
-              ),
-            ),
-            onTap: () => context.go('/diagnostics'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  (String, List<(String, Widget)>) _behaviourSection() {
-    final prefs = ref.watch(uiPreferencesProvider);
-    final prefsCtl = ref.read(uiPreferencesProvider.notifier);
-    return (
-      context.t('Behaviour'),
-      [
-        (
-          'notify downloads finish notification',
-          SwitchListTile(
-            title: Text(context.t('Notify when downloads finish')),
-            subtitle: Text(context.t('Applies immediately')),
-            value: prefs.notifyOnComplete,
-            onChanged: prefsCtl.setNotifyOnComplete,
-          ),
-        ),
-        (
-          'autostart launch login boot startup session',
-          SwitchListTile(
-            title: Text(context.t('Launch Quickgui at login')),
-            subtitle: Text(
-              context.t('Adds an autostart entry for the current user'),
-            ),
-            value: _autostartOn,
-            onChanged: (v) async {
-              await const AppAutostart().setEnabled(v);
-              setState(() {});
-            },
-          ),
-        ),
-        (
-          'confirm risky actions delete stop reset',
-          SwitchListTile(
-            title: Text(context.t('Confirm risky actions')),
-            subtitle: Text(
-              context.t(
-                'Ask before resetting machines, forcing stops or applying snapshots. Deleting always asks.',
-              ),
-            ),
-            value: prefs.confirmRiskyActions,
-            onChanged: prefsCtl.setConfirmRiskyActions,
-          ),
-        ),
-        (
-          'activity history retention operations log keep',
-          ListTile(
-            title: Text(context.t('Activity history retention')),
-            subtitle: Text(
-              context.t(
-                'Finished operations older than this are removed — including unresolved failures',
-              ),
-            ),
-            trailing: DropdownButton<int>(
-              value: prefs.activityRetentionDays,
-              items: [
-                for (final (v, label) in [
-                  (0, context.t('Until cleared')),
-                  (7, '7 days'),
-                  (30, '30 days'),
-                  (90, '90 days'),
-                ])
-                  DropdownMenuItem(value: v, child: _boundedText(label)),
-              ],
-              onChanged: (v) {
-                if (v == null) return;
-                prefsCtl.setActivityRetentionDays(v);
-                ref
-                    .read(activityProvider.notifier)
-                    .configureRetention(
-                      days: v,
-                      maxEntries: prefs.activityMaxEntries,
-                    );
-              },
-            ),
-          ),
-        ),
-        (
-          'activity history limit entries maximum',
-          ListTile(
-            title: Text(context.t('Activity history limit')),
-            subtitle: Text(
-              context.t('Maximum finished operations kept in history'),
-            ),
-            trailing: DropdownButton<int>(
-              value: prefs.activityMaxEntries,
-              items: [
-                for (final v in const [50, 100, 200, 500])
-                  DropdownMenuItem(value: v, child: Text('$v')),
-              ],
-              onChanged: (v) {
-                if (v == null) return;
-                prefsCtl.setActivityMaxEntries(v);
-                ref
-                    .read(activityProvider.notifier)
-                    .configureRetention(
-                      days: prefs.activityRetentionDays,
-                      maxEntries: v,
-                    );
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  (String, List<(String, Widget)>) _aboutSection() {
-    return (
-      context.t('About'),
-      [
-        (
-          'quickgui version about',
-          ListTile(
-            title: const Text('Quickgui'),
-            subtitle: Text(
-              context.t(
-                'Version {0} — Powered by Quickemu',
-                args: [
-                  AppVersion.packageInfo?.version ??
-                      ref.read(hostProbeProvider).appVersion,
-                ],
-              ),
-            ),
-          ),
-        ),
-        (
-          'check updates release upgrade',
-          ListTile(
-            leading: const Icon(Icons.system_update),
-            title: Text(context.t('Check for updates')),
-            subtitle: _lastUpdateCheck == null ? null : Text(_lastUpdateCheck!),
-            onTap: _checkUpdates,
-          ),
-        ),
-        (
-          'quickemu report system diagnostics',
-          ListTile(
-            leading: const Icon(Icons.monitor_heart),
-            title: Text(context.t('Quickemu report')),
-            onTap: _showReport,
-          ),
-        ),
-        (
-          'keyboard shortcuts hotkeys',
-          ListTile(
-            leading: const Icon(Icons.keyboard),
-            title: Text(context.t('Keyboard shortcuts')),
-            onTap: () => ShortcutsDialog.show(context),
-          ),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
@@ -981,12 +386,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         actions: [
           // SET-101: granular restore — a preview lists exactly which
           // settings differ from defaults before anything is reset.
-          IconButton(
-            tooltip: context.t('Restore defaults'),
-            icon: Icon(
-              Icons.restore,
-              semanticLabel: context.t('Restore defaults'),
-            ),
+          LabeledIconButton(
+            icon: Icons.restore,
+            label: context.t('Restore defaults'),
             onPressed: () => _restoreDefaults(settings, prefs),
           ),
         ],
@@ -1000,24 +402,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            TextField(
+            FilterSearchField(
               focusNode: _searchFocus,
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search),
-                hintText: context.t('Search settings'),
-                border: const OutlineInputBorder(),
-                suffixIcon: _search.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: context.t('Clear search'),
-                        icon: Icon(
-                          Icons.clear,
-                          semanticLabel: context.t('Clear search'),
-                        ),
-                        onPressed: () => setState(() => _search = ''),
-                      ),
-              ),
+              hint: context.t('Search settings'),
+              outlined: true,
+              value: _search,
               onChanged: (v) => setState(() => _search = v),
             ),
             const SizedBox(height: 8),
@@ -1077,7 +466,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       'Alejandro Santiago Félix (@alesanfe)',
                       'https://github.com/alesanfe',
                     ),
-                    TextSpan(text: '\n© 2021 - ${DateTime.now().year} '),
+                    TextSpan(text: '\n© 2021 - ${clock.now().year} '),
                     _link(
                       'Quickemu Project',
                       'https://github.com/quickemu-project',

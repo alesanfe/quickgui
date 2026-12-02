@@ -19,7 +19,7 @@ import 'package:quickgui/features/settings/application/load_settings.dart';
 import 'package:quickgui/features/settings/domain/settings_state.dart';
 import 'package:quickgui/features/settings/providers/settings_providers.dart';
 import 'package:quickgui/core/result/result.dart';
-import 'package:quickgui/core/telemetry/perf_reporter.dart';
+import 'package:quickgui/app/bootstrap/perf_reporter.dart';
 import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
 import 'package:quickgui/infrastructure/app_paths.dart';
 import 'package:quickgui/core/logging/file_log_sink.dart';

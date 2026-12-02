@@ -1,6 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
@@ -12,8 +10,12 @@ import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_stats_sampler.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/core/errors/app_failure_presenter.dart';
-import 'package:quickgui/shared/providers/working_directory_provider.dart';
+import 'package:quickgui/shared/components/molecules/empty_state.dart';
+import 'package:quickgui/shared/components/molecules/error_retry_tile.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
+import 'package:quickgui/shared/widgets/sparkline.dart';
+import 'package:quickgui/shared/widgets/vm_state_label.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -29,13 +31,13 @@ class DashboardPage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(context.t('Home')),
         actions: [
-          IconButton(
-            tooltip: context.t('Refresh'),
+          LabeledIconButton(
+            icon: Icons.refresh,
+            label: context.t('Refresh'),
             onPressed: () {
               ref.invalidate(vmLibraryProvider);
               ref.invalidate(hostFreeSpaceProvider);
             },
-            icon: Icon(Icons.refresh, semanticLabel: context.t('Refresh')),
           ),
         ],
       ),
@@ -70,7 +72,7 @@ class DashboardPage extends ConsumerWidget {
           const SizedBox(height: 24),
           _metricsWrap(context, ref, machines, free),
           const SizedBox(height: 24),
-          _hostActivityCard(context, ref, machines),
+          _hostActivityCard(context, ref),
           const SizedBox(height: 24),
           _backendStatusCard(context, available),
           const SizedBox(height: 24),
@@ -187,48 +189,34 @@ class DashboardPage extends ConsumerWidget {
     return library.when(
       loading: () => const LinearProgressIndicator(),
       error: (error, _) => Card(
-        child: ListTile(
-          title: Text(context.t('Could not load machines')),
-          subtitle: Text(
-            appFailurePresenter
-                .present(
-                  error,
-                  localize: FailureLocalizer(
-                    (key, {args}) => context.t(key, args: args),
-                  ),
-                )
-                .userMessage,
-          ),
-          trailing: IconButton(
-            tooltip: context.t('Retry'),
-            icon: Icon(Icons.refresh, semanticLabel: context.t('Retry')),
-            onPressed: () => ref.invalidate(vmLibraryProvider),
-          ),
+        child: ErrorRetryTile(
+          title: context.t('Could not load machines'),
+          subtitle: appFailurePresenter
+              .present(
+                error,
+                localize: FailureLocalizer(
+                  (key, {args}) => context.t(key, args: args),
+                ),
+              )
+              .userMessage,
+          actionLabel: context.t('Retry'),
+          onRetry: () => ref.invalidate(vmLibraryProvider),
         ),
       ),
       data: (items) => items.isEmpty
           ? Card(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.t('No virtual machines yet'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      context.t(
-                        'Choose an operating system or import an existing image to get started.',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: () => context.go('/create'),
-                      child: Text(context.t('Create your first machine')),
-                    ),
-                  ],
+                child: EmptyState(
+                  icon: Icons.computer,
+                  title: context.t('No virtual machines yet'),
+                  message: context.t(
+                    'Choose an operating system or import an existing image to get started.',
+                  ),
+                  action: FilledButton(
+                    onPressed: () => context.go('/create'),
+                    child: Text(context.t('Create your first machine')),
+                  ),
                 ),
               ),
             )
@@ -255,7 +243,13 @@ class DashboardPage extends ConsumerWidget {
               leading: const Icon(Icons.computer),
               title: Text(machine.name),
               subtitle: Text(
-                '${machine.values['cpu_cores'] ?? '—'} CPU · ${machine.values['ram'] ?? '—'} RAM',
+                context.t(
+                  '{0} CPU · {1} RAM',
+                  args: [
+                    machine.values['cpu_cores'] ?? '—',
+                    machine.values['ram'] ?? '—',
+                  ],
+                ),
               ),
               // Live region so screen readers hear state transitions.
               trailing: Semantics(
@@ -298,40 +292,24 @@ class DashboardPage extends ConsumerWidget {
     );
   }
 
-  /// MET-06: aggregate host activity — sums the newest persisted
-  /// sample of each running VM (from .thumbnails/*.metrics.jsonl, no
-  /// extra QMP polling) into one card: combined CPU%, guest memory,
-  /// disk and network throughput.
-  Widget _hostActivityCard(
-    BuildContext context,
-    WidgetRef ref,
-    List<LibraryMachine> machines,
-  ) {
-    final wd = ref.watch(workingDirectoryProvider);
-    var cpu = 0.0;
-    var mem = 0;
-    var rd = 0;
-    var wr = 0;
-    var rx = 0;
-    var tx = 0;
-    var counted = 0;
-    for (final m in machines.where((m) => m.state == 'running')) {
-      final f = File('$wd/.thumbnails/${m.name}.metrics.jsonl');
-      if (!f.existsSync()) continue;
-      final lines = f.readAsLinesSync();
-      if (lines.isEmpty) continue;
-      final s = VmSample.fromJson(jsonDecode(lines.last));
-      if (s == null) continue;
-      counted++;
-      cpu += s.cpuPercent?.toDouble() ?? 0;
-      mem += s.balloonBytes?.toInt() ?? 0;
-      rd += s.diskReadBps?.toInt() ?? 0;
-      wr += s.diskWriteBps?.toInt() ?? 0;
-      rx += s.netRxBps?.toInt() ?? 0;
-      tx += s.netTxBps?.toInt() ?? 0;
-    }
-    if (counted == 0) return const SizedBox.shrink();
-    String rate(int bps) => '${formatBytes(bps)}/s';
+  /// Live fleet activity: `fleetStatsProvider` polls `vmStats` for
+  /// every running VM (bounded fan-out, paused while the window is
+  /// hidden) and yields summed samples — the card shows current
+  /// totals plus CPU/memory sparklines over the sampled window.
+  /// Hidden until the first tick reports at least one VM.
+  Widget _hostActivityCard(BuildContext context, WidgetRef ref) {
+    final ticks =
+        ref.watch(fleetStatsProvider).whenData((v) => v).value ??
+        const <FleetTick>[];
+    if (ticks.isEmpty) return const SizedBox.shrink();
+    final samples = [for (final t in ticks) t.sample];
+    final last = samples.last;
+    final reported = ticks.last.vms;
+    String rate(num? bps) =>
+        bps == null ? '—' : '${formatBytes(bps.toInt())}/s';
+    final cpuText = last.cpuPercent == null
+        ? '—'
+        : '${last.cpuPercent!.toStringAsFixed(0)}%';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -352,23 +330,151 @@ class DashboardPage extends ConsumerWidget {
             Wrap(
               spacing: 24,
               runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('CPU ${cpu.toStringAsFixed(0)}%'),
-                Text(context.t('Mem {0}', args: [formatBytes(mem)])),
-                Text('↓ ${rate(rd)} ↑ ${rate(wr)}'),
-                Text('⭣ ${rate(rx)} ⭡ ${rate(tx)}'),
+                Text(context.t('CPU {0}', args: [cpuText])),
+                Text(
+                  context.t(
+                    'Mem {0}',
+                    args: [formatBytes(last.balloonBytes?.toInt() ?? 0)],
+                  ),
+                ),
+                _metricIcon(
+                  context,
+                  icon: Icons.arrow_downward,
+                  semantic: context.t(
+                    'Disk read {0}',
+                    args: [rate(last.diskReadBps)],
+                  ),
+                  value: rate(last.diskReadBps),
+                ),
+                _metricIcon(
+                  context,
+                  icon: Icons.arrow_upward,
+                  semantic: context.t(
+                    'Disk write {0}',
+                    args: [rate(last.diskWriteBps)],
+                  ),
+                  value: rate(last.diskWriteBps),
+                ),
+                _metricIcon(
+                  context,
+                  icon: Icons.download_outlined,
+                  semantic: context.t(
+                    'Download {0}',
+                    args: [rate(last.netRxBps)],
+                  ),
+                  value: rate(last.netRxBps),
+                ),
+                _metricIcon(
+                  context,
+                  icon: Icons.upload_outlined,
+                  semantic: context.t(
+                    'Upload {0}',
+                    args: [rate(last.netTxBps)],
+                  ),
+                  value: rate(last.netTxBps),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _fleetSpark(
+                    context,
+                    samples,
+                    context.t('CPU'),
+                    (s) => s.cpuPercent?.toDouble(),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _fleetSpark(
+                    context,
+                    samples,
+                    context.t('Memory'),
+                    (s) => s.balloonBytes?.toDouble(),
+                  ),
+                ),
               ],
             ),
             Text(
               context.t(
-                'Aggregated from {0} machine(s) with collected metrics',
-                args: ['$counted'],
+                'Live across {0} running machine(s)',
+                args: ['$reported'],
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),
       ),
+    );
+  }
+
+  /// Directional metric — the arrow is an Icon (not a unicode glyph)
+  /// so screen readers get a real label via [semantic] instead of a
+  /// bare "downwards arrow" or nothing; the visible text stays the
+  /// bare rate, compact like the other metrics.
+  Widget _metricIcon(
+    BuildContext context, {
+    required IconData icon,
+    required String semantic,
+    required String value,
+  }) {
+    return Semantics(
+      label: semantic,
+      child: ExcludeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 3),
+            Text(value),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Compact sparkline for the fleet card — same normalisation as the
+  /// per-VM monitor, labelled above the 28 px plot.
+  Widget _fleetSpark(
+    BuildContext context,
+    List<VmSample> samples,
+    String label,
+    double? Function(VmSample) get,
+  ) {
+    final vals = <double>[
+      for (final s in samples)
+        if (get(s) != null) get(s)!,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+        SizedBox(
+          height: 28,
+          child: vals.length < 2
+              ? Center(
+                  child: Text(
+                    context.t('no data'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                )
+              : CustomPaint(
+                  painter: SparklinePainter(
+                    vals,
+                    max: vals.reduce((a, b) => a > b ? a : b),
+                  ),
+                  size: const Size(double.infinity, 28),
+                ),
+        ),
+      ],
     );
   }
 
@@ -422,27 +528,7 @@ class DashboardPage extends ConsumerWidget {
   }
 
   /// Compact status badge matching the details-pane state colours.
-  Widget _stateBadge(BuildContext context, String state) {
-    final scheme = Theme.of(context).colorScheme;
-    final (label, color) = switch (state) {
-      'running' => (context.t('Running'), Colors.green),
-      'paused' => (context.t('Paused'), scheme.tertiary),
-      'stale' => (context.t('Stale'), scheme.error),
-      _ => (context.t('Stopped'), scheme.onSurfaceVariant),
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(label, style: TextStyle(color: color)),
-      ],
-    );
-  }
+  Widget _stateBadge(BuildContext context, String state) => VmStateBadge(state);
 
   /// One metric card: icon → value → label, a chevron affordance when
   /// it navigates, and a warning tint for exception states
@@ -451,7 +537,7 @@ class DashboardPage extends ConsumerWidget {
   /// 'checked N s ago', 'checked N min ago'.
   String _checkedAgo(BuildContext context, DateTime? at) {
     if (at == null) return '';
-    final s = DateTime.now().difference(at).inSeconds;
+    final s = clock.now().difference(at).inSeconds;
     if (s < 5) return context.t('checked just now');
     if (s < 60) return context.t('checked {0} s ago', args: ['$s']);
     return context.t('checked {0} min ago', args: ['${s ~/ 60}']);

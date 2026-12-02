@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
@@ -8,19 +6,34 @@ import 'package:quickgui/shared/providers/preferences_providers.dart';
 
 /// Loads and persists [UiPreferences] through the preference store.
 class UiPreferencesController extends Notifier<UiPreferences> {
+  /// The initial load kicked off by [build] — mutations await it or
+  /// they compute from the default state and the in-flight load then
+  /// overwrites the change.
+  Future<void>? _loaded;
+
   @override
   UiPreferences build() {
-    unawaited(_load());
+    _loaded = _load();
     return const UiPreferences();
   }
 
   Future<void> _load() async {
+    try {
+      await _loadUnsafe();
+    } catch (_) {
+      // Preference hydration is best-effort — defaults already
+      // populated by build(); a corrupt store must not reach the zone.
+    }
+  }
+
+  Future<void> _loadUnsafe() async {
     final prefs = ref.read(preferencesRepositoryProvider);
     state = UiPreferences(
       refreshIntervalSeconds:
           await prefs.getAs<int>(prefRefreshIntervalSeconds) ?? 5,
       preferredViewer: await prefs.getAs<String>(prefPreferredViewer) ?? '',
-      notifyOnComplete: await prefs.getAs<bool>(prefNotifyOnComplete) ?? true,
+      notifyOnDownloadEnd:
+          await prefs.getAs<bool>(prefNotifyOnComplete) ?? true,
       confirmRiskyActions:
           await prefs.getAs<bool>(prefConfirmRiskyActions) ?? true,
       advancedConfig: await prefs.getAs<bool>(prefAdvancedConfig) ?? false,
@@ -37,54 +50,65 @@ class UiPreferencesController extends Notifier<UiPreferences> {
     );
   }
 
+  Future<void> _ensureLoaded() async {
+    try {
+      await _loaded;
+    } catch (_) {}
+  }
+
+  Future<void> _mutate(UiPreferences Function(UiPreferences) f) async {
+    await _ensureLoaded();
+    await _save(f(state));
+  }
+
   Future<void> setRefreshIntervalSeconds(int seconds) =>
-      _save(state.copyWith(refreshIntervalSeconds: seconds));
+      _mutate((s) => s.copyWith(refreshIntervalSeconds: seconds));
 
   Future<void> setPreferredViewer(String viewer) =>
-      _save(state.copyWith(preferredViewer: viewer));
+      _mutate((s) => s.copyWith(preferredViewer: viewer));
 
-  Future<void> setNotifyOnComplete(bool enabled) =>
-      _save(state.copyWith(notifyOnComplete: enabled));
+  Future<void> setNotifyOnDownloadEnd(bool enabled) =>
+      _mutate((s) => s.copyWith(notifyOnDownloadEnd: enabled));
 
   Future<void> setConfirmRiskyActions(bool enabled) =>
-      _save(state.copyWith(confirmRiskyActions: enabled));
+      _mutate((s) => s.copyWith(confirmRiskyActions: enabled));
 
   Future<void> setAdvancedConfig(bool enabled) =>
-      _save(state.copyWith(advancedConfig: enabled));
+      _mutate((s) => s.copyWith(advancedConfig: enabled));
 
   Future<void> setVmDefaultRam(String value) =>
-      _save(state.copyWith(vmDefaultRam: value.trim()));
+      _mutate((s) => s.copyWith(vmDefaultRam: value.trim()));
 
   Future<void> setVmDefaultCpuCores(String value) =>
-      _save(state.copyWith(vmDefaultCpuCores: value.trim()));
+      _mutate((s) => s.copyWith(vmDefaultCpuCores: value.trim()));
 
   Future<void> setVmDefaultDiskSize(String value) =>
-      _save(state.copyWith(vmDefaultDiskSize: value.trim()));
+      _mutate((s) => s.copyWith(vmDefaultDiskSize: value.trim()));
 
   Future<void> setFontScale(double scale) =>
-      _save(state.copyWith(fontScale: scale.clamp(0.5, 3.0)));
+      _mutate((s) => s.copyWith(fontScale: scale.clamp(0.5, 3.0)));
 
   Future<void> setHighContrast(bool enabled) =>
-      _save(state.copyWith(highContrast: enabled));
+      _mutate((s) => s.copyWith(highContrast: enabled));
 
   Future<void> setLiveThumbnails(bool enabled) =>
-      _save(state.copyWith(liveThumbnails: enabled));
+      _mutate((s) => s.copyWith(liveThumbnails: enabled));
 
   Future<void> setIdlePauseMinutes(int minutes) =>
-      _save(state.copyWith(idlePauseMinutes: minutes));
+      _mutate((s) => s.copyWith(idlePauseMinutes: minutes));
 
   Future<void> setActivityRetentionDays(int days) =>
-      _save(state.copyWith(activityRetentionDays: days));
+      _mutate((s) => s.copyWith(activityRetentionDays: days));
 
   Future<void> setActivityMaxEntries(int entries) =>
-      _save(state.copyWith(activityMaxEntries: entries));
+      _mutate((s) => s.copyWith(activityMaxEntries: entries));
 
   Future<void> _save(UiPreferences next) async {
     state = next;
     final prefs = ref.read(preferencesRepositoryProvider);
     await prefs.set(prefRefreshIntervalSeconds, next.refreshIntervalSeconds);
     await prefs.set(prefPreferredViewer, next.preferredViewer);
-    await prefs.set(prefNotifyOnComplete, next.notifyOnComplete);
+    await prefs.set(prefNotifyOnComplete, next.notifyOnDownloadEnd);
     await prefs.set(prefConfirmRiskyActions, next.confirmRiskyActions);
     await prefs.set(prefAdvancedConfig, next.advancedConfig);
     await prefs.set(prefVmDefaultRam, next.vmDefaultRam);

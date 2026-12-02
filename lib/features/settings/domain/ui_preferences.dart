@@ -4,7 +4,7 @@ class UiPreferences {
   const UiPreferences({
     this.refreshIntervalSeconds = 5,
     this.preferredViewer = '',
-    this.notifyOnComplete = true,
+    this.notifyOnDownloadEnd = true,
     this.confirmRiskyActions = true,
     this.advancedConfig = false,
     this.vmDefaultRam = '',
@@ -24,8 +24,10 @@ class UiPreferences {
   /// Preferred SPICE viewer ('' = autodetect, 'spicy', 'remote-viewer').
   final String preferredViewer;
 
-  /// Send a desktop notification when a download finishes.
-  final bool notifyOnComplete;
+  /// Send a desktop notification when a download reaches a terminal
+  /// state — finished, cancelled or failed (QG-033: the old name
+  /// `notifyOnComplete` lied about the cancelled/failed cases).
+  final bool notifyOnDownloadEnd;
 
   /// Ask before mid-risk actions (reset, force stop, snapshot apply).
   final bool confirmRiskyActions;
@@ -65,7 +67,7 @@ class UiPreferences {
   UiPreferences copyWith({
     int? refreshIntervalSeconds,
     String? preferredViewer,
-    bool? notifyOnComplete,
+    bool? notifyOnDownloadEnd,
     bool? confirmRiskyActions,
     bool? advancedConfig,
     String? vmDefaultRam,
@@ -81,7 +83,7 @@ class UiPreferences {
     refreshIntervalSeconds:
         refreshIntervalSeconds ?? this.refreshIntervalSeconds,
     preferredViewer: preferredViewer ?? this.preferredViewer,
-    notifyOnComplete: notifyOnComplete ?? this.notifyOnComplete,
+    notifyOnDownloadEnd: notifyOnDownloadEnd ?? this.notifyOnDownloadEnd,
     confirmRiskyActions: confirmRiskyActions ?? this.confirmRiskyActions,
     advancedConfig: advancedConfig ?? this.advancedConfig,
     vmDefaultRam: vmDefaultRam ?? this.vmDefaultRam,

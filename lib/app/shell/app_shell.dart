@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
+
 import 'package:desktop_notifications/desktop_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
 import 'package:quickgui/features/activity/application/download_notification_policy.dart';
+import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/shared/layout/app_breakpoints.dart';
@@ -25,6 +29,7 @@ import 'package:quickgui/shared/providers/window_visibility_provider.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/dependency_warning.dart';
 import 'package:quickgui/shared/widgets/shortcuts_dialog.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
 /// Persistent application shell: a NavigationRail on wide windows and a
 /// NavigationBar on narrow ones, hosting the main sections.
@@ -121,10 +126,7 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
-            child: Text(context.t('Cancel')),
-          ),
+          const DialogCancelButton(result: 'cancel'),
           TextButton(
             onPressed: () => Navigator.pop(context, 'quit'),
             child: Text(context.t('Quit anyway')),
@@ -153,11 +155,11 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
           ),
         ),
       );
-      for (final vm in running) {
+      for (final conf in running) {
         try {
           await runVmAction(ref.read(backendProvider), 'suspend', [
             '--vm',
-            '$vm.conf',
+            conf,
             '--suspend',
           ]);
         } catch (_) {
@@ -168,21 +170,25 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
     await windowManager.destroy();
   }
 
-  /// VMs with a live pidfile under `workdir/name/name.pid`.
+  /// Conf paths of VMs with a live pidfile under any library pool
+  /// (`<pool>/<name>/<name>.pid`) — STO-04 pools beyond the primary
+  /// working dir count too, and actions need the conf path, not a
+  /// bare name the backend cannot resolve outside the primary pool.
   Future<List<String>> _runningVms() async {
-    final dir = ref.read(workingDirectoryProvider);
-    if (dir.isEmpty) return const [];
-    final probe = ref.read(hostProbeProvider);
-    final out = <String>[];
-    for (final e in Directory(dir).listSync()) {
-      if (e is! Directory) continue;
-      final name = e.path.split('/').last;
-      final pidFile = File('${e.path}/$name.pid');
-      if (!pidFile.existsSync()) continue;
-      final pid = int.tryParse(pidFile.readAsStringSync().trim());
-      if (pid != null && await probe.isPidAlive(pid)) out.add(name);
+    List<String> dirs;
+    try {
+      dirs = (await ref.read(libraryPoolsProvider.future))
+          .map((pool) => pool.path)
+          .toList();
+    } catch (_) {
+      dirs = const [];
     }
-    return out;
+    if (dirs.isEmpty) {
+      final wd = ref.read(workingDirectoryProvider);
+      if (wd.isEmpty) return const [];
+      dirs = [wd];
+    }
+    return await runningVmConfs(dirs, ref.read(hostProbeProvider));
   }
 
   /// Fires a desktop notification when a download reaches a terminal
@@ -192,7 +198,7 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   void _onActivityChanged() {
     final client = _notificationsClient;
     if (client == null) return;
-    if (!ref.read(uiPreferencesProvider).notifyOnComplete) return;
+    if (!ref.read(uiPreferencesProvider).notifyOnDownloadEnd) return;
     for (final entry in _notificationPolicy.pending(
       ref.read(activityProvider).history,
     )) {
@@ -280,7 +286,7 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
         .decide(
           event,
           ref.read(notificationSettingsProvider),
-          DateTime.now().millisecondsSinceEpoch,
+          clock.now().millisecondsSinceEpoch,
         );
     if (request == null) return;
     unawaited(
@@ -453,4 +459,43 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
       },
     );
   }
+}
+
+/// Scans each pool dir for `<name>/<name>.pid` files whose pid is
+/// alive and returns the matching `<pool>/<name>.conf` paths. A dir
+/// without a sibling `.conf` is not a VM entry and is skipped.
+Future<List<String>> runningVmConfs(
+  Iterable<String> poolDirs,
+  HostProbe probe,
+) async {
+  final out = <String>[];
+  for (final dir in poolDirs) {
+    // Pools were existence-checked when resolved, but this scan runs
+    // at window-close — a library dir removed mid-session must not
+    // throw out of onWindowClose and strand the window open.
+    final List<FileSystemEntity> entries;
+    try {
+      entries = Directory(dir).listSync();
+    } on FileSystemException {
+      continue;
+    }
+    for (final e in entries) {
+      if (e is! Directory) continue;
+      final name = p.basename(e.path);
+      final pidFile = File('${e.path}/$name.pid');
+      if (!pidFile.existsSync()) continue;
+      // A torn/unreadable pidfile (permissions, a directory named
+      // *.pid) must not abort the close-time scan either.
+      final int? pid;
+      try {
+        pid = int.tryParse(pidFile.readAsStringSync().trim());
+      } on FileSystemException {
+        continue;
+      }
+      if (pid == null || !await probe.isPidAlive(pid)) continue;
+      final conf = p.join(dir, '$name.conf');
+      if (File(conf).existsSync()) out.add(conf);
+    }
+  }
+  return out;
 }

@@ -11,7 +11,7 @@ extension on _SettingsPageState {
   Widget _vmNotificationSection(BuildContext context) {
     final notif = ref.watch(notificationSettingsProvider);
     final notifCtl = ref.read(notificationSettingsProvider.notifier);
-    final muted = notif.mutedNow(DateTime.now().millisecondsSinceEpoch);
+    final muted = notif.mutedNow(clock.now().millisecondsSinceEpoch);
     final kindLabels = {
       NotificationEventKind.vmStarted: context.t('Machine started'),
       NotificationEventKind.vmStopped: context.t('Machine stopped'),
@@ -118,6 +118,9 @@ extension on _SettingsPageState {
     );
     final settingsCtl = ref.read(settingsProvider.notifier);
     final prefsCtl = ref.read(uiPreferencesProvider.notifier);
+    // Read before the dialog/loop — the applies below may still be
+    // running after this page unmounts, and State.ref asserts then.
+    final activityCtl = ref.read(activityProvider.notifier);
     // (scope, label, current-value display, apply). Only non-default
     // entries are listed — the dialog previews exactly what changes.
     final entries = <(_SettingsScope, String, String, Future<void> Function())>[
@@ -207,12 +210,12 @@ extension on _SettingsPageState {
           context.t('Enabled'),
           () => prefsCtl.setAdvancedConfig(defaults.advancedConfig),
         ),
-      if (!prefs.notifyOnComplete)
+      if (!prefs.notifyOnDownloadEnd)
         (
           _SettingsScope.behaviour,
-          context.t('Notify when downloads finish'),
+          context.t('Notify when a download ends'),
           context.t('Disabled'),
-          () => prefsCtl.setNotifyOnComplete(defaults.notifyOnComplete),
+          () => prefsCtl.setNotifyOnDownloadEnd(defaults.notifyOnDownloadEnd),
         ),
       if (!prefs.confirmRiskyActions)
         (
@@ -232,12 +235,10 @@ extension on _SettingsPageState {
             await prefsCtl.setActivityRetentionDays(
               defaults.activityRetentionDays,
             );
-            ref
-                .read(activityProvider.notifier)
-                .configureRetention(
-                  days: defaults.activityRetentionDays,
-                  maxEntries: prefs.activityMaxEntries,
-                );
+            activityCtl.configureRetention(
+              days: defaults.activityRetentionDays,
+              maxEntries: prefs.activityMaxEntries,
+            );
           },
         ),
       if (prefs.activityMaxEntries != defaults.activityMaxEntries)
@@ -247,12 +248,10 @@ extension on _SettingsPageState {
           '${prefs.activityMaxEntries}',
           () async {
             await prefsCtl.setActivityMaxEntries(defaults.activityMaxEntries);
-            ref
-                .read(activityProvider.notifier)
-                .configureRetention(
-                  days: prefs.activityRetentionDays,
-                  maxEntries: defaults.activityMaxEntries,
-                );
+            activityCtl.configureRetention(
+              days: prefs.activityRetentionDays,
+              maxEntries: defaults.activityMaxEntries,
+            );
           },
         ),
     ];
@@ -274,10 +273,7 @@ extension on _SettingsPageState {
             : context.t('Restore {0} defaults', args: [sectionName]),
         width: 420,
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.t('Cancel')),
-          ),
+          const DialogCancelButton(result: false),
           FilledButton(
             onPressed: changes.isEmpty
                 ? null
@@ -314,7 +310,16 @@ extension on _SettingsPageState {
   /// reports the negotiated contract schema and whether this build
   /// supports it, instead of leaving the version as a passive label.
   Future<void> _checkBackendCompat() async {
-    final caps = await ref.read(backendCapabilitiesProvider.future);
+    BackendCapabilities? caps;
+    try {
+      caps = await ref.read(backendCapabilitiesProvider.future);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t('Could not check Quickemu'))),
+      );
+      return;
+    }
     if (!mounted) return;
     final schema = caps?.schemaVersion;
     final compatible = schema == DiagnosticsReport.supportedContractVersion;

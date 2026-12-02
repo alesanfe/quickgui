@@ -47,7 +47,7 @@ extension on _SettingsPageState {
                 notes = r.notes;
                 assets = r.assets;
                 isPrerelease = r.prerelease;
-                checkedAt = DateTime.now();
+                checkedAt = clock.now();
                 checking = false;
               });
             }
@@ -96,7 +96,9 @@ extension on _SettingsPageState {
             final dir = await FilePicker.getDirectoryPath(
               dialogTitle: context.t('Choose download folder'),
             );
-            if (dir == null || dir.isEmpty) return;
+            // The dialog can be dismissed while the native picker is
+            // still open — bail before touching the dead setState.
+            if (dir == null || dir.isEmpty || !context.mounted) return;
             final path = p.join(dir, asset.name);
             setState(() {
               updating = true;
@@ -113,8 +115,13 @@ extension on _SettingsPageState {
               channel,
               expectedSha256: checksums.sums[asset.name],
               onProgress: (received, total) {
+                // received can exceed the announced total (stale
+                // metadata, replaced asset) — the indicator asserts
+                // value <= 1.0.
                 if (context.mounted && total > 0) {
-                  setState(() => downloadProgress = received / total);
+                  setState(
+                    () => downloadProgress = (received / total).clamp(0.0, 1.0),
+                  );
                 }
               },
             );
@@ -225,7 +232,8 @@ extension on _SettingsPageState {
                           unawaited(
                             ref
                                 .read(preferencesRepositoryProvider)
-                                .set(prefUpdateChannel, sel.first),
+                                .set(prefUpdateChannel, sel.first)
+                                .catchError((_) {}),
                           );
                           check();
                         },
@@ -279,7 +287,8 @@ extension on _SettingsPageState {
       unawaited(
         ref
             .read(preferencesRepositoryProvider)
-            .set(prefLastUpdateCheck, _lastUpdateCheck),
+            .set(prefLastUpdateCheck, _lastUpdateCheck)
+            .catchError((_) {}),
       );
     }
   }

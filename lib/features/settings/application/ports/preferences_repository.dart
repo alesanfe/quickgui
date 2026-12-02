@@ -6,4 +6,5 @@
 abstract class PreferencesRepository {
   Future<Object?> get(String key);
   Future<void> set(String key, Object? value);
+  Future<void> remove(String key);
 }
