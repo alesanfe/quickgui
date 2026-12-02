@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:path/path.dart' as p;
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
@@ -13,6 +14,11 @@ import 'fake_process.dart';
 /// they need; unused members throw UnimplementedError.
 class FakeVirtualizationBackend implements VirtualizationBackend {
   bool available = true;
+
+  /// Thrown by [checkAvailability] — an `Error` (not Exception) so
+  /// Riverpod's default retry skips it and the provider lands as a
+  /// stable AsyncError instead of looping through AsyncLoading.
+  Error? checkError;
   Map<String, dynamic>? capabilities;
   List<List<String>> catalog = const [];
   List<String> vms = const [];
@@ -44,7 +50,10 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   String backendVersion = '0.0.0-fake';
 
   @override
-  Future<bool> checkAvailability() async => available;
+  Future<bool> checkAvailability() async {
+    if (checkError != null) throw checkError!;
+    return available;
+  }
 
   @override
   Future<String> version() async => backendVersion;
@@ -63,13 +72,21 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   Completer<void>? inventoryGate;
   List<VmInventory>? inventoryQueue;
   Exception? inventoryError;
+
+  /// A stable registry returned by every [listInventory] call — unlike
+  /// [inventoryQueue], which is consumed one entry per poll, this stays
+  /// constant across the Manager's 5 s refresh ticks.
+  VmInventory? inventoryResult;
   int listVmsCalls = 0;
   Completer<void>? listVmsGate;
   List<List<String>>? vmsQueue;
+  Exception? listVmsError;
 
   @override
   Future<List<String>> listVirtualMachines() async {
     listVmsCalls++;
+    final error = listVmsError;
+    if (error != null) throw error;
     final gate = listVmsGate;
     if (gate != null) await gate.future;
     final q = vmsQueue;
@@ -77,16 +94,34 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     return vms;
   }
 
-  @override
-  Future<VmInspection> inspectVirtualMachine(String vm) async =>
-      states[vm] is Map<String, dynamic>
-      ? VmInspection(states[vm]!)
-      : VmInspection({'name': vm, 'state': 'stopped'});
+  /// Conf stems or basenames whose inspection throws — models a
+  /// backend spawn failure for one VM without sinking the rest.
+  final Set<String> inspectThrows = {};
 
   @override
-  Future<List<SnapshotEntry>> listSnapshots(String confPath) async => [
-    for (final s in snapshots) SnapshotEntry(s),
-  ];
+  Future<VmInspection> inspectVirtualMachine(String vm) async {
+    // Callers pass either a bare name or a pool-resolved conf stem
+    // ('/pool/vm') — the real backend stats the conf at that path, so
+    // key states by basename like a name lookup would.
+    final key = p.basename(vm);
+    if (inspectThrows.contains(vm) || inspectThrows.contains(key)) {
+      throw StateError('inspect failed for $vm');
+    }
+    final entry = states[vm] ?? states[key];
+    return entry is Map<String, dynamic>
+        ? VmInspection(entry)
+        : VmInspection({'name': vm, 'state': 'stopped'});
+  }
+
+  /// Snapshots-view load failure — `listSnapshots` throws so the
+  /// Snapshots tab paints its 'Error: …' centre state.
+  Exception? snapshotsError;
+
+  @override
+  Future<List<SnapshotEntry>> listSnapshots(String confPath) async {
+    if (snapshotsError != null) throw snapshotsError!;
+    return [for (final s in snapshots) SnapshotEntry(s)];
+  }
 
   @override
   Future<RunningProc> startDownloadImage(
@@ -118,6 +153,11 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   /// the chaos knob for "the whole backend is down" tests.
   final Map<String, AppFailure> jsonErrors = {};
 
+  /// When set, [runVmJson] throws this object verbatim — the chaos
+  /// knob for non-[AppFailure] escapes (parse errors, StateError)
+  /// that [jsonErrors] cannot express.
+  Object? jsonThrow;
+
   @override
   Future<VmJsonReply> runVmJson(
     String command,
@@ -125,8 +165,15 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     Future<void>? cancelSignal,
     void Function(String? operationId)? onMeta,
   }) async {
+    if (hangRunVmJson) {
+      await Completer<void>().future;
+    }
     jsonCalls.add([command, ...arguments]);
     actionCalls.add(List.of(arguments));
+    final thrown = jsonThrow;
+    if (thrown != null) {
+      Error.throwWithStackTrace(thrown, StackTrace.current);
+    }
     final error = jsonErrors[command] ?? jsonErrors['*'];
     if (error != null) throw error;
     final response = jsonResponses[command];
@@ -144,13 +191,20 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   /// resolve to null like an out-of-registry backend.
   final Map<String, Map<String, dynamic>> operationStates = {};
 
+  /// Targets passed to [operationStatus] — name-keyed calls are
+  /// expected to arrive as pool conf stems, not bare names.
+  final List<String> opStatusTargets = [];
+
   @override
   Future<BackendOpStatus?> operationStatus(
     String target,
     String operationId,
-  ) async => operationStates[operationId] is Map<String, dynamic>
-      ? BackendOpStatus(operationStates[operationId]!)
-      : null;
+  ) async {
+    opStatusTargets.add(target);
+    return operationStates[operationId] is Map<String, dynamic>
+        ? BackendOpStatus(operationStates[operationId]!)
+        : null;
+  }
 
   @override
   Future<List<OperationEntry>> listOperations(String target) async => [
@@ -160,10 +214,15 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
 
   List<Map<String, dynamic>> trashItems = [];
 
+  /// Thrown by [listTrash] — drives the trash dialog's whole-content
+  /// 'Error: …' branch.
+  Exception? trashError;
+
   @override
-  Future<List<TrashEntry>> listTrash() async => [
-    for (final i in trashItems) TrashEntry(i),
-  ];
+  Future<List<TrashEntry>> listTrash() async {
+    if (trashError != null) throw trashError!;
+    return [for (final i in trashItems) TrashEntry(i)];
+  }
 
   @override
   Future<void> restoreFromTrash(String vm) async =>
@@ -194,9 +253,15 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
 
   final List<String> verifyCalls = [];
 
+  /// Thrown by [verifyBackup] — drives the backups dialog's inline
+  /// 'Error: …' branch. Object so StateError-style throws stay legal.
+  Exception? backupError;
+
   @override
-  Future<void> verifyBackup(String target, String backupFile) async =>
-      verifyCalls.add('backup:$backupFile');
+  Future<void> verifyBackup(String target, String backupFile) async {
+    if (backupError != null) throw backupError!;
+    verifyCalls.add('backup:$backupFile');
+  }
 
   @override
   Future<void> verifySnapshots(String confPath) async =>
@@ -204,12 +269,19 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
 
   final List<String> hotplugCalls = [];
 
+  /// Thrown by [hotplugUsb]/[hotplugDisk]/[hotunplug] — the hotplug
+  /// dialog's inline 'Error: …' branch.
+  Exception? hotplugError;
+
   @override
   Future<void> hotplugUsb(
     String confPath,
     String device, {
     bool persist = false,
-  }) async => hotplugCalls.add('usb:$device${persist ? ':persist' : ''}');
+  }) async {
+    if (hotplugError != null) throw hotplugError!;
+    hotplugCalls.add('usb:$device${persist ? ':persist' : ''}');
+  }
 
   @override
   Future<void> hotplugDisk(
@@ -219,12 +291,16 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   }) async => hotplugCalls.add('disk:$diskPath${persist ? ':persist' : ''}');
 
   @override
-  Future<void> hotunplug(String confPath, String device) async =>
-      hotplugCalls.add('unplug:$device');
+  Future<void> hotunplug(String confPath, String device) async {
+    if (hotplugError != null) throw hotplugError!;
+    hotplugCalls.add('unplug:$device');
+  }
 
   @override
-  Future<void> diskCompact(String confPath) async =>
-      hotplugCalls.add('compact');
+  Future<void> diskCompact(String confPath) async {
+    if (hotplugError != null) throw hotplugError!;
+    hotplugCalls.add('compact');
+  }
 
   List<Map<String, dynamic>> snapshotTreeItems = [];
 
@@ -235,13 +311,21 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
 
   final List<String> moveCalls = [];
 
-  @override
-  Future<void> moveVm(String confPath, String destination) async =>
-      moveCalls.add('move:$destination');
+  /// Thrown by [moveVm]/[renameVm] — the Move/Rename dialog's inline
+  /// 'Error: …' branch.
+  Exception? moveError;
 
   @override
-  Future<void> renameVm(String confPath, String newName) async =>
-      moveCalls.add('rename:$newName');
+  Future<void> moveVm(String confPath, String destination) async {
+    if (moveError != null) throw moveError!;
+    moveCalls.add('move:$destination');
+  }
+
+  @override
+  Future<void> renameVm(String confPath, String newName) async {
+    if (moveError != null) throw moveError!;
+    moveCalls.add('rename:$newName');
+  }
 
   Map<String, dynamic>? migrateResult;
 
@@ -253,10 +337,15 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
 
   List<Map<String, dynamic>> vfioDevices = [];
 
+  /// Diagnostics 'VFIO scan' failure — `vfioScan` throws so the
+  /// section paints its 'Error' InfoTile.
+  Exception? vfioError;
+
   @override
-  Future<List<VfioDevice>> vfioScan() async => [
-    for (final d in vfioDevices) VfioDevice(d),
-  ];
+  Future<List<VfioDevice>> vfioScan() async {
+    if (vfioError != null) throw vfioError!;
+    return [for (final d in vfioDevices) VfioDevice(d)];
+  }
 
   Map<String, dynamic>? hostInfoResponse;
 
@@ -316,7 +405,7 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
       lastActionResult ?? const ProcResult(0, '', '');
 
   @override
-  Future<ProcResult> killVmProcess(String vmName) async =>
+  Future<ProcResult> killVmProcess(String vmName, {String? confPath}) async =>
       lastActionResult ?? const ProcResult(0, '', '');
 
   @override
@@ -391,29 +480,61 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   /// controller's bounded auto-resubscribe can re-listen.
   final Map<String, StreamController<OperationEntry>> watchControllers = {};
 
-  @override
-  Stream<OperationEntry> watchOperations(String target) =>
-      watchControllers[target]?.stream ?? const Stream.empty();
+  /// Targets passed to [watchOperations] — recorded like
+  /// [opStatusTargets] for name→pool-stem assertions.
+  final List<String> watchTargets = [];
 
   @override
-  Future<VmStats?> vmStats(String target) async => null;
+  Stream<OperationEntry> watchOperations(String target) {
+    watchTargets.add(target);
+    return watchControllers[target]?.stream ?? const Stream.empty();
+  }
+
+  /// Per-target canned [VmStats] for [vmStats]; an absent target
+  /// reports null (stopped/unknown VM).
+  final Map<String, VmStats> vmStatsByTarget = {};
+
+  @override
+  Future<VmStats?> vmStats(String target) async {
+    // `target` is a conf stem (name or absolute path minus `.conf`) —
+    // the real backend stats `<target>.conf`. Tests key stats by bare
+    // name, stem, or full conf path; try each spelling.
+    for (final key in [
+      target,
+      '$target.conf',
+      p.basename(target),
+      '${p.basename(target)}.conf',
+      p.basenameWithoutExtension(target),
+    ]) {
+      final v = vmStatsByTarget[key];
+      if (v != null) return v;
+    }
+    return null;
+  }
 
   final reconnectCalls = <String>[];
+  ProcResult reconnectResult = const ProcResult(0, '', '');
 
   @override
   Future<ProcResult> reconnectDisks(String target) async {
     reconnectCalls.add(target);
-    return lastActionResult ?? const ProcResult(0, '', '');
+    return lastActionResult ?? reconnectResult;
   }
 
   Map<String, dynamic>? guestIp;
-  Exception? guestIpError;
+  // Object, not Exception — Riverpod retries providers that fail with
+  // an Exception, so error-state captures must throw an Error subtype.
+  Object? guestIpError;
   int guestIpCalls = 0;
 
   @override
   Future<GuestIpInfo?> guestIpInfo(String confPath) async {
     guestIpCalls++;
-    if (guestIpError != null) throw guestIpError!;
+    if (guestIpError != null) {
+      // Callers may seed an Error subtype (StateError): those skip
+      // Riverpod's default provider retry, unlike Exceptions.
+      throw guestIpError!; // ignore: only_throw_errors
+    }
     return guestIp == null ? null : GuestIpInfo.parse(guestIp!);
   }
 
@@ -425,6 +546,8 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     if (inventoryError != null) throw inventoryError!;
     final q = inventoryQueue;
     if (q != null && q.isNotEmpty) return q.removeAt(0);
+    final r = inventoryResult;
+    if (r != null) return r;
     return const VmInventory({});
   }
 
@@ -447,13 +570,39 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   Future<GuestInfo?> guestInfo(String confPath) async =>
       guestInfoResult == null ? null : GuestInfo(guestInfoResult!);
 
+  /// Recorded guestExec calls — (confPath, argv, shell).
+  final List<(String, List<String>, bool)> guestExecCalls = [];
+
+  /// When set, guestExec parks on this future after recording the call —
+  /// keeps an exec (e.g. console auto-resize) in flight until the test
+  /// completes it, exercising the _resizeInFlight dedup path.
+  Future<void>? guestExecGate;
+
   @override
   Future<GuestExecResult?> guestExec(
     String confPath,
     List<String> argv, {
     bool shell = true,
-  }) async =>
-      guestExecResult == null ? null : GuestExecResult(guestExecResult!);
+  }) async {
+    guestExecCalls.add((confPath, argv, shell));
+    final gate = guestExecGate;
+    if (gate != null) await gate;
+    return guestExecResult == null ? null : GuestExecResult(guestExecResult!);
+  }
+
+  /// Leading [guestTransfer] calls that throw — feeds the pull
+  /// 'Saved N, failed: M' snackbar path.
+  int guestXferThrow = 0;
+
+  /// Per-call delay — keeps a pull in flight long enough for its
+  /// progress row and Cancel button to render before resolving.
+  Duration? guestXferDelay;
+
+  /// When true, [runVmJson] awaits a never-completing future — keeps
+  /// a batch/lifecycle op in flight so the Manager's busy toolbar
+  /// renders. A pending Completer avoids both the FakeAsync
+  /// pending-timer teardown check and any real timer firing later.
+  bool hangRunVmJson = false;
 
   @override
   Future<GuestTransferResult?> guestTransfer(
@@ -462,8 +611,18 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     required String localPath,
     required String guestPath,
     bool force = false,
-  }) async =>
-      guestXferResult == null ? null : GuestTransferResult(guestXferResult!);
+  }) async {
+    if (guestXferDelay != null) {
+      await Future<void>.delayed(guestXferDelay!);
+    }
+    if (guestXferThrow > 0) {
+      guestXferThrow--;
+      throw StateError('guestTransfer failed');
+    }
+    return guestXferResult == null
+        ? null
+        : GuestTransferResult(guestXferResult!);
+  }
 
   @override
   Future<ProcResult> guestPower(String confPath, String action) async {
@@ -486,13 +645,18 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     String confPath,
   ) async => const ProcResult(0, '', '');
 
+  ProcResult sshConfigResult = const ProcResult(0, '', '');
+
   @override
-  Future<ProcResult> sshConfig(String confPath) async =>
-      const ProcResult(0, '', '');
+  Future<ProcResult> sshConfig(String confPath) async => sshConfigResult;
 
   bool offlineTools = false;
   ProcResult offlineListResult = const ProcResult(0, '', '');
   ProcResult offlinePullResult = const ProcResult(0, '', '');
+
+  /// Per-call results consumed before [offlinePullResult] — feeds the
+  /// extract 'Saved N, failed: M' snackbar path.
+  final List<ProcResult> offlinePullResults = [];
   ProcResult offlinePartitionsResult = const ProcResult(0, '', '');
   final List<(String, String, String?)> offlineListCalls = [];
   final List<(String, String, String, String?)> offlinePullCalls = [];
@@ -522,6 +686,7 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     String? device,
   }) async {
     offlinePullCalls.add((diskPath, guestPath, destDir, device));
+    if (offlinePullResults.isNotEmpty) return offlinePullResults.removeAt(0);
     return offlinePullResult;
   }
 
@@ -532,6 +697,9 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     profileStarts.add((target, profile));
   }
 
+  /// Installed plugins reported by `--plugins` (`296_plugin_run`).
+  List<String> plugins = const [];
+
   @override
-  Future<List<String>> listPlugins() async => const [];
+  Future<List<String>> listPlugins() async => plugins;
 }

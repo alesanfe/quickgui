@@ -9,6 +9,7 @@ class EmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.iconColor,
     this.action,
     super.key,
   });
@@ -16,6 +17,10 @@ class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String message;
+
+  /// Overrides the muted default — e.g. `colorScheme.error` when the
+  /// state reports a failure rather than an empty collection.
+  final Color? iconColor;
   final Widget? action;
 
   @override
@@ -25,7 +30,7 @@ class EmptyState extends StatelessWidget {
         Icon(
           icon,
           size: 48,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          color: iconColor ?? Theme.of(context).colorScheme.onSurfaceVariant,
         ),
         const SizedBox(height: 12),
         Text(title, style: Theme.of(context).textTheme.titleLarge),

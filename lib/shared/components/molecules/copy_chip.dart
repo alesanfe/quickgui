@@ -9,7 +9,13 @@ Future<void> copyTextToClipboard(
   String text, {
   String? message,
 }) async {
-  await Clipboard.setData(ClipboardData(text: text));
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+  } catch (_) {
+    // Clipboard plugin absent (tests, headless) — callers fire this
+    // unawaited, so a platform failure must not escape the zone.
+    return;
+  }
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(message ?? context.t('Copied'))));

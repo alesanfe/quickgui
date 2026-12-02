@@ -24,8 +24,14 @@ class FakeHostProbe implements HostProbe {
   String fallbackDir = '/home/tester';
   List<String> missingMacos = const [];
 
+  /// Per-path writability denials — STO-04 pool targets re-probe the
+  /// chosen directory, so a capture can fail only the extra pool while
+  /// the primary stays writable.
+  Set<String> unwritableDirs = const {};
+
   @override
-  Future<bool> canWriteToDirectory(String path) async => writable;
+  Future<bool> canWriteToDirectory(String path) async =>
+      writable && !unwritableDirs.contains(path);
   @override
   String get fallbackWorkingDirectory => fallbackDir;
   @override

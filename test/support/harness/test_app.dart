@@ -15,14 +15,20 @@ class TestLocalizationsDelegate
     extends LocalizationsDelegate<GettextLocalizations> {
   const TestLocalizationsDelegate();
 
-  static String _po = 'msgid ""\nmsgstr ""\n"Language: en\\n"\n';
+  static const _fallback = 'msgid ""\nmsgstr ""\n"Language: en\\n"\n';
+  static final Map<String, String> _po = {_fallbackKey: _fallback};
+  static const _fallbackKey = 'en';
 
-  /// Loads the real `en.po`; call once from `setUpAll` in each test file.
+  /// Loads the real catalogs the captures exercise; call once from
+  /// `setUpAll` in each test file. Locales without a preloaded .po
+  /// fall back to English so `context.t` still resolves.
   static Future<void> preload() async {
-    try {
-      _po = await rootBundle.loadString('assets/translations/en.po');
-    } catch (_) {
-      // Keep the minimal fallback above — msgids pass through unchanged.
+    for (final code in ['en', 'es']) {
+      try {
+        _po[code] = await rootBundle.loadString('assets/translations/$code.po');
+      } catch (_) {
+        // Keep the minimal fallback above — msgids pass through.
+      }
     }
   }
 
@@ -30,24 +36,27 @@ class TestLocalizationsDelegate
   bool isSupported(Locale locale) => true;
 
   @override
-  Future<GettextLocalizations> load(Locale locale) =>
-      SynchronousFuture(GettextLocalizations.fromPO(_po));
+  Future<GettextLocalizations> load(Locale locale) => SynchronousFuture(
+    GettextLocalizations.fromPO(_po[locale.languageCode] ?? _po[_fallbackKey]!),
+  );
 
   @override
   bool shouldReload(TestLocalizationsDelegate old) => false;
 }
 
 /// MaterialApp with the gettext delegate wired, so widgets using
-/// `context.t(...)` can be pumped in tests (English locale).
-MaterialApp testApp({required Widget home, ThemeData? theme}) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  theme: theme,
-  locale: const Locale('en'),
-  supportedLocales: const [Locale('en')],
-  localizationsDelegates: const [
-    TestLocalizationsDelegate(),
-    ...GlobalMaterialLocalizations.delegates,
-    GlobalWidgetsLocalizations.delegate,
-  ],
-  home: home,
-);
+/// `context.t(...)` can be pumped in tests (English locale by default;
+/// pass [locale] for translated-surface captures).
+MaterialApp testApp({required Widget home, ThemeData? theme, Locale? locale}) =>
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: theme,
+      locale: locale ?? const Locale('en'),
+      supportedLocales: const [Locale('en'), Locale('es')],
+      localizationsDelegates: const [
+        TestLocalizationsDelegate(),
+        ...GlobalMaterialLocalizations.delegates,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      home: home,
+    );
