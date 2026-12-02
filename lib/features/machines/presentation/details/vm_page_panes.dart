@@ -67,8 +67,21 @@ extension on _VmPageState {
             );
           },
         ),
+        // Boot-test evidence (`quickget-vm vom-probe`) — self-hides
+        // for machines that were never probed.
+        VomProbeTile(vmDir: _vmDirPath()),
       ],
     );
+  }
+
+  /// Absolute payload dir `<confDir>/<vmName>` — mirrors the manager's
+  /// `_vmDir`, resolving the transitional relative conf path against
+  /// the working directory.
+  String _vmDirPath() {
+    final confDir = p.isAbsolute(_confPath)
+        ? p.dirname(_confPath)
+        : p.join(ref.read(workingDirectoryProvider), p.dirname(_confPath));
+    return p.join(confDir, widget.vmName);
   }
 
   Widget _buildDisks() {
@@ -147,7 +160,7 @@ extension on _VmPageState {
             ),
             OutlinedButton.icon(
               onPressed: () =>
-                  ref.read(trackedBackendProvider).openVmFolder(widget.vmName),
+                  ref.read(trackedBackendProvider).openVmFolder(_vmDirPath()),
               icon: const Icon(Icons.folder_open),
               label: Text(context.t('Open VM folder')),
             ),
@@ -191,10 +204,7 @@ extension on _VmPageState {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.t('Cancel')),
-          ),
+          const DialogCancelButton(),
           FilledButton(
             onPressed: () {
               final value = controller.text.trim().toUpperCase();
@@ -231,7 +241,7 @@ extension on _VmPageState {
     try {
       final result = await ref
           .read(trackedBackendProvider)
-          .exportVm(widget.vmName);
+          .exportVm(p.withoutExtension(_confPath));
       if (mounted) showProcessOutputDialog(context, [result]);
     } catch (error) {
       if (mounted) {

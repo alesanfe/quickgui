@@ -57,5 +57,94 @@ void main() {
       final grouped = groupMachines(['zz'], tags);
       expect(grouped[null], ['zz']);
     });
+
+    test('declared empty collections render, sorted with the rest', () {
+      final grouped = groupMachines(['a', 'b'], tags, declared: {'aaa', 'zzz'});
+      expect(grouped.keys.toList(), ['aaa', 'web', 'zzz', null]);
+      expect(grouped['aaa'], isEmpty);
+      expect(grouped['zzz'], isEmpty);
+    });
+  });
+
+  group('isCollectionTag / collectionTagPath', () {
+    test('membership shape is prefix:label, never underscore tags', () {
+      expect(isCollectionTag('web:prod'), isTrue);
+      expect(collectionTagPath('a/b:x'), 'a/b');
+      expect(isCollectionTag('_fav:x'), isFalse);
+      expect(isCollectionTag('plain'), isFalse);
+      expect(isCollectionTag('web:'), isFalse);
+      expect(collectionTagPath('plain'), isNull);
+    });
+  });
+
+  group('isValidCollectionPath', () {
+    test('accepts plain and nested paths', () {
+      expect(isValidCollectionPath('web'), isTrue);
+      expect(isValidCollectionPath('a/b/c'), isTrue);
+      expect(isValidCollectionPath('my pool'), isTrue);
+    });
+
+    test('rejects names that cannot round-trip through path:label', () {
+      // A colon would end the path early (`a:b:x` parses as `a`), a
+      // leading underscore makes isCollectionTag ignore the tag, and
+      // empty `/` segments corrupt descendant matching.
+      expect(isValidCollectionPath(''), isFalse);
+      expect(isValidCollectionPath('_ops'), isFalse);
+      expect(isValidCollectionPath('a:b'), isFalse);
+      expect(isValidCollectionPath('/a'), isFalse);
+      expect(isValidCollectionPath('a/'), isFalse);
+      expect(isValidCollectionPath('a//b'), isFalse);
+    });
+  });
+
+  group('tagsForCollectionMove', () {
+    test('replaces all membership tags with collection:vmName', () {
+      final next = tagsForCollectionMove(
+        {'web:prod', 'old:x', 'linux'},
+        'db',
+        'vm1',
+      );
+      expect(next, containsAllInOrder(<String>['linux', 'db:vm1']));
+      expect(next.where(isCollectionTag).length, 1);
+    });
+
+    test('preserves the label when the VM already has that collection', () {
+      final next = tagsForCollectionMove({'web:prod'}, 'web', 'vm1');
+      expect(next, ['web:prod']);
+    });
+
+    test('null collection strips membership only', () {
+      final next = tagsForCollectionMove({'web:prod', 'linux'}, null, 'vm1');
+      expect(next, ['linux']);
+    });
+  });
+
+  group('tagsForCollectionRename', () {
+    test('renames the path keeping labels and descendants', () {
+      final next = tagsForCollectionRename(
+        {'web:prod', 'web/sub:x', 'db:y', 'linux'},
+        'web',
+        'srv',
+      );
+      expect(next.toSet(), {'srv:prod', 'srv/sub:x', 'db:y', 'linux'});
+    });
+
+    test('does not rename a merely-prefixed sibling', () {
+      final next = tagsForCollectionRename({'webx:p'}, 'web', 'srv');
+      expect(next, ['webx:p']);
+    });
+  });
+
+  group('tagsForCollectionDelete', () {
+    test('strips the path and descendants, keeps other tags', () {
+      final next = tagsForCollectionDelete({
+        'web:prod',
+        'web/sub:x',
+        'db:y',
+        'linux',
+        '_favorite',
+      }, 'web');
+      expect(next.toSet(), {'db:y', 'linux', '_favorite'});
+    });
   });
 }

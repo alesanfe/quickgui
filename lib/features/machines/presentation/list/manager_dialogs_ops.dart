@@ -179,12 +179,9 @@ class _HotplugDialogState extends State<_HotplugDialog> {
                 ),
               ),
               if (widget.detectUsbDevices != null)
-                IconButton(
-                  tooltip: context.t('Detect on this host'),
-                  icon: labeledIcon(
-                    const Icon(Icons.usb),
-                    context.t('Detect on this host'),
-                  ),
+                LabeledIconButton(
+                  icon: Icons.usb,
+                  label: context.t('Detect on this host'),
                   onPressed: _busy ? null : _pickUsbDevice,
                 ),
             ],
@@ -205,9 +202,7 @@ class _HotplugDialogState extends State<_HotplugDialog> {
               isDense: true,
             ),
           ),
-          CheckboxListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
+          DenseCheckboxTile(
             title: Text(context.t('Persist to config')),
             subtitle: Text(
               context.t(
@@ -279,12 +274,20 @@ class _MoveRenameDialog extends StatefulWidget {
     required this.vm,
     required this.confPath,
     required this.onChanged,
+    this.onMoved,
+    this.onRenamed,
     this.pools = const [],
   });
   final VirtualizationBackend backend;
   final String vm;
   final String confPath;
   final VoidCallback onChanged;
+
+  /// Called with the target directory after a successful move, and
+  /// with the new name after a successful rename — lets the caller
+  /// migrate per-VM state (tags, lock, SSH fields, side files).
+  final ValueChanged<String>? onMoved;
+  final ValueChanged<String>? onRenamed;
 
   /// STO-04: registered storage pools offered as move targets.
   final List<LibraryPool> pools;
@@ -388,23 +391,21 @@ class _MoveRenameDialogState extends State<_MoveRenameDialog> {
       TextButton(
         onPressed: _busy || _dirCtrl.text.trim().isEmpty
             ? null
-            : () => _run(
-                () => widget.backend.moveVm(
-                  widget.confPath,
-                  _dirCtrl.text.trim(),
-                ),
-              ),
+            : () => _run(() async {
+                final dir = _dirCtrl.text.trim();
+                await widget.backend.moveVm(widget.confPath, dir);
+                widget.onMoved?.call(dir);
+              }),
         child: Text(context.t('Move')),
       ),
       TextButton(
         onPressed: _busy || _nameCtrl.text.trim().isEmpty
             ? null
-            : () => _run(
-                () => widget.backend.renameVm(
-                  widget.confPath,
-                  _nameCtrl.text.trim(),
-                ),
-              ),
+            : () => _run(() async {
+                final name = _nameCtrl.text.trim();
+                await widget.backend.renameVm(widget.confPath, name);
+                widget.onRenamed?.call(name);
+              }),
         child: Text(context.t('Rename')),
       ),
       TextButton(

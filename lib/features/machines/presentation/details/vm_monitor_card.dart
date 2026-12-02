@@ -1,14 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:path/path.dart' as p;
+import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_stats_sampler.dart';
 import 'package:quickgui/shared/components/organisms/section_card.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
+import 'package:quickgui/shared/widgets/sparkline.dart';
 
 /// Live resource monitor for a running VM (S-08): balloon memory,
 /// disk I/O rates and process CPU% sampled from QMP `--stats` plus
@@ -39,14 +43,19 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
   /// QEMU-supported retry for a dead remote transport). The sampler
   /// clears the chip on its next round when the reopen sticks.
   Future<void> _reconnectDisks() async {
-    final vm = widget.confPath
-        .split('/')
-        .last
-        .replaceAll(RegExp(r'\.conf$'), '');
+    // reconnectDisks appends `.conf` — pass the pool-resolved conf
+    // stem so pooled VMs resolve outside the primary dir (STO-04).
+    final vm = p.withoutExtension(widget.confPath);
     setState(() => _reconnecting = true);
-    final r = await ref.read(backendProvider).reconnectDisks(vm);
+    ProcResult r;
+    try {
+      r = await ref.read(backendProvider).reconnectDisks(vm);
+    } catch (e) {
+      r = ProcResult(1, '', '$e');
+    } finally {
+      if (mounted) setState(() => _reconnecting = false);
+    }
     if (!mounted) return;
-    setState(() => _reconnecting = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -95,7 +104,7 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
             .value ??
         const <VmSample>[];
     final range = _range;
-    final cutoff = DateTime.now().subtract(range ?? const Duration(days: 365));
+    final cutoff = clock.now().subtract(range ?? const Duration(days: 365));
     final samples = all.where((s) => !s.at.isBefore(cutoff)).toList();
     if (samples.isEmpty) {
       return const SizedBox.shrink();
@@ -353,6 +362,17 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
   /// user-picked path. Reads the file (not the buffer) so the export
   /// covers the whole retention window, not the 120-sample tail.
   Future<void> _export(String format) async {
+    try {
+      await _exportInner(format);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  Future<void> _exportInner(String format) async {
     final vm = widget.confPath
         .split('/')
         .last
@@ -362,9 +382,7 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
     );
     if (!hist.existsSync()) return;
     final lines = hist.readAsLinesSync();
-    final records = [for (final l in lines) VmSample.fromJson(jsonDecode(l))]
-        .whereType<VmSample>()
-        .toList();
+    final records = decodeSampleHistory(lines);
     final ext = format == 'csv' ? 'csv' : 'json';
     final String out;
     if (format == 'csv') {
@@ -450,7 +468,7 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
     return Tooltip(
       message: tip,
       child: CustomPaint(
-        painter: _SparkPainter([for (final e in vals) e.v], max: max),
+        painter: SparklinePainter([for (final e in vals) e.v], max: max),
         size: const Size(double.infinity, 28),
       ),
     );
@@ -462,30 +480,4 @@ class _VmMonitorCardState extends ConsumerState<VmMonitorCard> {
     }
     return v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1);
   }
-}
-
-/// Minimal sparkline — one polyline normalised to its own max.
-class _SparkPainter extends CustomPainter {
-  _SparkPainter(this.values, {required this.max});
-  final List<double> values;
-  final double max;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (max <= 0) return;
-    final paint = Paint()
-      ..color = const Color(0xFF4C9AFF)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-    final path = Path();
-    for (var i = 0; i < values.length; i++) {
-      final x = size.width * i / (values.length - 1);
-      final y = size.height - (values[i] / max) * size.height;
-      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
-    }
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_SparkPainter old) => old.values != values;
 }

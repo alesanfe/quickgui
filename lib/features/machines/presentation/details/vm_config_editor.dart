@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:quickgui/features/machines/application/conf_sync.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
@@ -13,7 +15,10 @@ import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/shared/dialogs/conf_conflict.dart';
 import 'package:quickgui/shared/widgets/lined_text_field.dart';
 import 'package:quickgui/shared/widgets/scroll_dialog.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+
+import 'vm_config_diff_dialog.dart';
 
 class VmConfigEditorDialog extends ConsumerStatefulWidget {
   final String vmName;
@@ -55,7 +60,12 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       for (var i = 0; i < lines.length; i++)
         if (lines[i].trim().isNotEmpty &&
             !lines[i].trim().startsWith('#') &&
-            !RegExp(r'^[a-zA-Z_][\w-]*\s*=').hasMatch(lines[i].trim()))
+            // Key charset must match VmConfigFileStore.saveRaw's
+            // assignment regex — bash identifiers cannot contain '-',
+            // and bash allows no whitespace before '=', so a
+            // `my-key=` or `ram =` line the editor accepts would make
+            // saveRaw throw an uncaught VmConfigWriteException.
+            !RegExp(r'^[a-zA-Z_]\w*=').hasMatch(lines[i].trim()))
           i + 1,
     ];
   }
@@ -90,6 +100,10 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       _releaseAndPop();
       return;
     }
+    // onPopInvokedWithResult fires mid-pop while the Navigator is
+    // debug-locked — pushing the confirm dialog synchronously asserts.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
     final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -118,9 +132,6 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       _releaseAndPop();
       return;
     }
-    // 'save': the flag is visible by the time _save() reaches its
-    // internal Navigator.pop — the method awaits before popping.
-    setState(() => _allowPop = true);
     await _save();
   }
 
@@ -136,12 +147,26 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
   @override
   void initState() {
     super.initState();
-    ref.read(vmConfigStoreProvider).loadRaw(_conf).then((content) {
+    _load();
+  }
+
+  /// Loads the raw conf and snapshots its fingerprint for the external-
+  /// change check. A failed read (permissions, IO error) must surface
+  /// as an error instead of pinning the spinner forever.
+  Future<void> _load() async {
+    try {
+      final content = await ref.read(vmConfigStoreProvider).loadRaw(_conf);
+      final fingerprint = VmConfigFileStore.fingerprint(_conf);
+      if (!mounted) return;
       _editorController.text = content;
       _initialContent = content;
-      _fingerprint = VmConfigFileStore.fingerprint(_conf);
-      setState(() => _loading = false);
-    });
+      _fingerprint = fingerprint;
+    } catch (_) {
+      if (mounted) {
+        _error = context.t('Unable to load configuration');
+      }
+    }
+    if (mounted) setState(() => _loading = false);
   }
 
   /// Moves the caret (and scroll) to [line] (1-based) so a click on an
@@ -174,12 +199,27 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       _badLines = const [];
       _error = null;
     });
-    if (!await _checkExternalChange()) return;
-    if (!mounted) return;
-    await ref
-        .read(vmConfigStoreProvider)
-        .saveRaw(_conf, _editorController.text);
-    _fingerprint = VmConfigFileStore.fingerprint(_conf);
+    try {
+      if (!await _checkExternalChange()) return;
+      if (!mounted) return;
+      await ref
+          .read(vmConfigStoreProvider)
+          .saveRaw(_conf, _editorController.text);
+      // The store wrote the .conf edit surface — re-migrate so a
+      // migrated VM's backend-facing .toml picks the edits up.
+      await remigrateConfIfNeeded(ref.read(backendProvider), _conf);
+      _fingerprint = VmConfigFileStore.fingerprint(_conf);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = context.t(
+            'Could not save configuration: {0}',
+            args: ['$e'],
+          ),
+        );
+      }
+      return;
+    }
     _initialContent = _editorController.text; // saved — no longer dirty
     if (!mounted) return;
     _releaseAndPop();
@@ -236,8 +276,26 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
   /// Lists rotated .bak files, previews the chosen one and restores it
   /// atomically — the current content is backed up first so the restore
   /// is itself undoable.
+  /// Preview text for a backup entry — a file deleted or unreadable
+  /// between listing and build must not crash the dialog builder.
+  static String _backupPreview(File f) {
+    try {
+      // Backups are byte copies — a non-UTF-8 conf must preview
+      // lossily, not crash the dialog builder.
+      return utf8.decode(f.readAsBytesSync(), allowMalformed: true);
+    } catch (_) {
+      return '…';
+    }
+  }
+
   Future<void> _restoreBackup() async {
-    final backups = VmConfigFileStore.listBackups(_conf);
+    final List<File> backups;
+    try {
+      backups = VmConfigFileStore.listBackups(_conf);
+    } catch (_) {
+      if (mounted) setState(() => _error = context.t('Backup problem'));
+      return;
+    }
     if (backups.isEmpty) return;
     final chosen = await showDialog<String>(
       context: context,
@@ -252,7 +310,7 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
                 children: [
                   Text(f.path.split(RegExp(r'[/\\]')).last),
                   Text(
-                    f.readAsStringSync(),
+                    _backupPreview(f),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -264,12 +322,29 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       ),
     );
     if (chosen == null || !mounted) return;
-    VmConfigFileStore.restoreBackup(_conf, chosen);
-    _editorController.text = VmConfigFileStore.fingerprint(_conf).isNotEmpty
-        ? File(_conf).readAsStringSync()
-        : _editorController.text;
-    _initialContent = _editorController.text;
-    _fingerprint = VmConfigFileStore.fingerprint(_conf);
+    try {
+      VmConfigFileStore.restoreBackup(_conf, chosen);
+      // The restore landed on the .conf edit surface — re-migrate so
+      // a migrated VM's backend-facing .toml picks it up.
+      await remigrateConfIfNeeded(ref.read(backendProvider), _conf);
+      // loadRaw decodes lossily — a restored conf may hold non-UTF-8
+      // bytes that a strict readAsStringSync would throw on.
+      _editorController.text = await ref
+          .read(vmConfigStoreProvider)
+          .loadRaw(_conf);
+      _initialContent = _editorController.text;
+      _fingerprint = VmConfigFileStore.fingerprint(_conf);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = context.t(
+            'Could not save configuration: {0}',
+            args: ['$e'],
+          ),
+        );
+      }
+      return;
+    }
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.t('Backup restored'))));
@@ -312,93 +387,15 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
     );
   }
 
-  /// Semantic diff of the pending edits before saving: added /
-  /// changed / removed keys with their old and new values — far more
-  /// readable than a raw line diff for a `key="value"` file.
-  Future<void> _previewChanges() {
-    final before = _parseKeys(_initialContent);
-    final after = _parseKeys(_editorController.text);
-    final removed = [
-      for (final k in before.keys)
-        if (!after.containsKey(k)) (k, before[k]!),
-    ];
-    final added = [
-      for (final k in after.keys)
-        if (!before.containsKey(k)) (k, after[k]!),
-    ];
-    final changed = [
-      for (final k in after.keys)
-        if (before.containsKey(k) && before[k] != after[k])
-          (k, before[k]!, after[k]!),
-    ];
-    final scheme = Theme.of(context).colorScheme;
-    const mono = TextStyle(fontFamily: 'monospace', fontSize: 12.5);
-    Widget section(String label, List<Widget> rows) => rows.isEmpty
-        ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 4),
-                ...rows,
-              ],
-            ),
-          );
-    return showDialog<void>(
+  /// Semantic diff of the pending edits before saving — the dialog
+  /// itself lives in vm_config_diff_dialog.dart.
+  void _previewChanges() {
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Pending changes')),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (removed.isEmpty && added.isEmpty && changed.isEmpty)
-                Text(
-                  context.t('No key changes — only comments or whitespace.'),
-                ),
-              section(context.t('Added'), [
-                for (final (k, v) in added)
-                  Text('+ $k=$v', style: mono.copyWith(color: scheme.primary)),
-              ]),
-              section(context.t('Changed'), [
-                for (final (k, oldV, newV) in changed)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '− $k=$oldV',
-                        style: mono.copyWith(color: scheme.error),
-                      ),
-                      Text(
-                        '+ $k=$newV',
-                        style: mono.copyWith(color: scheme.primary),
-                      ),
-                    ],
-                  ),
-              ]),
-              section(context.t('Removed'), [
-                for (final (k, v) in removed)
-                  Text('− $k=$v', style: mono.copyWith(color: scheme.error)),
-              ]),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.t('Close')),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              _save();
-            },
-            child: Text(context.t('Save')),
-          ),
-        ],
+      builder: (context) => VmPendingChangesDialog(
+        before: _parseKeys(_initialContent),
+        after: _parseKeys(_editorController.text),
+        onSave: _save,
       ),
     );
   }
@@ -407,8 +404,12 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
     const url =
         'https://github.com/quickemu-project/quickemu/blob/master/docs/quickemu_conf.5.md';
     final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      // No browser/handler — the docs link is best-effort.
     }
   }
 
@@ -432,7 +433,12 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
         );
     return PopScope(
       canPop: _allowPop,
-      onPopInvokedWithResult: (_, _) => _onPopAttempt(),
+      onPopInvokedWithResult: (didPop, _) {
+        // An imperative Navigator.pop bypasses canPop and reports
+        // didPop=true — the guard only owns blocked (didPop=false)
+        // attempts, same contract as VmSettingsPage.
+        if (!didPop) _onPopAttempt();
+      },
       child: QDialog(
         title: context.t('Edit VM: {0}', args: [widget.vmName]),
         width: 900,
@@ -500,12 +506,10 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
             ),
           ),
         ),
-        IconButton(
-          tooltip: context.t('Copy path'),
-          icon: labeledIcon(
-            const Icon(Icons.copy, size: 16),
-            context.t('Copy path'),
-          ),
+        LabeledIconButton(
+          icon: Icons.copy,
+          label: context.t('Copy path'),
+          iconSize: 16,
           onPressed: () => copyTextToClipboard(context, _conf),
         ),
       ],
@@ -565,10 +569,7 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
   /// Dialog actions — restore/preview appear only when relevant.
   List<Widget> _editorActions() {
     return [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(context.t('Cancel')),
-      ),
+      const DialogCancelButton(),
       if (VmConfigFileStore.listBackups(_conf).isNotEmpty)
         TextButton.icon(
           onPressed: _restoreBackup,

@@ -8,6 +8,11 @@ void main() {
     expect(parseLibraryDirPref('["/a","/b"]'), ['/a', '/b']);
     expect(parseLibraryDirPref('not json'), isEmpty);
     expect(parseLibraryDirPref('{"a":1}'), isEmpty);
+    // A JSON list with non-string members must degrade to empty —
+    // .cast<String>() is lazy, so the throw would escape on first
+    // iteration inside the pool scan, not inside this try.
+    expect(parseLibraryDirPref('["/a", 5]').toList(), isEmpty);
+    expect(parseLibraryDirPref('[1, 2]').toList(), isEmpty);
   });
 
   test('libraryPoolPaths keeps primary first and dedupes extras', () {

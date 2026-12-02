@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +138,24 @@ void main() {
       'spice_tls': 'on',
       'access': 'remote',
     }, certProbe: (_) async => 'notAfter=Jan  1 00:00:00 2020 GMT\n');
+    expect(find.textContaining('expired'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // The expiry comparison must read the injectable clock, not
+  // DateTime.now(): frozen at 2031 a cert notAfter mid-2030 is past
+  // even though it lies ahead of wall time, so the tile flips red.
+  testWidgets('cert expiry honours the injected clock', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('sec-test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Directory(p.join(dir.path, 'tls')).createSync();
+    File(p.join(dir.path, 'tls', 'server-cert.pem')).writeAsStringSync('PEM');
+    await withClock(Clock.fixed(DateTime.utc(2031)), () async {
+      await open(tester, dir, {
+        'spice_tls': 'on',
+        'access': 'remote',
+      }, certProbe: (_) async => 'notAfter=Jun  1 00:00:00 2030 GMT\n');
+    });
     expect(find.textContaining('expired'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

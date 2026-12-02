@@ -97,6 +97,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // Conf semantics are last-wins (bash `source`, ConfDocument.toMap):
+  // a duplicated key's LAST line is the effective value. The form
+  // must display that value — showing the first occurrence would
+  // display a config quickemu will never boot, and saving would
+  // silently rewrite the effective value.
+  testWidgets('a duplicated conf key shows its last-wins value', (
+    tester,
+  ) async {
+    final store = _Store();
+    await open(tester, store);
+    store.loads.single.complete('ram="4G"\nram="8G"\ncpu_cores="2"\n');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resources'));
+    await tester.pumpAndSettle();
+    // ram displays 8 (last wins); cpu_cores shows 2 — '4' must not
+    // appear anywhere since the stale first occurrence is hidden.
+    expect(find.text('8'), findsOneWidget);
+    expect(find.text('4'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   // VISTA-031 D-3: the preset chips write both fields at once —
   // Performance sets Memory=8G and CPU cores=8.
   testWidgets('resource preset fills memory and cpu cores', (tester) async {
@@ -398,6 +419,96 @@ void main() {
     store.loads.last.complete('network="qenet:lan1"\n');
     await tester.pumpAndSettle();
     expect(store.saves.last, contains('vlan="42"'));
+    expect(tester.takeException(), isNull);
+  });
+
+  // The ExtraNicsEditor rejects an empty bridge: mode, but _validateKey
+  // — the save-path backstop — only checked startsWith('bridge:'), so
+  // a conf carrying extra_nics=("bridge:") saved silently while the
+  // editor would flag the same value on reopen.
+  testWidgets('empty bridge mode in extra_nics is rejected on save', (
+    tester,
+  ) async {
+    final store = _Store();
+    await open(tester, store);
+    store.loads.single.complete(
+      'network="qenet:lan1"\nextra_nics=("bridge:")\n',
+    );
+    await tester.pumpAndSettle();
+    // The lazy ListView only builds the Network section once it is in
+    // view — VLAN sits in the same section as extra_nics, so reaching
+    // it builds both controllers.
+    for (var i = 0; i < 10; i++) {
+      if (find.text('VLAN ID (managed network)').evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+    }
+    final field = find.descendant(
+      of: find.widgetWithText(TextFormField, 'VLAN ID (managed network)'),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, '42');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    // Validation fails before the round-trip loadRaw — only feed the
+    // second load if the save actually got that far.
+    if (store.loads.length > 1) {
+      store.loads.last.complete(
+        'network="qenet:lan1"\nextra_nics=("bridge:")\n',
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(store.saves, isEmpty);
+    expect(find.textContaining('invalid value'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reload from disk resyncs stale field values', (tester) async {
+    final store = _Store();
+    await open(tester, store);
+    store.loads.single.complete('network="qenet:lan1"\nvlan="10"\n');
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 10; i++) {
+      if (find.text('VLAN ID (managed network)').evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+    }
+    final field = find.descendant(
+      of: find.widgetWithText(TextFormField, 'VLAN ID (managed network)'),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, '42');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    // An external edit lands between the dirty check and the save —
+    // the conflict dialog offers "Reload from disk".
+    store.loads.last.complete('network="qenet:lan1"\nvlan="99"\n');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reload from disk'));
+    await tester.pump();
+    store.loads.last.complete('network="qenet:lan1"\nvlan="99"\n');
+    await tester.pumpAndSettle();
+    // The reload scrolls the lazy ListView back to the top — jump to
+    // the field again before reading it.
+    for (var i = 0; i < 10; i++) {
+      if (find.text('VLAN ID (managed network)').evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+    }
+    // The field must show the disk value — _load() refreshed _rawLines
+    // but the controller kept the stale edit, so a later save would
+    // have rewritten the value the user chose to discard.
+    expect(tester.widget<EditableText>(field).controller.text, '99');
     expect(tester.takeException(), isNull);
   });
 }

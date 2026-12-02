@@ -82,6 +82,50 @@ void main() {
       );
       expect(VmEventNotificationPolicy.kindFor(ev('internal.tick')), isNull);
     });
+
+    // The backend journals only vm.*, qemu.* and provision run.*/step.*
+    // types — the op.*/snapshot.*/backup.*/qga.*/host.disk* spellings
+    // above never appear in <vm>.events.jsonl.
+    test('real backend vocabulary maps to its kind', () {
+      // quickemu-cli journals snapshot work as vm.snapshot.<op>…
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('vm.snapshot.create')),
+        NotificationEventKind.snapshot,
+      );
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('vm.snapshot.apply')),
+        NotificationEventKind.snapshot,
+      );
+      // …while quickemu-vm uses the dashed vm.snapshot-<op> spelling.
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('vm.snapshot-apply')),
+        NotificationEventKind.snapshot,
+      );
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('vm.snapshot-export')),
+        NotificationEventKind.snapshot,
+      );
+      // quickprovision run lifecycle lands in the same journal.
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('run.completed')),
+        NotificationEventKind.opCompleted,
+      );
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('run.failed')),
+        NotificationEventKind.opFailed,
+      );
+      expect(
+        VmEventNotificationPolicy.kindFor(ev('run.vm_deleted')),
+        NotificationEventKind.vmDeleted,
+      );
+    });
+
+    test('a successful backup is not a backup problem', () {
+      // vm.backup is journaled only on success — failures go through
+      // emitFail and never reach events.jsonl. Mapping it onto the
+      // "Backup problem" kind would raise an urgent false alarm.
+      expect(VmEventNotificationPolicy.kindFor(ev('vm.backup')), isNull);
+    });
   });
 
   group('decide honours settings', () {

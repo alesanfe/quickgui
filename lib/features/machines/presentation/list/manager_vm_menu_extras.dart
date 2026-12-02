@@ -4,6 +4,10 @@
 // _ManagerState.
 part of 'manager.dart';
 
+/// Picked-thumbnail ceiling — thumbnails render as 256px rows, so
+/// anything past a few dozen MB can only be a mislabelled binary.
+const int _thumbnailMaxBytes = 32 * 1024 * 1024;
+
 extension _VmNotes on _ManagerState {
   /// Per-VM free-text notes (ORG-04) — persisted as `notes=` in the
   /// .conf; quickemu ignores unknown keys so no backend change is
@@ -21,6 +25,9 @@ extension _VmNotes on _ManagerState {
     );
     if (text != null && mounted) {
       store.write(conf, 'notes', text);
+      // The store writes the .conf edit surface — re-migrate so a
+      // migrated VM's backend-facing .toml picks the notes up.
+      await remigrateConfIfNeeded(_backend, _confAbsOf(vm));
       _getVms();
     }
   }
@@ -31,20 +38,51 @@ extension _VmThumbnails on _ManagerState {
   /// `.thumbnails/<vm>.custom.<ext>`; the provider prefers it over
   /// the live PPM frame.
   Future<void> _setVmThumbnail(String vm) async {
-    final picked = await FilePicker.pickFiles(
-      dialogTitle: context.t('Pick a thumbnail image'),
-      allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
-    );
-    final src = picked.firstOrNull?.path;
+    final String? src;
+    try {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: context.t('Pick a thumbnail image'),
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+      );
+      src = picked.firstOrNull?.path;
+    } catch (_) {
+      return;
+    }
     if (src == null || !mounted) return;
-    final dir = Directory(path.join(path.dirname(_confOf(vm)), '.thumbnails'))
-      ..createSync(recursive: true);
-    // Drop any previous custom override regardless of extension.
-    for (final e in dir.listSync()) {
-      if (path.basename(e.path).startsWith('$vm.custom.')) e.deleteSync();
+    // Extension filtering is name-only — a binary renamed .png would
+    // be copied and re-read on every row build. Cap the pick and the
+    // copy so a huge/corrupt image cannot pin the thumbnail provider.
+    final source = File(src);
+    int size;
+    try {
+      size = source.existsSync() ? source.lengthSync() : -1;
+    } catch (_) {
+      size = -1;
+    }
+    if (size < 0 || size > _thumbnailMaxBytes) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            size < 0
+                ? context.t('The picked file no longer exists')
+                : context.t('Thumbnail images must be 32 MB or smaller'),
+          ),
+        ),
+      );
+      return;
     }
     final ext = path.extension(src);
-    File(src).copySync(path.join(dir.path, '$vm.custom$ext'));
+    try {
+      final dir = Directory(path.join(path.dirname(_confOf(vm)), '.thumbnails'))
+        ..createSync(recursive: true);
+      // Drop any previous custom override regardless of extension.
+      for (final e in dir.listSync()) {
+        if (path.basename(e.path).startsWith('$vm.custom.')) e.deleteSync();
+      }
+      source.copySync(path.join(dir.path, '$vm.custom$ext'));
+    } catch (_) {
+      return; // vanished or unwritable — leave nothing behind.
+    }
     ref.invalidate(
       vmThumbnailProvider((
         vm: vm,
@@ -57,11 +95,19 @@ extension _VmThumbnails on _ManagerState {
   /// Remove the custom override — the row falls back to the live
   /// screendump / OS icon.
   Future<void> _clearVmThumbnail(String vm) async {
-    final dir = Directory(path.join(path.dirname(_confOf(vm)), '.thumbnails'));
-    if (dir.existsSync()) {
-      for (final e in dir.listSync()) {
-        if (path.basename(e.path).startsWith('$vm.custom.')) e.deleteSync();
+    try {
+      final dir = Directory(
+        path.join(path.dirname(_confOf(vm)), '.thumbnails'),
+      );
+      if (dir.existsSync()) {
+        for (final e in dir.listSync()) {
+          if (path.basename(e.path).startsWith('$vm.custom.')) {
+            e.deleteSync();
+          }
+        }
       }
+    } catch (_) {
+      return;
     }
     ref.invalidate(
       vmThumbnailProvider((
@@ -84,100 +130,103 @@ extension _VmGuestSchedules on _ManagerState {
       builder: (context) {
         final cmdCtrl = TextEditingController();
         final minCtrl = TextEditingController(text: '60');
-        return StatefulBuilder(
-          builder: (context, setDialog) {
-            final list = ref.watch(guestSchedulerProvider)[vm] ?? const [];
-            return AlertDialog(
-              title: Text(context.t('Scheduled commands — {0}', args: [vm])),
-              content: SizedBox(
-                width: 460,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < list.length; i++)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Switch(
-                          value: list[i].enabled,
-                          onChanged: (v) => setDialog(() {
-                            final next = [...list];
-                            next[i] = GuestSchedule(
-                              command: next[i].command,
-                              intervalMin: next[i].intervalMin,
-                              enabled: v,
-                              lastRun: next[i].lastRun,
-                            );
-                            notifier.setSchedules(vm, next);
-                          }),
-                        ),
-                        title: Text(
-                          list[i].command,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          context.t(
-                            'Every {0} min',
-                            args: ['${list[i].intervalMin}'],
+        return DisposeOnUnmount(
+          onDispose: [cmdCtrl.dispose, minCtrl.dispose],
+          child: StatefulBuilder(
+            builder: (context, setDialog) {
+              final list = ref.watch(guestSchedulerProvider)[vm] ?? const [];
+              return AlertDialog(
+                title: Text(context.t('Scheduled commands — {0}', args: [vm])),
+                content: SizedBox(
+                  width: 460,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < list.length; i++)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Switch(
+                            value: list[i].enabled,
+                            onChanged: (v) => setDialog(() {
+                              final next = [...list];
+                              next[i] = GuestSchedule(
+                                command: next[i].command,
+                                intervalMin: next[i].intervalMin,
+                                enabled: v,
+                                lastRun: next[i].lastRun,
+                              );
+                              notifier.setSchedules(vm, next);
+                            }),
                           ),
-                        ),
-                        trailing: IconButton(
-                          tooltip: context.t('Remove scheduled command'),
-                          icon: Icon(
-                            Icons.delete_outline,
-                            size: 18,
-                            semanticLabel: context.t(
-                              'Remove scheduled command',
+                          title: Text(
+                            list[i].command,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            context.t(
+                              'Every {0} min',
+                              args: ['${list[i].intervalMin}'],
                             ),
                           ),
-                          onPressed: () => setDialog(() {
-                            notifier.setSchedules(vm, [...list]..removeAt(i));
-                          }),
+                          trailing: IconButton(
+                            tooltip: context.t('Remove scheduled command'),
+                            icon: Icon(
+                              Icons.delete_outline,
+                              size: 18,
+                              semanticLabel: context.t(
+                                'Remove scheduled command',
+                              ),
+                            ),
+                            onPressed: () => setDialog(() {
+                              notifier.setSchedules(vm, [...list]..removeAt(i));
+                            }),
+                          ),
+                        ),
+                      const Divider(),
+                      TextField(
+                        controller: cmdCtrl,
+                        decoration: InputDecoration(
+                          labelText: context.t('Command (runs in the guest)'),
+                          isDense: true,
                         ),
                       ),
-                    const Divider(),
-                    TextField(
-                      controller: cmdCtrl,
-                      decoration: InputDecoration(
-                        labelText: context.t('Command (runs in the guest)'),
-                        isDense: true,
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: minCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: context.t('Interval (minutes)'),
+                          isDense: true,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: minCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: context.t('Interval (minutes)'),
-                        isDense: true,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(context.t('Close')),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final cmd = cmdCtrl.text.trim();
-                    final min = int.tryParse(minCtrl.text.trim()) ?? 0;
-                    if (cmd.isEmpty || min < 1) return;
-                    setDialog(() {
-                      notifier.setSchedules(vm, [
-                        ...list,
-                        GuestSchedule(command: cmd, intervalMin: min),
-                      ]);
-                      cmdCtrl.clear();
-                    });
-                  },
-                  child: Text(context.t('Add')),
-                ),
-              ],
-            );
-          },
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.t('Close')),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      final cmd = cmdCtrl.text.trim();
+                      final min = int.tryParse(minCtrl.text.trim()) ?? 0;
+                      if (cmd.isEmpty || min < 1) return;
+                      setDialog(() {
+                        notifier.setSchedules(vm, [
+                          ...list,
+                          GuestSchedule(command: cmd, intervalMin: min),
+                        ]);
+                        cmdCtrl.clear();
+                      });
+                    },
+                    child: Text(context.t('Add')),
+                  ),
+                ],
+              );
+            },
+          ),
         );
       },
     );

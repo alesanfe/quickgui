@@ -4,6 +4,45 @@
 part of 'manager.dart';
 
 extension on _ManagerState {
+  /// After `renameVm`/`moveVm` the backend only moves files — the
+  /// per-VM state keyed off the old name/path must follow or the VM
+  /// silently loses its tags, lock, SSH fields, mute and keyring
+  /// password while the old name orphans everything.
+  Future<void> _migrateVmState(
+    String oldVm,
+    String oldConf,
+    String newVm,
+    String newConf,
+  ) async {
+    // Fired unawaited from the move/rename callbacks — a prefs or
+    // keyring failure must not escape the zone; the file move itself
+    // already succeeded.
+    try {
+      if (newVm != oldVm) {
+        await migrateVmPrefs(_prefs, oldVm, newVm);
+        final muted = ref.read(notificationSettingsProvider).mutedVms;
+        if (muted.contains(oldVm)) {
+          final ctl = ref.read(notificationSettingsProvider.notifier);
+          await ctl.setVmMuted(newVm, true);
+          await ctl.setVmMuted(oldVm, false);
+        }
+        final secrets = ref.read(secretStoreProvider);
+        final saved = await secrets.lookupEntry(SecretStore.sshAttrs(oldVm));
+        if (saved != null) {
+          await secrets.storeEntry(
+            'Quickgui SSH password for $newVm',
+            SecretStore.sshAttrs(newVm),
+            saved,
+          );
+          await secrets.clearEntry(SecretStore.sshAttrs(oldVm));
+        }
+      }
+      migrateVmSideFiles(oldConf, newConf, oldVm, newVm);
+    } catch (_) {
+      // Best-effort state migration — see comment above.
+    }
+  }
+
   Future<void> _vmMenuReset(String currentVm) async {
     // QEMU monitor `system_reset` — equivalent to pressing
     // the reset button: abrupt reboot, unsaved guest state
@@ -51,7 +90,7 @@ extension on _ManagerState {
     final r = await _runVmOpRaw(
       OperationKind.export,
       currentVm,
-      () => _backend.exportVm(currentVm),
+      () => _backend.exportVm(_vmConfStem(currentVm)),
     );
     if (!context.mounted || r == null) return;
     _showProcessOutput([r]);
@@ -116,7 +155,7 @@ extension on _ManagerState {
     await _runVmOpRaw(
       OperationKind.start,
       currentVm,
-      () => _backend.startWithProfile(currentVm, profileId),
+      () => _backend.startWithProfile(_vmConfStem(currentVm), profileId),
     );
     _getVms();
   }
@@ -180,10 +219,13 @@ extension on _ManagerState {
       );
       final file = File(confPath);
       if (file.existsSync()) {
+        // Last-wins like the rest of the conf readers: bash `source`
+        // honours the LAST `viewer=` line, so firstMatch would read a
+        // shadowed value on duplicated keys.
         final m = RegExp(
           '^viewer="(.*)"',
           multiLine: true,
-        ).firstMatch(file.readAsStringSync());
+        ).allMatches(file.readAsStringSync()).lastOrNull;
         final chosen = m?.group(1)?.trim() ?? '';
         if (chosen.isNotEmpty && chosen != 'auto') {
           await ref
@@ -236,6 +278,19 @@ extension on _ManagerState {
           controller: controller,
           label: context.t('Guest-to-host inbox directories'),
         ),
+      },
+      // share_dirs ↔ share_tags pair positionally upstream, so the
+      // counts must match exactly — the row editor only flags a
+      // missing tag visually and Save must not write the hole.
+      validateValues: (values) {
+        int count(String? raw) => (raw ?? '')
+            .trim()
+            .split(RegExp(r'\s+'))
+            .where((s) => s.isNotEmpty)
+            .length;
+        return count(values['share_dirs']) != count(values['share_tags'])
+            ? context.t('Every shared directory needs a mount tag')
+            : null;
       },
     );
   }

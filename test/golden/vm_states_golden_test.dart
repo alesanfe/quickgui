@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:alchemist/alchemist.dart';
 import 'package:flutter/material.dart';
@@ -60,8 +61,27 @@ Widget _manager({
   ),
 );
 
+/// The Manager lists machines by scanning `workingDirectoryProvider`
+/// (which reads `Directory.current`) for `*.conf` — same contract as
+/// interfaces_golden_test, but these scenarios need an EMPTY library,
+/// so the sandbox gets no fixture confs. Without the pin a stray
+/// `*.conf` in the checkout root (gitignored runtime artefact) leaks
+/// a VM row into every scenario.
+final Directory _stateVmDir = Directory(
+  Platform.environment['QUICKGUI_GOLDEN_DIR'] ?? '/tmp/qg_golden_states',
+);
+
+void _resetStateDir() {
+  if (_stateVmDir.existsSync()) _stateVmDir.deleteSync(recursive: true);
+  _stateVmDir.createSync(recursive: true);
+  Directory.current = _stateVmDir;
+}
+
 void main() {
-  setUpAll(TestLocalizationsDelegate.preload);
+  setUpAll(() {
+    _resetStateDir();
+    TestLocalizationsDelegate.preload();
+  });
   const size = BoxConstraints.tightFor(width: 852, height: 640);
 
   for (final dark in [false, true]) {

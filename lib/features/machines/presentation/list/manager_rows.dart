@@ -48,6 +48,7 @@ extension on _ManagerState {
       if (vmInfo.sshPort != null && _terminalEmulator != null) {
         connectInfo += '${context.t('SSH port')}: ${vmInfo.sshPort!} ';
         _detectSsh(int.tryParse(vmInfo.sshPort!) ?? 0).then((sshRunning) {
+          if (!mounted) return;
           if (sshRunning && !sshy) {
             setState(() {
               _sshVms.add(currentVm);
@@ -70,7 +71,6 @@ extension on _ManagerState {
       ListTile(
         selected: currentVm == _selectedVm,
         isThreeLine: _cards,
-        onLongPress: () => _editTags([currentVm]),
         onTap: () {
           if (!context.isExpandedUp && GoRouter.maybeOf(context) != null) {
             context.push('/machines/${Uri.encodeComponent(currentVm)}');
@@ -163,6 +163,12 @@ extension on _ManagerState {
                 ),
                 child: const Icon(Icons.download_done, size: 18),
               ),
+            VomProbeBadge(
+              report: ref
+                  .watch(vmProbeReportProvider(_vmDir(currentVm)))
+                  .asData
+                  ?.value,
+            ),
             _journalBadge(currentVm),
           ],
         ),
@@ -188,200 +194,26 @@ extension on _ManagerState {
     ];
   }
 
-  /// ORG-06: compact grid tile — thumbnail/icon, name, state, specs
-  /// and the same action menu as list rows. Fixed width so Wrap can
-  /// lay out however many fit; selection mode swaps the leading
-  /// affordance for a checkbox like the list rows do.
-  Widget _gridTile(String currentVm, Color buttonColor) {
-    final active = _activeVms.containsKey(currentVm);
-    final busyOp = ref.watch(busyOperationProvider(currentVm));
-    final vmInfo = active ? _activeVms[currentVm]! : VmInfo();
-    final connectInfo = active
-        ? [
-            if (vmInfo.spicePort != null)
-              '${context.t('SPICE port')}: ${vmInfo.spicePort!}',
-            if (vmInfo.sshPort != null)
-              '${context.t('SSH port')}: ${vmInfo.sshPort!}',
-            ...vmInfo.other,
-          ].join(' ')
-        : '';
-    final osIcon = OsIcon(code: currentVm, icons: ref.read(osIconsProvider));
-    final selected = currentVm == _selectedVm;
-    return SizedBox(
-      width: 220,
-      child: Card(
-        elevation: selected ? 2 : 0,
-        color: selected
-            ? Theme.of(context).colorScheme.secondaryContainer
-            : null,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onLongPress: () => _editTags([currentVm]),
-          onTap: () {
-            if (!context.isExpandedUp && GoRouter.maybeOf(context) != null) {
-              context.push('/machines/${Uri.encodeComponent(currentVm)}');
-            } else {
-              setState(() => _selectedVm = currentVm);
-            }
-          },
-          child: Opacity(
-            opacity: busyOp != null ? 0.45 : 1,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (_selectionMode)
-                        Checkbox(
-                          value: _selection.contains(currentVm),
-                          onChanged: (value) => setState(() {
-                            if (value == true) {
-                              _selection.add(currentVm);
-                            } else {
-                              _selection.remove(currentVm);
-                            }
-                          }),
-                        )
-                      else
-                        _rowLeading(currentVm, osIcon),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              currentVm,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            _gridStateLabel(currentVm),
-                          ],
-                        ),
-                      ),
-                      _journalBadge(currentVm),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${_vmDetails[currentVm]?['cpu_cores'] ?? '—'} CPU · ${_vmDetails[currentVm]?['ram'] ?? '—'} RAM',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  _userTagBadges(currentVm),
-                  _catalogTagBadges(currentVm),
-                  if (busyOp != null)
-                    Text(
-                      operationKindLabel(context, busyOp.kind),
-                      style: Theme.of(context).textTheme.bodySmall,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (!active)
-                        reasonedIconButton(
-                          context: context,
-                          icon: Icons.play_arrow_outlined,
-                          color: buttonColor,
-                          tooltip: context.t('Start the virtual machine'),
-                          semanticLabel: context.t('Start the virtual machine'),
-                          disabledReason: context.t(
-                            'An operation is in progress',
-                          ),
-                          onPressed: busyOp != null
-                              ? null
-                              : () => _startVm(currentVm),
-                        )
-                      else
-                        reasonedIconButton(
-                          context: context,
-                          icon: Icons.stop_circle,
-                          color: Colors.red,
-                          tooltip: context.t(
-                            'Shut down or stop the virtual machine',
-                          ),
-                          semanticLabel: 'Stop',
-                          disabledReason: context.t(
-                            'An operation is in progress',
-                          ),
-                          onPressed: busyOp != null
-                              ? null
-                              : () => _stopVm(currentVm),
-                        ),
-                      VmActionsMenu(
-                        icon: Icon(
-                          Icons.more_vert,
-                          semanticLabel: context.t('More actions'),
-                        ),
-                        tooltip: context.t('More actions'),
-                        constraints: const BoxConstraints(maxHeight: 560),
-                        onSelected: (choice) =>
-                            _vmMenuAction(currentVm, choice),
-                        itemBuilder: (context) => _vmMenuItems(
-                          context,
-                          currentVm,
-                          active: active,
-                          vmInfo: vmInfo,
-                          connectInfo: connectInfo,
-                          sshy: _sshVms.contains(currentVm),
-                          buttonColor: buttonColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _gridStateLabel(String vm) {
-    return Semantics(
-      liveRegion: true,
-      child: Text(
-        switch (_vmStates[vm] ?? 'stopped') {
-          'running' => context.t('Running'),
-          'paused' => context.t('Paused'),
-          'stale' => context.t('Stale (process exited unexpectedly)'),
-          _ => context.t('Stopped'),
-        },
-        style: TextStyle(
-          fontSize: 12,
-          color: switch (_vmStates[vm]) {
-            'running' => Colors.green,
-            'paused' => Theme.of(context).colorScheme.tertiary,
-            'stale' => Theme.of(context).colorScheme.error,
-            _ => Theme.of(context).colorScheme.onSurfaceVariant,
-          },
-        ),
-      ),
-    );
-  }
-
   /// Row subtitle: state label + (list-mode) CPU/RAM line + busy-op
   /// indicator. Live region so screen readers announce state
   /// transitions (stopped → running) as the row updates.
   /// Leading widget: live thumbnail when a screendump exists for the
   /// VM (S-11), else the OS icon, else the generic computer glyph.
   Widget _rowLeading(String vm, Widget osIcon) {
-    final thumb = ref.watch(
+    final frames = ref.watch(
       vmThumbnailProvider((
         vm: vm,
         conf: _confOf(vm),
         running: _activeVms.containsKey(vm),
       )),
     );
-    final img = thumb.whenData((v) => v).value;
-    if (img == null) return osIcon;
+    final imgs = frames.whenData((v) => v).value;
+    if (imgs == null || imgs.isEmpty) return osIcon;
     return Tooltip(
       message: context.t('Last known console frame'),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(4),
-        child: RawImage(image: img, width: 48, height: 32, fit: BoxFit.cover),
+        child: AnimatedFrames(frames: imgs, width: 48, height: 32),
       ),
     );
   }
@@ -409,7 +241,7 @@ extension on _ManagerState {
               child: Chip(
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
-                avatar: CircleAvatar(backgroundColor: tagColor(tag), radius: 4),
+                avatar: tagAvatar(context, tag, radius: 4),
                 label: Text(tag, style: const TextStyle(fontSize: 10)),
               ),
             ),
@@ -458,20 +290,10 @@ extension on _ManagerState {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            switch (_vmStates[currentVm] ?? 'stopped') {
-              'running' => context.t('Running'),
-              'paused' => context.t('Paused'),
-              'stale' => context.t('Stale (process exited unexpectedly)'),
-              _ => context.t('Stopped'),
-            },
+            vmStateLabel(context, _vmStates[currentVm] ?? 'stopped'),
             style: TextStyle(
               fontSize: 12,
-              color: switch (_vmStates[currentVm]) {
-                'running' => Colors.green,
-                'paused' => Theme.of(context).colorScheme.tertiary,
-                'stale' => Theme.of(context).colorScheme.error,
-                _ => Theme.of(context).colorScheme.onSurfaceVariant,
-              },
+              color: vmStateColor(context, _vmStates[currentVm]),
             ),
           ),
           // D-3: card mode shows the same line in the title row —
@@ -507,18 +329,22 @@ extension on _ManagerState {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        // Elapsed time answers "is it stuck?" at a
-                        // glance — a clone at 3 s and one at 3 min
-                        // read very differently (VISTA-037).
-                        context.t(
-                          '{0} in progress · {1}',
-                          args: [
-                            operationKindLabel(context, busyOp.kind),
-                            _elapsed(context, busyOp.startedAt),
-                          ],
+                      Flexible(
+                        child: Text(
+                          // Elapsed time answers "is it stuck?" at a
+                          // glance — a clone at 3 s and one at 3 min
+                          // read very differently (VISTA-037).
+                          context.t(
+                            '{0} in progress · {1}',
+                            args: [
+                              operationKindLabel(context, busyOp.kind),
+                              _elapsed(context, busyOp.startedAt),
+                            ],
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(width: 4),
                       Icon(
@@ -582,7 +408,7 @@ extension on _ManagerState {
           context: context,
           icon: active ? Icons.stop_circle : Icons.stop_circle_outlined,
           color: active ? Colors.red : null,
-          tooltip: context.t('Shut down or stop the virtual machine'),
+          tooltip: context.t('Shut down gracefully (ACPI) or force-stop'),
           semanticLabel: active ? 'Stop' : 'Not running',
           disabledReason: !active
               ? context.t('Available while the VM is running')
@@ -628,113 +454,5 @@ extension on _ManagerState {
         ),
       ],
     );
-  }
-
-  /// Connection tile: SPICE/SSH port chips + connect buttons (the SSH
-  /// button carries its username dialog inline).
-  Widget _connectTile(
-    String currentVm,
-    VmInfo vmInfo,
-    String connectInfo,
-    bool sshy,
-    Color buttonColor,
-  ) {
-    return ListTile(
-      // Connection endpoints as chips — tapping copies the port so
-      // it can be pasted into a viewer/terminal.
-      title: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (vmInfo.spicePort != null) CopyChip('SPICE', vmInfo.spicePort!),
-          if (vmInfo.sshPort != null) CopyChip('SSH', vmInfo.sshPort!),
-          for (final extra in vmInfo.other)
-            Chip(
-              visualDensity: VisualDensity.compact,
-              label: Text(extra, style: const TextStyle(fontSize: 12)),
-            ),
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          reasonedIconButton(
-            context: context,
-            icon: Icons.monitor,
-            color: (_spicy && vmInfo.spicePort != null) ? buttonColor : null,
-            semanticLabel: context.t('Connect display with SPICE'),
-            tooltip: context.t('Connect display with SPICE'),
-            disabledReason: !_spicy
-                ? context.t('SPICE client not found')
-                : context.t('No SPICE display on this VM'),
-            onPressed: !_spicy || vmInfo.spicePort == null
-                ? null
-                : () {
-                    unawaitedLogged(
-                      _backend.launchSpiceViewer(vmInfo.spicePort!),
-                      AppLog.vmLifecycle,
-                      'spice viewer :${vmInfo.spicePort!}',
-                    );
-                  },
-          ),
-          _sshButton(currentVm, vmInfo, sshy, buttonColor),
-        ],
-      ),
-    );
-  }
-
-  /// SSH connect button — SVG icon so it carries its own DisabledReason
-  /// wrapper (reasonedIconButton only covers IconData icons).
-  Widget _sshButton(
-    String currentVm,
-    VmInfo vmInfo,
-    bool sshy,
-    Color buttonColor,
-  ) {
-    final button = IconButton(
-      icon: SvgPicture.asset(
-        'assets/images/console.svg',
-        semanticsLabel: context.t('Connect with SSH'),
-        colorFilter: ColorFilter.mode(
-          sshy ? buttonColor : Colors.grey,
-          BlendMode.srcIn,
-        ),
-      ),
-      tooltip: !sshy
-          ? context.t('SSH server not detected on guest')
-          : _terminalEmulator == null
-          ? context.t('No terminal emulator found')
-          : context.t('Connect with SSH'),
-      onPressed: !sshy || _terminalEmulator == null
-          ? null
-          : () async {
-              // Shared SSH flow (QG-051 + GUEST-06): target picker,
-              // per-VM credential profile, test/connect. Replaces the
-              // old username-only inline dialog.
-              final confPath = _confAbsOf(currentVm);
-              await showSshConnectDialog(
-                context,
-                backend: _backend,
-                prefs: _prefs,
-                vm: currentVm,
-                confPath: confPath,
-                sshPort: vmInfo.sshPort!,
-                terminalEmulator: _terminalEmulator!,
-                guestAddresses:
-                    ref.read(guestIpProvider(confPath)).asData?.value.ipv4 ??
-                    const [],
-              );
-            },
-    );
-    if (!sshy || _terminalEmulator == null) {
-      return DisabledReason(
-        reason: !sshy
-            ? context.t('SSH server not detected on guest')
-            : context.t('No terminal emulator found'),
-        child: button,
-      );
-    }
-    return button;
   }
 }

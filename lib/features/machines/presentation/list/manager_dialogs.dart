@@ -90,7 +90,14 @@ class _TrashDialogState extends State<_TrashDialog> {
                     leading: const Icon(Icons.restore),
                     title: Text(item.name ?? item.vm ?? '?'),
                     subtitle: item.deletedAt != null
-                        ? Text('${item.deletedAt}')
+                        ? Text(
+                            DateTime.tryParse('${item.deletedAt}') != null
+                                ? formatOperationAbsolute(
+                                    context,
+                                    DateTime.parse('${item.deletedAt}'),
+                                  )
+                                : '${item.deletedAt}',
+                          )
                         : null,
                     trailing: TextButton(
                       onPressed: () => _restore('${item.name ?? item.vm}'),
@@ -139,6 +146,10 @@ class _BackupsDialogState extends State<_BackupsDialog> {
   bool _busy = false;
   String? _error;
 
+  /// Name-keyed backend calls append `.conf` — pass the pool-resolved
+  /// conf stem so pooled VMs resolve outside the primary dir (STO-04).
+  String get _target => path.withoutExtension(widget.confPath);
+
   @override
   void initState() {
     super.initState();
@@ -147,7 +158,7 @@ class _BackupsDialogState extends State<_BackupsDialog> {
 
   Future<void> _load() async {
     try {
-      final items = await widget.backend.listBackups(widget.vm);
+      final items = await widget.backend.listBackups(_target);
       if (mounted) {
         setState(() {
           _items = items;
@@ -214,7 +225,7 @@ class _BackupsDialogState extends State<_BackupsDialog> {
                                     ? null
                                     : () => _run(
                                         () => widget.backend.verifyBackup(
-                                          widget.vm,
+                                          _target,
                                           '${b.file ?? b.name}',
                                         ),
                                       ),
@@ -225,7 +236,7 @@ class _BackupsDialogState extends State<_BackupsDialog> {
                                     ? null
                                     : () => _run(
                                         () => widget.backend.restoreBackup(
-                                          widget.vm,
+                                          _target,
                                           '${b.file ?? b.name}',
                                         ),
                                       ),
@@ -243,14 +254,14 @@ class _BackupsDialogState extends State<_BackupsDialog> {
       TextButton.icon(
         onPressed: _busy
             ? null
-            : () => _run(() => widget.backend.createBackup(widget.vm)),
+            : () => _run(() => widget.backend.createBackup(_target)),
         icon: const Icon(Icons.add),
         label: Text(context.t('Create backup')),
       ),
       TextButton.icon(
         onPressed: _busy
             ? null
-            : () => _run(() => widget.backend.pruneBackups(widget.vm)),
+            : () => _run(() => widget.backend.pruneBackups(_target)),
         icon: const Icon(Icons.delete_sweep),
         label: Text(context.t('Prune old')),
       ),

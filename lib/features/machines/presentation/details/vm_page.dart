@@ -5,6 +5,7 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/components/molecules/info_tile.dart';
 import 'package:path/path.dart' as p;
+import 'package:quickgui/features/machines/application/conf_sync.dart';
 import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
@@ -22,7 +23,6 @@ import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/features/machines/presentation/shared/stop_vm_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,10 +32,14 @@ import 'package:go_router/go_router.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_snapshots_view.dart';
+import 'package:quickgui/features/machines/presentation/shared/vom_probe_badge.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 part 'vm_page_ops.dart';
 part 'vm_page_panes.dart';
 part 'vm_page_widgets.dart';
+part 'vm_page_actions.dart';
 
 /// Full-screen page for a single VM: overview (conf values), snapshots
 /// and per-VM activity history. Reached via `/machines/:name`.
@@ -69,10 +73,13 @@ class _VmPageState extends ConsumerState<VmPage> {
   Future<void> _refresh() async {
     try {
       final backend = ref.read(backendProvider);
-      final status = await backend.inspectVirtualMachine(widget.vmName);
-      final ops = await backend.listOperations(widget.vmName);
+      // Name-keyed backend calls append `.conf` — pass the pool-resolved
+      // conf stem so pooled VMs resolve outside the primary dir (STO-04).
+      final target = p.withoutExtension(_confPath);
+      final status = await backend.inspectVirtualMachine(target);
+      final ops = await backend.listOperations(target);
       final events = await backend.readEvents(
-        widget.vmName,
+        target,
         cursor: _events.isEmpty ? 0 : (_events.last.seq?.toInt() ?? 0),
       );
       if (mounted) {
@@ -138,168 +145,12 @@ class _VmPageState extends ConsumerState<VmPage> {
     return ops is! List || ops.map((e) => '$e').contains(op);
   }
 
-  Widget _actions() {
-    final state = _status.state ?? 'unknown';
-    final active = state == 'running' || state == 'paused';
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Chip(
-            avatar: Icon(
-              active ? Icons.play_circle : Icons.stop_circle_outlined,
-              size: 18,
-            ),
-            label: Text(state),
-          ),
-          _MetricsChips(widget.vmName),
-          FilledButton.icon(
-            onPressed: _busy || active || !_allowed('start')
-                ? null
-                : () => _run([]),
-            icon: const Icon(Icons.play_arrow),
-            label: Text(context.t('Start')),
-          ),
-          OutlinedButton.icon(
-            onPressed: _busy || !active || !_allowed('stop')
-                ? null
-                : () async {
-                    await showStopVmDialog(
-                      context,
-                      backend: ref.read(trackedBackendProvider),
-                      vm: widget.vmName,
-                      confPath: _confPath,
-                    );
-                    await _refresh();
-                  },
-            icon: const Icon(Icons.stop),
-            label: Text(context.t('Shut down')),
-          ),
-          OutlinedButton(
-            onPressed: _busy || !active || !_allowed('pause')
-                ? null
-                : () =>
-                      _run([if (state == 'paused') '--resume' else '--pause']),
-            child: Text(
-              state == 'paused' ? context.t('Resume') : context.t('Pause'),
-            ),
-          ),
-          OutlinedButton(
-            onPressed: _busy || !active || !_allowed('reset')
-                ? null
-                : () => _run(['--monitor-cmd', 'system_reset'], confirm: true),
-            child: Text(context.t('Reset')),
-          ),
-          IconButton(
-            tooltip: context.t('Screenshot'),
-            onPressed: _busy || !active || !_allowed('screenshot')
-                ? null
-                : () => _run(['--screenshot']),
-            icon: Icon(
-              Icons.screenshot_monitor,
-              semanticLabel: context.t('Screenshot'),
-            ),
-          ),
-          IconButton(
-            tooltip: context.t('Send Ctrl+Alt+Del'),
-            onPressed: _busy || !active || !_allowed('send-keys')
-                ? null
-                : () => _run(['--send-keys', 'ctrl-alt-delete']),
-            icon: Icon(
-              Icons.keyboard,
-              semanticLabel: context.t('Send Ctrl+Alt+Del'),
-            ),
-          ),
-          IconButton(
-            tooltip: context.t('Refresh'),
-            onPressed: _refresh,
-            icon: Icon(Icons.refresh, semanticLabel: context.t('Refresh')),
-          ),
-          PopupMenuButton<String>(
-            tooltip: context.t('Advanced'),
-            icon: const Icon(Icons.more_vert),
-            enabled: !_busy,
-            onSelected: _advanced,
-            itemBuilder: (context) => [
-              // UX-001: 22 flat items were unscannable — group by
-              // intent. Headers are disabled entries, so every action
-              // stays a PopupMenuItem with the same value/label.
-              _menuHeader(context.t('Power')),
-              _menuItem('restart', context.t('Restart'), active),
-              _menuItem('kill', context.t('Kill'), active),
-              _menuHeader(context.t('Input')),
-              _menuItem('send-keys', context.t('Send keys…'), active),
-              _menuItem('type', context.t('Type text…'), active),
-              _menuHeader(context.t('State & storage')),
-              _menuItem('status-quo', context.t('Save state to conf'), active),
-              _menuItem('create-disk', context.t('Create extra disk'), !active),
-              _menuItem(
-                'disk-resize-commit',
-                context.t('Commit disk resize'),
-                !active,
-              ),
-              _menuItem('backup', context.t('Create backup'), !active),
-              if (active) ...[
-                _menuHeader(context.t('Media')),
-                _menuItem('eject-cd', context.t('Eject CD/ISO'), true),
-                _menuItem('replace-cd', context.t('Replace CD/ISO…'), true),
-              ],
-              _menuHeader(context.t('Display')),
-              _menuItem('viewer', context.t('Open display viewer'), active),
-              _menuItem('vnc', context.t('VNC viewer'), active),
-              _menuItem('spice-console', context.t('SPICE console'), active),
-              _menuItem('fullscreen', context.t('Fullscreen viewer'), active),
-              _menuItem(
-                'fullscreen-persist',
-                context.t(
-                  ref
-                              .read(vmConfigStoreProvider)
-                              .read(_confPath, 'fullscreen')
-                              ?.toLowerCase() ==
-                          'true'
-                      ? 'Start fullscreen: on'
-                      : 'Start fullscreen: off',
-                ),
-                true,
-              ),
-              _menuHeader(context.t('Configuration')),
-              _menuItem('publicdir', context.t('Toggle public dir'), true),
-              _menuItem('ignore-msrs', context.t('Ignore MSRs (once)'), true),
-              _menuItem(
-                'ignore-msrs-always',
-                context.t('Ignore MSRs (always)'),
-                true,
-              ),
-              _menuItem('autostart', context.t('Enable autostart'), !active),
-              _menuHeader(context.t('Maintenance')),
-              _menuItem('snapshot-info', context.t('Snapshot info…'), true),
-              _menuItem(
-                'doctor-fix',
-                context.t('Repair config (doctor --fix)'),
-                !active,
-              ),
-              _menuItem('trash', context.t('Move to trash'), !active),
-            ],
-          ),
-          if (_busy)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(),
-            ),
-        ],
-      ),
-    );
-  }
-
   /// STO-03: hot CD-ROM eject/replace through the QEMU monitor.
   /// The block-device id varies by machine type (cd0, ide1-cd0,
   /// scsi0-cd…), so it is resolved from `info block` rather than
   /// hard-coded; the first line mentioning a cdrom wins.
   Future<void> _cdMedia(String? isoPath) async {
+    String? dev;
     setState(() => _busy = true);
     try {
       final backend = ref.read(trackedBackendProvider);
@@ -309,7 +160,6 @@ class _VmPageState extends ConsumerState<VmPage> {
         '--monitor-cmd',
         'info block',
       ]);
-      String? dev;
       for (final line in '${info.stdout}\n${info.stderr}'.split('\n')) {
         if (line.toLowerCase().contains('cdrom') ||
             line.contains('media=cdrom')) {
@@ -317,14 +167,22 @@ class _VmPageState extends ConsumerState<VmPage> {
           break;
         }
       }
-      dev ??= 'cd0'; // quickemu-launch's canonical drive id
-      await _run([
-        '--monitor-cmd',
-        if (isoPath == null) 'eject -f $dev' else 'change $dev $isoPath',
-      ]);
+    } catch (error) {
+      if (mounted) showAppFailureSnackBar(context, error);
+      // A failed probe must not fall through to a blind eject on the
+      // guessed 'cd0' — the device id was never resolved.
+      return;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
+    dev ??= 'cd0'; // quickemu-launch's canonical drive id
+    await _run([
+      '--monitor-cmd',
+      // HMP splits arguments on whitespace — a picked ISO path with
+      // spaces ('Windows 11.iso') must arrive as one quoted token.
+      if (isoPath == null) 'eject -f $dev' else 'change $dev "$isoPath"',
+    ]);
   }
 
   PopupMenuItem<String> _menuItem(String value, String label, bool enabled) =>
@@ -376,20 +234,41 @@ class _VmPageState extends ConsumerState<VmPage> {
       case 'eject-cd':
         await _cdMedia(null);
       case 'replace-cd':
-        final picked = await FilePicker.pickFiles(
-          dialogTitle: context.t('Select an ISO image'),
-          allowedExtensions: ['iso', 'img'],
-        );
+        final List<PlatformFile> picked;
+        try {
+          picked = await FilePicker.pickFiles(
+            dialogTitle: context.t('Select an ISO image'),
+            allowedExtensions: ['iso', 'img'],
+          );
+        } catch (error) {
+          if (mounted) showAppFailureSnackBar(context, error);
+          return;
+        }
         final path = picked.firstOrNull?.path;
         if (path == null || !mounted) return;
         await _cdMedia(path);
       case 'fullscreen-persist':
         // DISP-09: persist fullscreen in the conf so every launch
         // honours it; the launcher accepts fullscreen="true".
-        final store = ref.read(vmConfigStoreProvider);
-        final cur =
-            store.read(_confPath, 'fullscreen')?.toLowerCase() == 'true';
-        store.write(_confPath, 'fullscreen', cur ? 'false' : 'true');
+        try {
+          final store = ref.read(vmConfigStoreProvider);
+          final cur =
+              store.read(_confPath, 'fullscreen')?.toLowerCase() == 'true';
+          store.write(_confPath, 'fullscreen', cur ? 'false' : 'true');
+          // .conf is the edit surface — re-migrate so a migrated VM's
+          // backend-facing .toml picks the flag up. Resolve first:
+          // _confPath may still be the relative fallback.
+          final confAbs = p.isAbsolute(_confPath)
+              ? _confPath
+              : p.join(ref.read(workingDirectoryProvider), _confPath);
+          await remigrateConfIfNeeded(
+            ref.read(trackedBackendProvider),
+            confAbs,
+          );
+        } catch (error) {
+          if (mounted) showAppFailureSnackBar(context, error);
+          return;
+        }
         if (mounted) setState(() {});
       case 'ignore-msrs-always':
         await _run(['--ignore-msrs-always'], confirm: true);
@@ -453,9 +332,9 @@ class _VmPageState extends ConsumerState<VmPage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.vmName),
-          leading: IconButton(
-            icon: Icon(Icons.arrow_back, semanticLabel: context.t('Back')),
-            tooltip: context.t('Back'),
+          leading: LabeledIconButton(
+            icon: Icons.arrow_back,
+            label: context.t('Back'),
             onPressed: () {
               if (context.canPop()) {
                 context.pop();
@@ -465,12 +344,9 @@ class _VmPageState extends ConsumerState<VmPage> {
             },
           ),
           actions: [
-            IconButton(
-              tooltip: context.t('VM settings'),
-              icon: Icon(
-                Icons.settings,
-                semanticLabel: context.t('VM settings'),
-              ),
+            LabeledIconButton(
+              icon: Icons.settings,
+              label: context.t('VM settings'),
               onPressed: () => context.push(
                 '/machines/${Uri.encodeComponent(widget.vmName)}/settings',
               ),
@@ -514,7 +390,10 @@ class _VmPageState extends ConsumerState<VmPage> {
                         _buildDisks(),
                         VmSettingsPage(
                           vmName: widget.vmName,
-                          section: context.t('Network'),
+                          // Section ids, not titles — _sectionFilter
+                          // matches s.id ('network'), so the translated
+                          // 'Network' label filtered every section out.
+                          section: 'network',
                         ),
                         Padding(
                           padding: const EdgeInsets.all(16),

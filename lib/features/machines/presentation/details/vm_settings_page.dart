@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
+import 'package:quickgui/features/machines/application/conf_sync.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/domain/vm_config_value.dart';
 import 'package:quickgui/shared/layout/app_breakpoints.dart';
@@ -25,10 +26,13 @@ import 'package:quickgui/shared/forms/usb_device_editor.dart';
 import 'package:quickgui/shared/forms/viewer_selector.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
+import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 part 'vm_settings_form.dart';
 part 'vm_settings_nav.dart';
 
 part 'vm_settings_fields.dart';
+part 'vm_settings_network_fields.dart';
 
 /// A group of conf keys shown under one section header. [id] is a
 /// stable identifier for the `?section=` filter — titles are
@@ -159,7 +163,7 @@ class _VmSettingsPageState extends ConsumerState<VmSettingsPage> {
 
   List<String>? get _sectionFilter => widget.section
       ?.split(',')
-      .map((s) => s.trim())
+      .map((s) => s.trim().toLowerCase())
       .where((s) => s.isNotEmpty)
       .toList();
 
@@ -182,8 +186,12 @@ class _VmSettingsPageState extends ConsumerState<VmSettingsPage> {
   Future<void> _loadViewerAvailability() async {
     final probe = ref.read(hostProbeProvider);
     final result = <String, bool>{};
-    for (final v in const ['spicy', 'remote-viewer']) {
-      result[v] = await probe.hasTool(v);
+    try {
+      for (final v in const ['spicy', 'remote-viewer']) {
+        result[v] = await probe.hasTool(v);
+      }
+    } catch (_) {
+      // Probe failure — viewers stay "unknown" rather than escaping.
     }
     if (mounted) setState(() => _viewerAvailable = result);
   }
@@ -212,6 +220,12 @@ class _VmSettingsPageState extends ConsumerState<VmSettingsPage> {
         _hostCpus = hostCpus;
         _loading = false;
       });
+      // Controllers were built from the previous _rawLines — resync
+      // them to the fresh values or "Reload from disk" keeps showing
+      // (and a later save would rewrite) the stale edits.
+      for (final e in _controllers.entries) {
+        e.value.text = _current(e.key);
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -222,7 +236,11 @@ class _VmSettingsPageState extends ConsumerState<VmSettingsPage> {
   }
 
   String _current(String key) {
-    for (final line in _rawLines) {
+    // Conf semantics are last-wins (bash `source`, ConfDocument.toMap)
+    // — scan backwards so a duplicated key shows its effective value,
+    // not the stale first occurrence.
+    for (var i = _rawLines.length - 1; i >= 0; i--) {
+      final line = _rawLines[i];
       if (_arrayKeys.contains(key)) {
         final m = RegExp('^${RegExp.escape(key)}=\\((.*)\\)\\s*\$')
             .firstMatch(line.trim());
@@ -242,7 +260,8 @@ class _VmSettingsPageState extends ConsumerState<VmSettingsPage> {
     if (m == null) return null;
     final n = double.parse(m.group(1)!);
     const mult = {'K': 1 << 10, 'M': 1 << 20, 'G': 1 << 30, 'T': 1 << 40};
-    return (n * mult[m.group(2)!.toUpperCase()]!).round();
+    final bytes = n * mult[m.group(2)!.toUpperCase()]!;
+    return bytes.isFinite ? bytes.round() : null;
   }
 
   /// RES-03: shows the host's RAM/CPU next to the allocation fields and

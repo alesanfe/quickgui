@@ -19,11 +19,13 @@ class _MetricsChips extends ConsumerWidget {
               children: [
                 Chip(
                   avatar: const Icon(Icons.memory, size: 16),
-                  label: Text('cpus ${d.cpus ?? '-'}'),
+                  label: Text('cpus ${d.cpuCount ?? '-'}'),
                 ),
                 Chip(
                   avatar: const Icon(Icons.storage, size: 16),
-                  label: Text('mem ${d.memory ?? '-'}'),
+                  label: Text(
+                    'mem ${d.balloonBytes == null ? '-' : formatBytes(d.balloonBytes!.toInt())}',
+                  ),
                 ),
               ],
             ),

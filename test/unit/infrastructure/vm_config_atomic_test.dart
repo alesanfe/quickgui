@@ -158,6 +158,26 @@ void main() {
       expect(File('$conf.bak').readAsStringSync(), minimalVmConf());
     });
 
+    test(
+      'saveRaw rejects whitespace before = (not a bash assignment)',
+      () async {
+        // `ram = "8G"` is a simple command to bash (`ram: command not
+        // found`), not an assignment — the conf is `source`d, so it
+        // must be refused like any other non-key=value line.
+        await expectLater(
+          store.saveRaw(conf, 'ram = "8G"\n'),
+          throwsA(isA<VmConfigWriteException>()),
+        );
+        await expectLater(
+          store.saveRaw(conf, 'ram\t= "8G"\n'),
+          throwsA(isA<VmConfigWriteException>()),
+        );
+        // Whitespace AFTER = stays valid: bash assigns the padded value.
+        await store.saveRaw(conf, 'ram= "8G"\n');
+        expect(File(conf).readAsStringSync(), contains('ram= "8G"'));
+      },
+    );
+
     test('restoreBackup with a missing backup throws and changes nothing', () {
       final content = vmConfContent({'ram': '4G'});
       File(conf).writeAsStringSync(content);

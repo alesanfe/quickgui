@@ -24,7 +24,9 @@ extension on _VmSettingsPageState {
       return context.t('Enter a valid MAC address');
     }
     if (key == 'port_forwards' &&
-        value.split(',').any((part) => !validPortForward(part.trim()))) {
+        value
+            .split(RegExp(r'[\s,]+'))
+            .any((part) => !validPortForward(part.trim()))) {
       return context.t('Use port pairs from 1 to 65535, for example 8080:80');
     }
     if (key == 'network') {
@@ -64,14 +66,11 @@ extension on _VmSettingsPageState {
       return context.t('Use a comma-separated core list, for example 0,1');
     }
     if (key == 'extra_nics' &&
-        value.split(',').any((e) {
-          final v = e.trim();
-          return v.isNotEmpty &&
-              !{'user', 'restrict', 'passt'}.contains(v) &&
-              !v.startsWith('bridge:') &&
-              !(v.startsWith('internal:') && v.length > 'internal:'.length) &&
-              !(v.startsWith('qenet:') && v.length > 'qenet:'.length);
-        })) {
+        value
+            .split(RegExp(r'[\s,]+'))
+            .any(
+              (e) => e.trim().isNotEmpty && !ExtraNicsEditor.isValidNicMode(e),
+            )) {
       return context.t(
         'Use user, restrict, passt, bridge:<interface>, internal:<segment> or qenet:<name>[:vlan]',
       );
@@ -210,6 +209,9 @@ extension on _VmSettingsPageState {
         }
       }
       await store.saveRaw(_confPath, merged);
+      // The store wrote the .conf edit surface — re-migrate so a
+      // migrated VM's backend-facing .toml picks the edits up.
+      await remigrateConfIfNeeded(ref.read(backendProvider), _confAbs);
       if (!mounted) return;
       // Persisted — refresh the baseline so _isDirty is false and the
       // pop guard lets the route close.

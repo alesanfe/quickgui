@@ -13,8 +13,10 @@ import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/ssh_connect_dialog.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
+import 'package:quickgui/shared/components/molecules/error_retry_tile.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/providers/secret_store_provider.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 
 class VmConnectionView extends ConsumerStatefulWidget {
   const VmConnectionView({required this.vm, required this.confPath, super.key});
@@ -42,12 +44,18 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
     final file = File(
       p.join(p.dirname(widget.confPath), widget.vm, '${widget.vm}.ports'),
     );
-    if (file.existsSync()) {
+    if (!file.existsSync()) return;
+    try {
+      // .ports is external content — fields may carry padding
+      // ('spice, 5900') and a file that stats fine can still be
+      // unreadable (permissions); a failed read must degrade to an
+      // empty port list, not crash the view from initState/setState.
       for (final line in file.readAsLinesSync()) {
         final parts = line.split(',');
-        if (parts.length >= 2) _ports[parts.first] = parts[1];
+        if (parts.length < 2 || parts[1].trim().isEmpty) continue;
+        _ports[parts[0].trim()] = parts[1].trim();
       }
-    }
+    } catch (_) {}
   }
 
   Future<void> _connect(bool ssh) async {
@@ -105,6 +113,7 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
           confPath: widget.confPath,
           sshPort: port,
           terminalEmulator: terminal,
+          secrets: ref.read(secretStoreProvider),
           guestAddresses:
               ref.read(guestIpProvider(widget.confPath)).asData?.value.ipv4 ??
               const [],
@@ -126,6 +135,9 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
           int.tryParse(port) ?? 0,
           timeout: const Duration(seconds: 2),
         );
+        // done completes with the socket's stored error on a broken
+        // pipe; consume it so it cannot escape the zone unhandled.
+        unawaited(socket.done.catchError((Object _) {}));
         socket.destroy();
         if (!mounted) return;
         setState(
@@ -279,20 +291,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
             ),
             title: Text('…'),
           ),
-          error: (_, _) => ListTile(
-            leading: const Icon(Icons.error_outline),
-            title: Text(context.t('Guest addresses')),
-            subtitle: Text(
-              context.t('The address query failed — refresh to retry.'),
-            ),
-            trailing: IconButton(
-              icon: labeledIcon(
-                const Icon(Icons.refresh),
-                context.t('Refresh'),
-              ),
-              tooltip: context.t('Refresh'),
-              onPressed: () => ref.invalidate(guestIpProvider(widget.confPath)),
-            ),
+          error: (_, _) => ErrorRetryTile(
+            title: context.t('Guest addresses'),
+            subtitle: context.t('The address query failed — refresh to retry.'),
+            onRetry: () => ref.invalidate(guestIpProvider(widget.confPath)),
           ),
           data: (info) => switch (info.status) {
             GuestIpStatus.unsupported => const SizedBox.shrink(),
@@ -313,12 +315,9 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
                   'No address reported yet — the guest may still be booting.',
                 ),
               ),
-              trailing: IconButton(
-                icon: labeledIcon(
-                  const Icon(Icons.refresh),
-                  context.t('Refresh'),
-                ),
-                tooltip: context.t('Refresh'),
+              trailing: LabeledIconButton(
+                icon: Icons.refresh,
+                label: context.t('Refresh'),
                 onPressed: () =>
                     ref.invalidate(guestIpProvider(widget.confPath)),
               ),
@@ -330,50 +329,43 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
                   leading: const Icon(Icons.dns_outlined),
                   title: Text(context.t('Guest addresses')),
                   subtitle: info.iface.isEmpty ? null : Text(info.iface),
-                  trailing: IconButton(
-                    icon: labeledIcon(
-                      const Icon(Icons.refresh),
-                      context.t('Refresh'),
-                    ),
-                    tooltip: context.t('Refresh'),
+                  trailing: LabeledIconButton(
+                    icon: Icons.refresh,
+                    label: context.t('Refresh'),
                     onPressed: () =>
                         ref.invalidate(guestIpProvider(widget.confPath)),
                   ),
                 ),
                 for (final a in info.ipv4)
-                  ListTile(
-                    dense: true,
-                    leading: const SizedBox(width: 24),
-                    title: SelectableText(a),
-                    subtitle: Text(context.t('IPv4')),
-                    trailing: IconButton(
-                      icon: labeledIcon(
-                        const Icon(Icons.copy, size: 18),
-                        context.t('Copy'),
-                      ),
-                      tooltip: context.t('Copy'),
-                      onPressed: () => copy(a),
-                    ),
-                  ),
+                  _addressTile(context, a, context.t('IPv4'), () => copy(a)),
                 for (final a in info.ipv6)
-                  ListTile(
-                    dense: true,
-                    leading: const SizedBox(width: 24),
-                    title: SelectableText(a),
-                    subtitle: Text(context.t('IPv6')),
-                    trailing: IconButton(
-                      icon: labeledIcon(
-                        const Icon(Icons.copy, size: 18),
-                        context.t('Copy'),
-                      ),
-                      tooltip: context.t('Copy'),
-                      onPressed: () => copy(a),
-                    ),
-                  ),
+                  _addressTile(context, a, context.t('IPv6'), () => copy(a)),
               ],
             ),
           },
         ),
+      ),
+    );
+  }
+
+  /// One selectable guest address with a copy affordance — IPv4 and
+  /// IPv6 rows share this shape.
+  Widget _addressTile(
+    BuildContext context,
+    String address,
+    String family,
+    VoidCallback onCopy,
+  ) {
+    return ListTile(
+      dense: true,
+      leading: const SizedBox(width: 24),
+      title: SelectableText(address),
+      subtitle: Text(family),
+      trailing: LabeledIconButton(
+        icon: Icons.copy,
+        label: context.t('Copy'),
+        iconSize: 18,
+        onPressed: onCopy,
       ),
     );
   }

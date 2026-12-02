@@ -41,24 +41,39 @@ extension on _ManagerState {
     // Backing files a linked clone will depend on — the real disk
     // names, not a hardcoded disk.qcow2 (VISTA-037).
     final backing = <String>[];
-    if (sourceDir.existsSync()) {
-      for (final entity in sourceDir.listSync(recursive: true)) {
-        if (entity is File) {
-          sourceBytes += entity.lengthSync();
-          if (entity.path.endsWith('.qcow2') ||
-              entity.path.endsWith('.img') ||
-              entity.path.endsWith('.raw')) {
-            backing.add(path.basename(entity.path));
+    try {
+      if (sourceDir.existsSync()) {
+        for (final entity in sourceDir.listSync(recursive: true)) {
+          if (entity is File) {
+            sourceBytes += entity.lengthSync();
+            if (entity.path.endsWith('.qcow2') ||
+                entity.path.endsWith('.img') ||
+                entity.path.endsWith('.raw')) {
+              backing.add(path.basename(entity.path));
+            }
           }
         }
       }
+    } catch (_) {
+      // An unreadable source dir only degrades the size estimate —
+      // the clone itself still gets the backend's own checks.
     }
     final backingDesc = backing.isEmpty
         ? context.t('the source disk')
         : backing.map((b) => '$currentVm/$b').join(', ');
-    final freeBytes = await _probe.freeSpaceBytes(sourcePool);
+    int? freeBytes;
+    try {
+      freeBytes = await _probe.freeSpaceBytes(sourcePool);
+    } catch (_) {
+      freeBytes = null;
+    }
     if (!context.mounted) return;
-    final pools = await ref.read(libraryPoolsProvider.future);
+    List<LibraryPool> pools;
+    try {
+      pools = await ref.read(libraryPoolsProvider.future);
+    } catch (_) {
+      pools = const [];
+    }
     if (!context.mounted) return;
     final choice = await _showCloneDialog(
       context,
@@ -91,7 +106,7 @@ extension on _ManagerState {
         await _runVmOpRaw(
           OperationKind.clone,
           currentVm,
-          () => _backend.linkedClone(currentVm, name),
+          () => _backend.linkedClone(_vmConfStem(currentVm), name),
         );
       } catch (e) {
         if (!mounted) return;
@@ -126,51 +141,54 @@ extension _VmCloneLab on _ManagerState {
     final countCtrl = TextEditingController(text: '3');
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t('Clone lab — {0}', args: [source])),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: context.t('Name prefix'),
-                  isDense: true,
+      builder: (context) => DisposeOnUnmount(
+        onDispose: [nameCtrl.dispose, countCtrl.dispose],
+        child: AlertDialog(
+          title: Text(context.t('Clone lab — {0}', args: [source])),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: context.t('Name prefix'),
+                    isDense: true,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: countCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: context.t('How many clones'),
-                  isDense: true,
+                const SizedBox(height: 8),
+                TextField(
+                  controller: countCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: context.t('How many clones'),
+                    isDense: true,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context.t(
-                  'Creates {0}-1 … {0}-N as linked clones sharing the source disk image.',
-                  args: [nameCtrl.text],
+                const SizedBox(height: 8),
+                Text(
+                  context.t(
+                    'Creates {0}-1 … {0}-N as linked clones sharing the source disk image.',
+                    args: [nameCtrl.text],
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.t('Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.t('Clone')),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Clone')),
-          ),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
@@ -185,7 +203,7 @@ extension _VmCloneLab on _ManagerState {
         await _runVmOpRaw(
           OperationKind.clone,
           source,
-          () => _backend.linkedClone(source, name),
+          () => _backend.linkedClone(_vmConfStem(source), name),
         );
       } catch (e) {
         if (!mounted) return;

@@ -27,9 +27,38 @@ Color tagColor(String tag) {
   return palette[h % palette.length];
 }
 
+/// QG-045: foreground that stays readable on [fill]. The 0.179 pivot
+/// is the luminance where black-on and white-on cross (≈4.58:1 either
+/// way) — better than Material's brightness estimate, which leaves
+/// mid-tones like green-500 under 3:1 with white text.
+Color onTagColor(Color fill) =>
+    fill.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+
+/// The deterministic tag dot. A swatch whose luminance bucket matches
+/// the surface is invisible against it — cyan and lime dots vanish on
+/// a light theme, indigo on a dark one — so those get a thin rim in
+/// the contrasting luminance (QG-045).
+Widget tagAvatar(BuildContext context, String tag, {double radius = 5}) {
+  final c = tagColor(tag);
+  final s = Theme.of(context).colorScheme.surface;
+  final (hi, lo) = c.computeLuminance() > s.computeLuminance()
+      ? (c.computeLuminance(), s.computeLuminance())
+      : (s.computeLuminance(), c.computeLuminance());
+  final lowContrast = (hi + 0.05) / (lo + 0.05) < 3.0;
+  return Container(
+    width: radius * 2,
+    height: radius * 2,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: c,
+      border: lowContrast ? Border.all(color: onTagColor(c)) : null,
+    ),
+  );
+}
+
 extension on _ManagerState {
   String _elapsed(BuildContext context, DateTime startedAt) {
-    final s = DateTime.now().difference(startedAt).inSeconds;
+    final s = clock.now().difference(startedAt).inSeconds;
     if (s < 60) return context.t('{0} s', args: ['$s']);
     return context.t('{0} min', args: ['${s ~/ 60}']);
   }
@@ -121,8 +150,13 @@ extension on _ManagerState {
 
     // QG-032 — when any visible VM carries a `group:name` tag, section
     // the list by collection (collapsible, state kept per name);
-    // ungrouped machines sort last.
-    final grouped = groupMachines(filteredVms, tags);
+    // ungrouped machines sort last. Declared-but-empty collections
+    // still render so they can receive drag & drop targets.
+    final grouped = groupMachines(
+      filteredVms,
+      tags,
+      declared: ref.watch(vmCollectionsProvider),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -200,6 +234,9 @@ extension on _ManagerState {
           addVmEntries(entry.value);
         }
       }
+      // Drag & drop target to ungroup — only visible while dragging
+      // so the list keeps its normal shape otherwise.
+      if (_draggingVm != null) entries.add(const _VmDropZoneEntry());
     }
     return entries;
   }
@@ -214,11 +251,14 @@ extension on _ManagerState {
         child: Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: [for (final vm in vms) _gridTile(vm, buttonColor)],
+          children: [
+            for (final vm in vms) _draggableVm(vm, _gridTile(vm, buttonColor)),
+          ],
         ),
       ),
       _VmGroupEntry(:final collection, :final vms, :final depth) =>
         _groupHeaderTile(collection, vms, depth),
+      _VmDropZoneEntry() => _ungroupedDropZone(),
     };
   }
 
@@ -226,12 +266,85 @@ extension on _ManagerState {
   /// state (checkbox, focus) attached to the VM across reorders.
   Widget _vmRowWidget(String vm, Color buttonColor) {
     final row = _buildRow(vm, buttonColor);
-    return _cards
+    final tile = _cards
         ? Card(
             key: ValueKey('vm-$vm'),
             child: Column(children: row),
           )
         : Column(key: ValueKey('vm-$vm'), children: row);
+    return _draggableVm(vm, tile);
+  }
+
+  /// Wraps a VM widget so it can be dropped onto a collection header
+  /// (S-10.4 drag & drop). While a drag is in flight the ungrouped
+  /// drop zone entry appears at the end of the list.
+  Widget _draggableVm(String vm, Widget child) {
+    final extra = _selectionMode && _selection.contains(vm)
+        ? _selection.length - 1
+        : 0;
+    return LongPressDraggable<String>(
+      data: vm,
+      feedback: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(extra > 0 ? '$vm (+$extra)' : vm),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.4, child: child),
+      onDragStarted: () => setState(() => _draggingVm = vm),
+      onDragEnd: (_) => setState(() => _draggingVm = null),
+      onDraggableCanceled: (_, _) => setState(() => _draggingVm = null),
+      child: child,
+    );
+  }
+
+  /// Drop target shown at the end of the list while dragging —
+  /// dropping here strips collection membership (ungroups).
+  Widget _ungroupedDropZone() {
+    return DragTarget<String>(
+      onAcceptWithDetails: (details) =>
+          unawaited(_assignToCollection(details.data, null)),
+      builder: (context, candidates, rejected) => Container(
+        height: 48,
+        margin: const EdgeInsets.only(top: 8),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: candidates.isNotEmpty
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.outline,
+            width: candidates.isNotEmpty ? 2 : 1,
+          ),
+          borderRadius: BorderRadius.circular(8),
+          color: candidates.isNotEmpty
+              ? Theme.of(context).colorScheme.primaryContainer
+              : null,
+        ),
+        child: Center(child: Text(context.t('Drop here to ungroup'))),
+      ),
+    );
+  }
+
+  /// Drop-target wrapper around a collection header — dropping a VM
+  /// row moves it into this collection.
+  Widget _collectionDropTarget(String collection, Widget child) {
+    return DragTarget<String>(
+      onAcceptWithDetails: (details) =>
+          unawaited(_assignToCollection(details.data, collection)),
+      builder: (context, candidates, rejected) => Container(
+        decoration: candidates.isNotEmpty
+            ? BoxDecoration(
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 2,
+                ),
+                borderRadius: BorderRadius.circular(8),
+              )
+            : null,
+        child: child,
+      ),
+    );
   }
 
   /// Collapsible collection header with bulk lifecycle actions —
@@ -240,28 +353,47 @@ extension on _ManagerState {
   Widget _groupHeaderTile(String collection, List<String> vms, int depth) {
     final collapsed = _collapsedGroups.contains(collection);
     final leaf = collection.split('/').last;
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.only(left: 16.0 + depth * 16.0),
-      leading: Icon(collapsed ? Icons.chevron_right : Icons.expand_more),
-      title: Text(leaf, style: Theme.of(context).textTheme.titleSmall),
-      subtitle: Text(context.t('{0} machines', args: ['${vms.length}'])),
-      trailing: PopupMenuButton<String>(
-        tooltip: context.t('Group actions'),
-        itemBuilder: (context) => [
-          PopupMenuItem(value: 'start', child: Text(context.t('Start all'))),
-          PopupMenuItem(value: 'stop', child: Text(context.t('Stop all'))),
-          PopupMenuItem(value: 'pause', child: Text(context.t('Pause all'))),
-          PopupMenuItem(value: 'resume', child: Text(context.t('Resume all'))),
-        ],
-        onSelected: (v) => unawaited(_runGroupAction(vms, v)),
+    return _collectionDropTarget(
+      collection,
+      ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.only(left: 16.0 + depth * 16.0),
+        leading: Icon(collapsed ? Icons.chevron_right : Icons.expand_more),
+        title: Text(leaf, style: Theme.of(context).textTheme.titleSmall),
+        subtitle: Text(context.t('{0} machines', args: ['${vms.length}'])),
+        trailing: PopupMenuButton<String>(
+          tooltip: context.t('Group actions'),
+          itemBuilder: (context) => [
+            PopupMenuItem(value: 'start', child: Text(context.t('Start all'))),
+            PopupMenuItem(value: 'stop', child: Text(context.t('Stop all'))),
+            PopupMenuItem(value: 'pause', child: Text(context.t('Pause all'))),
+            PopupMenuItem(
+              value: 'resume',
+              child: Text(context.t('Resume all')),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'rename',
+              child: Text(context.t('Rename collection')),
+            ),
+            PopupMenuItem(
+              value: 'delete',
+              child: Text(context.t('Delete collection')),
+            ),
+          ],
+          onSelected: (v) => switch (v) {
+            'rename' => unawaited(_renameCollection(collection)),
+            'delete' => unawaited(_deleteCollection(collection)),
+            _ => unawaited(_runGroupAction(vms, v)),
+          },
+        ),
+        onTap: () => setState(() {
+          collapsed
+              ? _collapsedGroups.remove(collection)
+              : _collapsedGroups.add(collection);
+          _saveCollapsedGroups();
+        }),
       ),
-      onTap: () => setState(() {
-        collapsed
-            ? _collapsedGroups.remove(collection)
-            : _collapsedGroups.add(collection);
-        _saveCollapsedGroups();
-      }),
     );
   }
 
@@ -285,12 +417,19 @@ extension on _ManagerState {
               backgroundColor: Theme.of(context).colorScheme.surface,
             ),
             onPressed: () async {
-              final folder = await FilePicker.getDirectoryPath(
-                dialogTitle: context.t('Pick a folder'),
-              );
-              if (folder != null) {
-                await ref.read(workingDirectoryProvider.notifier).set(folder);
-                if (mounted) setState(() {});
+              try {
+                final folder = await FilePicker.getDirectoryPath(
+                  dialogTitle: context.t('Pick a folder'),
+                );
+                if (folder != null) {
+                  await ref.read(workingDirectoryProvider.notifier).set(folder);
+                  if (mounted) setState(() {});
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('$e')));
+                }
               }
             },
             icon: const Icon(Icons.edit_outlined, size: 16),
@@ -305,13 +444,9 @@ extension on _ManagerState {
   Widget _searchField() {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0),
-      child: TextField(
+      child: FilterSearchField(
         focusNode: _searchFocus,
-        decoration: InputDecoration(
-          hintText: context.t('Search virtual machine'),
-          prefixIcon: const Icon(Icons.search),
-          isDense: true,
-        ),
+        hint: context.t('Search virtual machine'),
         onChanged: (value) {
           _searchDebounce?.cancel();
           _searchDebounce = Timer(const Duration(milliseconds: 250), () {
@@ -362,7 +497,7 @@ extension on _ManagerState {
             // ORG-07: deterministic colour per tag name so the same
             // tag reads the same across sessions — no extra storage.
             avatar: userTags.contains(tag)
-                ? CircleAvatar(backgroundColor: tagColor(tag), radius: 5)
+                ? tagAvatar(context, tag)
                 : const Icon(Icons.sell_outlined, size: 14),
             label: Text(tag),
             tooltip: userTags.contains(tag)
@@ -491,6 +626,12 @@ final class _VmGroupEntry extends _VmListEntry {
   final String collection;
   final List<String> vms;
   final int depth;
+}
+
+/// Marker for the "drop to ungroup" zone appended while a drag is
+/// in flight (S-10.4).
+final class _VmDropZoneEntry extends _VmListEntry {
+  const _VmDropZoneEntry();
 }
 
 /// ONB-01: one numbered step in the first-run checklist.

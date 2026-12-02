@@ -27,8 +27,7 @@ extension on _ManagerState {
       ),
       _
           when _refreshedAt != null &&
-              DateTime.now().difference(_refreshedAt!) >
-                  managerStaleThreshold =>
+              clock.now().difference(_refreshedAt!) > managerStaleThreshold =>
         (
           Icons.schedule,
           scheme.tertiary,
@@ -52,28 +51,12 @@ extension on _ManagerState {
     if (icon == null) return null;
     return Material(
       color: color.withValues(alpha: 0.12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-            TextButton(onPressed: _getVms, child: Text(context.t('Retry'))),
-          ],
-        ),
+      child: NoticeBanner(
+        icon: icon,
+        color: color,
+        title: title,
+        subtitle: subtitle,
+        action: TextButton(onPressed: _getVms, child: Text(context.t('Retry'))),
       ),
     );
   }
@@ -113,6 +96,12 @@ extension on _ManagerState {
         onPressed: _selectedVm == null ? null : () => _editTags([_selectedVm!]),
       ),
       ResponsiveAppAction(
+        icon: Icons.create_new_folder_outlined,
+        label: context.t('Collection'),
+        tooltip: context.t('New collection'),
+        onPressed: () => unawaited(_createCollection()),
+      ),
+      ResponsiveAppAction(
         icon: Icons.refresh,
         label: context.t('Refresh'),
         tooltip: _refreshedAt == null
@@ -134,9 +123,9 @@ extension on _ManagerState {
       // back to an icon with the same action and a tooltip.
       if (GoRouter.maybeOf(context) != null)
         if (context.prefersCompactControls)
-          IconButton(
-            tooltip: context.t('New machine'),
-            icon: Icon(Icons.add, semanticLabel: context.t('New machine')),
+          LabeledIconButton(
+            icon: Icons.add,
+            label: context.t('New machine'),
             onPressed: () => context.go('/create'),
           )
         else
@@ -234,10 +223,9 @@ extension on _ManagerState {
               MaterialPageRoute<void>(
                 builder: (_) => VmConsolePage(
                   vm: vm,
-                  confPath: path.join(
-                    ref.read(workingDirectoryProvider),
-                    '$vm.conf',
-                  ),
+                  // Pool-resolved absolute conf — a pooled VM's runtime
+                  // dir lives next to its conf, not in the primary pool.
+                  confPath: _confAbsOf(vm),
                 ),
               ),
             ),

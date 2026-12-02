@@ -64,12 +64,9 @@ extension on _VmPageState {
                 ],
               ),
               trailing: op.state == 'running' || op.state == 'queued'
-                  ? IconButton(
-                      tooltip: context.t('Cancel operation'),
-                      icon: labeledIcon(
-                        const Icon(Icons.stop_circle_outlined),
-                        context.t('Cancel operation'),
-                      ),
+                  ? LabeledIconButton(
+                      icon: Icons.stop_circle_outlined,
+                      label: context.t('Cancel operation'),
                       onPressed: () => _cancelOp('${op.operationId}'),
                     )
                   : null,
@@ -83,7 +80,7 @@ extension on _VmPageState {
     try {
       await ref
           .read(backendProvider)
-          .cancelOperation(widget.vmName, operationId);
+          .cancelOperation(p.withoutExtension(_confPath), operationId);
       await _refresh();
     } catch (error) {
       if (mounted) {
@@ -121,12 +118,9 @@ extension on _VmPageState {
                   onChanged: (value) => setState(() => _logFilter = value),
                 ),
               ),
-              IconButton(
-                tooltip: context.t('Copy report'),
-                icon: labeledIcon(
-                  const Icon(Icons.copy),
-                  context.t('Copy report'),
-                ),
+              LabeledIconButton(
+                icon: Icons.copy,
+                label: context.t('Copy report'),
                 onPressed: () => copyTextToClipboard(
                   context,
                   filtered

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:core';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/backend_link.dart';
@@ -23,12 +24,17 @@ import 'package:path/path.dart' as path;
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/dialogs/message_dialog.dart';
 import 'package:quickgui/shared/dialogs/plain_text_dialog.dart';
+import 'package:quickgui/shared/widgets/dispose_on_unmount.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/features/notifications/providers/notification_providers.dart';
+import 'package:quickgui/infrastructure/secrets/secret_store.dart';
+import 'package:quickgui/shared/providers/secret_store_provider.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
+import 'package:quickgui/shared/components/molecules/animated_frames.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
+import 'package:quickgui/shared/components/molecules/dense_checkbox_tile.dart';
 import 'package:quickgui/shared/components/molecules/responsive_action.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
 import 'package:quickgui/shared/layout/app_breakpoints.dart';
 import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
@@ -39,6 +45,7 @@ import 'package:quickgui/features/machines/presentation/shared/new_vm_tag.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/ssh_connect_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_snapshots_view.dart';
+import 'package:quickgui/features/machines/presentation/shared/vom_probe_badge.dart';
 import 'package:version/version.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,6 +61,7 @@ import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
+import 'package:quickgui/features/machines/application/conf_sync.dart';
 import 'package:quickgui/features/machines/application/delete_vm.dart';
 import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
@@ -71,6 +79,7 @@ import 'package:quickgui/features/machines/presentation/details/vm_details_pane.
 import 'package:quickgui/features/machines/presentation/details/vm_settings_page.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/activity_page.dart';
+import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/shared/dialogs/conf_conflict.dart';
 import 'package:quickgui/shared/dialogs/pin_dialog.dart';
@@ -96,15 +105,26 @@ import 'package:quickgui/features/machines/domain/vm_config_value.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_input_messages.dart';
+import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
+import 'package:quickgui/shared/components/molecules/notice_banner.dart';
+import 'package:quickgui/shared/widgets/vm_state_label.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/components/atoms/destructive_button.dart';
+import 'package:quickgui/shared/components/molecules/dense_menu_item.dart';
 
 /// VM manager page.
 
 part 'manager_actions.dart';
+part 'manager_actions_conf.dart';
+part 'manager_actions_output.dart';
 part 'manager_clone_dialog.dart';
 part 'manager_clone.dart';
 part 'manager_chrome.dart';
 part 'manager_dialogs.dart';
 part 'manager_dialogs_guest.dart';
+part 'manager_guest_reports.dart';
 part 'manager_guest_files_dialog.dart';
 part 'manager_offline_disk_dialog.dart';
 part 'manager_dialogs_ops.dart';
@@ -114,8 +134,12 @@ part 'manager_lifecycle.dart';
 part 'manager_list.dart';
 part 'manager_lock.dart';
 part 'manager_multi.dart';
+part 'manager_multi_dialogs.dart';
 part 'manager_rows.dart';
+part 'manager_rows_grid.dart';
+part 'manager_rows_connect.dart';
 part 'manager_vm_menu.dart';
+part 'manager_vm_menu_items.dart';
 part 'manager_vm_menu_extras.dart';
 part 'manager_vm_menu_actions.dart';
 
@@ -147,6 +171,10 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   bool _selectionMode = false;
   bool _batchBusy = false;
 
+  /// S-10.4: VM currently being dragged — drives the "drop to
+  /// ungroup" zone's visibility.
+  String? _draggingVm;
+
   /// ORG-06: library presentation — 0 list, 1 cards, 2 grid.
   int _viewMode = 0;
   bool get _cards => _viewMode == 1;
@@ -160,14 +188,22 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     unawaited(
       ref
           .read(preferencesRepositoryProvider)
-          .set(prefCollapsedGroups, jsonEncode(_collapsedGroups.toList())),
+          .set(prefCollapsedGroups, jsonEncode(_collapsedGroups.toList()))
+          // Best-effort persist — a prefs write failure must not
+          // escape the zone via the unawaited call.
+          .catchError((_) {}),
     );
   }
 
   Future<void> _loadCollapsedGroups() async {
-    final raw = await ref
-        .read(preferencesRepositoryProvider)
-        .getAs<String>(prefCollapsedGroups);
+    final String? raw;
+    try {
+      raw = await ref
+          .read(preferencesRepositoryProvider)
+          .getAs<String>(prefCollapsedGroups);
+    } catch (_) {
+      return; // prefs read failed — start with defaults
+    }
     if (raw == null || !mounted) return;
     try {
       final list = (jsonDecode(raw) as List).map((e) => '$e');
@@ -185,6 +221,9 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
       final active = _activeVms.containsKey(vm);
       if (action == 'start' && !active) {
         await _startVm(vm);
+        // ref reads below need a live widget — the start may have
+        // outlived the page.
+        if (!mounted) return;
         // LIFE-02: ordered group startup — a VM's conf key
         // group_delay="N" waits N seconds before the next start so
         // services (db → app → proxy) come up in sequence.
@@ -226,11 +265,16 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   /// LIFE-03: hands the running set (vm → conf) to the idle watcher;
   /// the configured threshold comes from preferences (0 = off).
   Future<void> _tickIdleWatcher() async {
-    final mins = await _prefs.getAs<int>(prefIdlePauseMinutes) ?? 0;
-    if (!mounted || mins < 1) return;
-    await ref.read(vmIdleWatcherProvider.notifier).tick({
-      for (final vm in _activeVms.keys) vm: _confOf(vm),
-    }, mins);
+    try {
+      final mins = await _prefs.getAs<int>(prefIdlePauseMinutes) ?? 0;
+      if (!mounted || mins < 1) return;
+      await ref.read(vmIdleWatcherProvider.notifier).tick({
+        for (final vm in _activeVms.keys) vm: _confOf(vm),
+      }, mins);
+    } catch (_) {
+      // Idle-pause is best-effort — a prefs/watcher failure must not
+      // escape the zone via the unawaited periodic call.
+    }
   }
 
   /// Reconstructed CLI of the last `_runVmOp` call — surfaced as a
@@ -291,25 +335,30 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     _detectSpice();
     _setNewVmName();
 
-    _prefs.getAs<String>(prefWorkingDirectory).then((pref) async {
-      if (!mounted) return;
-      final workingDir = ref.read(workingDirectoryProvider);
-      final writable = await _probe.canWriteToDirectory(workingDir);
-      if (!mounted) return;
-      setState(() {
-        if (pref != null && Directory(pref).existsSync()) {
-          ref.read(workingDirectoryProvider.notifier).apply(pref);
-        } else if (!writable) {
-          ref
-              .read(workingDirectoryProvider.notifier)
-              .apply(_probe.fallbackWorkingDirectory);
-        }
-      });
-      Future.delayed(
-        Duration.zero,
-        _getVms,
-      ); // Reload VM list when we enter the page.
-    });
+    _prefs
+        .getAs<String>(prefWorkingDirectory)
+        .then((pref) async {
+          if (!mounted) return;
+          final workingDir = ref.read(workingDirectoryProvider);
+          final writable = await _probe.canWriteToDirectory(workingDir);
+          if (!mounted) return;
+          setState(() {
+            if (pref != null && Directory(pref).existsSync()) {
+              ref.read(workingDirectoryProvider.notifier).apply(pref);
+            } else if (!writable) {
+              ref
+                  .read(workingDirectoryProvider.notifier)
+                  .apply(_probe.fallbackWorkingDirectory);
+            }
+          });
+          Future.delayed(
+            Duration.zero,
+            _getVms,
+          ); // Reload VM list when we enter the page.
+        })
+        // Prefs/probe failures on this fire-and-forget path must not
+        // escape the zone.
+        .onError((Object? e, StackTrace st) {});
     refreshTimer = Timer.periodic(const Duration(seconds: 5), (Timer t) {
       _getVms();
     }); // Reload VM list every 5 seconds.
@@ -327,6 +376,7 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Pause the periodic VM scan while the window is not visible.
+    if (!mounted) return;
     if (state == AppLifecycleState.resumed) {
       _getVms();
       refreshTimer ??= Timer.periodic(const Duration(seconds: 5), (Timer t) {
@@ -341,6 +391,15 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   /// ONB-01: show the guided checklist once — only when the library
   /// is actually empty, so real installs and tests with VMs skip it.
   Future<void> _maybeOnboard() async {
+    try {
+      await _maybeOnboardUnsafe();
+    } catch (_) {
+      // First-run onboarding is best-effort — prefs/backend/dialog
+      // failures must not escape the zone via the unawaited call.
+    }
+  }
+
+  Future<void> _maybeOnboardUnsafe() async {
     final seen = await _prefs.getAs<bool>(prefOnboardingDone);
     if (seen == true || !mounted || _currentVms.isNotEmpty) return;
     // The conf scan can miss VMs the backend still knows about (conf
@@ -420,29 +479,42 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   }
 
   Future<void> _setNewVmName() async {
-    _newVmNames =
-        await _prefs.getAs<List<String>>(prefNewlyInstalledVms) ?? <String>[];
-    // Delete prefNewlyInstalledVms to only display once
-    _prefs.set(prefNewlyInstalledVms, <String>[]);
-  }
-
-  void _getTerminalEmulator() async {
-    final terminal = await _probe.terminalEmulator();
-    if (terminal != null && mounted) {
-      setState(() {
-        _terminalEmulator = terminal;
-      });
+    try {
+      _newVmNames =
+          await _prefs.getAs<List<String>>(prefNewlyInstalledVms) ?? <String>[];
+      // Delete prefNewlyInstalledVms to only display once
+      await _prefs.set(prefNewlyInstalledVms, <String>[]);
+    } catch (_) {
+      // Startup probe — a prefs failure must not escape the zone.
     }
   }
 
-  void _detectSpice() async {
-    final spicy = await _probe.hasTool('spicy');
-    final kvm = await _probe.hasKvm();
-    if (!mounted) return;
-    setState(() {
-      _spicy = spicy;
-      _hasKvm = kvm;
-    });
+  Future<void> _getTerminalEmulator() async {
+    try {
+      final terminal = await _probe.terminalEmulator();
+      if (terminal != null && mounted) {
+        setState(() {
+          _terminalEmulator = terminal;
+        });
+      }
+    } catch (_) {
+      // Probe failure — the emulator field stays null and SSH connect
+      // keeps its disabled state instead of an unhandled async error.
+    }
+  }
+
+  Future<void> _detectSpice() async {
+    try {
+      final spicy = await _probe.hasTool('spicy');
+      final kvm = await _probe.hasKvm();
+      if (!mounted) return;
+      setState(() {
+        _spicy = spicy;
+        _hasKvm = kvm;
+      });
+    } catch (_) {
+      // Probe failure — display defaults stay, no unhandled async error.
+    }
   }
 
   /// Edits one or more `key="value"` entries of a VM .conf file.
@@ -454,15 +526,16 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
       for (final line in lines) {
         final List<String> parts = line.split(',');
         // .ports is external content — a comma-less line must not
-        // crash on parts[1], and a trailing empty field is no value.
-        if (parts.length < 2 || parts[1].isEmpty) {
+        // crash on parts[1], a trailing empty field is no value, and
+        // fields may carry padding ('spice, 5900').
+        if (parts.length < 2 || parts[1].trim().isEmpty) {
           continue;
         }
-        switch (parts[0]) {
+        switch (parts[0].trim()) {
           case 'ssh':
-            info.sshPort = parts[1];
+            info.sshPort = parts[1].trim();
           case 'spice':
-            info.spicePort = parts[1];
+            info.spicePort = parts[1].trim();
           default:
             info.other.add(parts.sublist(1).join(','));
         }
@@ -477,22 +550,36 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   /// tick instead of stacking.
   bool _getVmsInFlight = false;
 
+  /// Refresh generations: each `_getVmsBody` run is one generation; the
+  /// stale-banner nudge may fire once per generation — a hung refresh
+  /// must not rebuild the page on every 5s tick.
+  int _refreshGeneration = 0;
+  int _nudgedGeneration = -1;
+
   void _getVms() async {
+    // QG-005: a defunct element must never enter the refresh path —
+    // `Future.delayed` bootstrap ticks and lifecycle resumes can still
+    // arrive during teardown, and neither `setState` nor a resurrected
+    // timer is safe there.
+    if (!mounted) return;
     if (_getVmsInFlight) {
       // ACT-002: a latched refresh means the data is going stale — but
       // skipping without a rebuild would keep the banner from ever
       // appearing (build() only re-runs on dirty widgets). Nudge one
-      // rebuild per poll cycle once past the stale threshold; before
-      // that, skipping stays free.
+      // rebuild per in-flight generation once past the stale threshold;
+      // before that, skipping stays free.
       final ref = _refreshedAt;
       if (ref != null &&
           _refreshError == null &&
-          DateTime.now().difference(ref) > managerStaleThreshold) {
+          _nudgedGeneration != _refreshGeneration &&
+          clock.now().difference(ref) > managerStaleThreshold) {
+        _nudgedGeneration = _refreshGeneration;
         setState(() {});
       }
       return;
     }
     _getVmsInFlight = true;
+    _refreshGeneration++;
     try {
       await _getVmsBody();
     } catch (e) {
@@ -547,7 +634,7 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
             Ok(:final value) => value,
             Err() => const <String>[],
           }) {
-            final inspected = await InspectVm(_backend)(name);
+            final inspected = await InspectVm(_backend)(_vmConfStem(name));
             if (inspected case Ok(:final value)) {
               backendStates[name] = '${value.state}';
             }
@@ -576,7 +663,16 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
         if (Directory(poolPath).existsSync()) Directory(poolPath),
     ];
     for (final poolRoot in poolRoots) {
-      for (final entity in poolRoot.listSync()) {
+      // existsSync passed above, but the pool can vanish in between —
+      // an unreadable/stale mount must skip the pool, not abort the
+      // whole refresh before any VM is applied.
+      final List<FileSystemEntity> poolEntries;
+      try {
+        poolEntries = poolRoot.listSync();
+      } on FileSystemException {
+        continue;
+      }
+      for (final entity in poolEntries) {
         if (!entity.path.endsWith('.conf')) continue;
         // One file pass for the gate + the detail keys — read() re-reads
         // the conf per key, which cost ~9 file reads per VM per refresh.
@@ -601,7 +697,14 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
               path.join(poolRoot.path, name, '$name.pid'),
             );
             if (pidFile.existsSync()) {
-              final int? pid = int.tryParse(pidFile.readAsStringSync().trim());
+              // Same TOCTOU as the pool listing: the pid file can be
+              // removed between existsSync and the read.
+              int? pid;
+              try {
+                pid = int.tryParse(pidFile.readAsStringSync().trim());
+              } on FileSystemException {
+                pid = null;
+              }
               // Ask the host probe whether the recorded process is still
               // alive (kill -0 on the host — works inside Flatpak too).
               running = pid != null && await _probe.isPidAlive(pid);
@@ -664,7 +767,7 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() {
-      _refreshedAt = DateTime.now();
+      _refreshedAt = clock.now();
       _refreshError = null;
       _selection.removeWhere((name) => !currentVms.contains(name));
       _currentVms = currentVms;
@@ -677,9 +780,9 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
           now.difference(_lastScheduleTick!).inSeconds >= 60) {
         _lastScheduleTick = now;
         unawaited(
-          ref
-              .read(guestSchedulerProvider.notifier)
-              .tick(_activeVms.keys.toSet()),
+          ref.read(guestSchedulerProvider.notifier).tick({
+            for (final vm in _activeVms.keys) vm: _confOf(vm),
+          }),
         );
         unawaited(_tickIdleWatcher());
       }

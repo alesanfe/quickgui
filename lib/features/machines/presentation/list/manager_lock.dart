@@ -44,7 +44,7 @@ extension on _ManagerState {
 
   Future<void> _unlockVm(String vm) async {
     if (!await _ensureUnlocked(vm)) return;
-    await ref.read(preferencesRepositoryProvider).set(VmLock.keyFor(vm), '');
+    await ref.read(preferencesRepositoryProvider).remove(VmLock.keyFor(vm));
     _lockedVms.remove(vm);
     _getVms();
   }

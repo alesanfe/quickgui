@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+
+import 'package:clock/clock.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,9 +11,11 @@ import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
+import 'package:quickgui/features/machines/presentation/shared/vom_probe_badge.dart';
 import 'package:quickgui/infrastructure/vnc/ppm.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/widgets/vm_state_label.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 
 /// Persistent details pane for the selected VM — the Quickgui equivalent
 /// of the details views in VirtualBox, virt-manager and GNOME Boxes
@@ -87,15 +92,8 @@ class VmDetailsPane extends StatelessWidget {
         if (conf[key]?.isNotEmpty ?? false) (label, conf[key]!),
     ];
     final scheme = Theme.of(context).colorScheme;
-    final (stateLabel, stateColor) = switch (state) {
-      'running' => (context.t('Running'), Colors.green),
-      'paused' => (context.t('Paused'), scheme.tertiary),
-      'stale' => (
-        context.t('Stale (process exited unexpectedly)'),
-        scheme.error,
-      ),
-      _ => (context.t('Stopped'), scheme.onSurfaceVariant),
-    };
+    final stateLabel = vmStateLabel(context, state);
+    final stateColor = vmStateColor(context, state);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -120,13 +118,10 @@ class VmDetailsPane extends StatelessWidget {
                 ),
               ),
               if (onOpenDetails != null)
-                IconButton(
+                LabeledIconButton(
+                  icon: Icons.open_in_new,
+                  label: context.t('Open details'),
                   onPressed: onOpenDetails,
-                  tooltip: context.t('Open details'),
-                  icon: labeledIcon(
-                    const Icon(Icons.open_in_new),
-                    context.t('Open details'),
-                  ),
                 ),
             ],
           ),
@@ -172,25 +167,7 @@ class VmDetailsPane extends StatelessWidget {
             ],
           ),
           const Divider(height: 32),
-          for (final (label, value) in fields)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 140),
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 16),
-                      child: Text(
-                        label,
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                    ),
-                  ),
-                  Expanded(child: Text(value)),
-                ],
-              ),
-            ),
+          for (final (label, value) in fields) _infoRow(context, label, value),
           _VmStorageInfo(
             vmDir: vmDir ?? name,
             workingDir: workingDir,
@@ -198,6 +175,7 @@ class VmDetailsPane extends StatelessWidget {
             probe: probe,
           ),
           _VmLastUsed(vmDir ?? name),
+          _VmBootProbe(vmDir ?? name),
         ],
       ),
     );
@@ -231,7 +209,7 @@ Widget _infoRow(BuildContext context, String label, String value) {
 
 /// On-disk usage of the VM's disk image — `qemu-img info` actual-size
 /// vs the configured virtual capacity (e.g. "3.2 GB used of 32G").
-class _VmStorageInfo extends StatelessWidget {
+class _VmStorageInfo extends ConsumerWidget {
   const _VmStorageInfo({
     required this.vmDir,
     required this.workingDir,
@@ -245,8 +223,7 @@ class _VmStorageInfo extends StatelessWidget {
   final HostProbe? probe;
 
   @override
-  Widget build(BuildContext context) {
-    final probe = this.probe;
+  Widget build(BuildContext context, WidgetRef ref) {
     if (probe == null) return const SizedBox.shrink();
     final disk = conf['disk_img'];
     // disk_img is relative to the working directory (QGUI-M-005), not
@@ -257,17 +234,12 @@ class _VmStorageInfo extends StatelessWidget {
               : p.join(workingDir!, disk))
         : p.join(vmDir, 'disk.qcow2');
     final capacity = conf['disk_size'];
-    return FutureBuilder<int?>(
-      future: probe.diskImageUsageBytes(diskPath),
-      builder: (context, snap) {
-        final used = snap.data;
-        if (used == null) return const SizedBox.shrink();
-        final text = capacity != null && capacity.isNotEmpty
-            ? context.t('{0} used of {1}', args: [formatBytes(used), capacity])
-            : context.t('{0} used', args: [formatBytes(used)]);
-        return _infoRow(context, context.t('On disk'), text);
-      },
-    );
+    final used = ref.watch(diskUsageProvider(diskPath)).asData?.value;
+    if (used == null) return const SizedBox.shrink();
+    final text = capacity != null && capacity.isNotEmpty
+        ? context.t('{0} used of {1}', args: [formatBytes(used), capacity])
+        : context.t('{0} used', args: [formatBytes(used)]);
+    return _infoRow(context, context.t('On disk'), text);
   }
 }
 
@@ -284,7 +256,7 @@ class _VmLastUsed extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mtime = ref.watch(vmLastUsedProvider(vmDir)).asData?.value;
     if (mtime == null) return const SizedBox.shrink();
-    final now = DateTime.now();
+    final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
     final thatDay = DateTime(mtime.year, mtime.month, mtime.day);
     final days = today.difference(thatDay).inDays;
@@ -297,6 +269,27 @@ class _VmLastUsed extends ConsumerWidget {
             '${mtime.day.toString().padLeft(2, '0')}',
     };
     return _infoRow(context, context.t('Last used'), text);
+  }
+}
+
+/// "Boot test" — the `quickget-vm vom-probe` verdict stored beside the
+/// VM payload (`.vom-probe.json`), shown as a label/value row like
+/// "Last used". Hidden entirely when no test ran: absence of evidence
+/// is not a failure state.
+class _VmBootProbe extends ConsumerWidget {
+  const _VmBootProbe(this.vmDir);
+
+  final String vmDir;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final report = ref.watch(vmProbeReportProvider(vmDir)).asData?.value;
+    if (report == null) return const SizedBox.shrink();
+    return _infoRow(
+      context,
+      context.t('Boot test'),
+      vomProbeSummary(context, report),
+    );
   }
 }
 
@@ -316,22 +309,23 @@ class _VmScreenshot extends StatefulWidget {
 
 class _VmScreenshotState extends State<_VmScreenshot> {
   ui.Image? _image;
-  String _loadedFor = '';
+
+  /// Monotonic load id — only the newest _load may publish its image.
+  /// Comparing vmDir alone can't tell two overlapping loads apart:
+  /// didUpdateWidget already points _loadedFor at the new dir while
+  /// the previous dir's decode is still in flight.
+  int _loadGen = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadedFor = widget.vmDir;
     _load();
   }
 
   @override
   void didUpdateWidget(_VmScreenshot old) {
     super.didUpdateWidget(old);
-    if (old.vmDir != widget.vmDir) {
-      _loadedFor = widget.vmDir;
-      _load();
-    }
+    if (old.vmDir != widget.vmDir) _load();
   }
 
   @override
@@ -341,42 +335,58 @@ class _VmScreenshotState extends State<_VmScreenshot> {
   }
 
   Future<void> _load() async {
-    final dir = Directory(widget.vmDir);
-    if (!dir.existsSync()) {
-      _setImage(null);
-      return;
+    final gen = ++_loadGen;
+    try {
+      final dir = Directory(widget.vmDir);
+      if (!dir.existsSync()) {
+        _setImage(null, gen);
+        return;
+      }
+      final pattern = RegExp(
+        '^${RegExp.escape(p.basename(widget.vmDir))}'
+        r'-\d{8}-\d{6}\.(ppm|png)$',
+      );
+      final shots =
+          dir
+              .listSync()
+              .whereType<File>()
+              .map((f) => f.path)
+              .where((path) => pattern.hasMatch(p.basename(path)))
+              .toList()
+            ..sort();
+      if (shots.isEmpty) {
+        _setImage(null, gen);
+        return;
+      }
+      final path = shots.last;
+      final bytes = await File(path).readAsBytes();
+      ui.Image? image;
+      if (path.endsWith('.ppm')) {
+        image = await decodePpm(bytes);
+      } else {
+        // decodeImageFromList swallows codec errors — a corrupt PNG
+        // would leave this completer pending forever. The codec API
+        // throws instead, which the catch below turns into the
+        // placeholder.
+        final codec = await ui.instantiateImageCodec(bytes);
+        try {
+          final frame = await codec.getNextFrame();
+          image = frame.image;
+        } finally {
+          codec.dispose();
+        }
+      }
+      _setImage(image, gen);
+    } catch (_) {
+      // Unreadable dir / vanished shot / undecodable image — the pane
+      // simply keeps its placeholder instead of escaping to the zone
+      // (this loader fires unawaited from initState/didUpdateWidget).
+      _setImage(null, gen);
     }
-    final pattern = RegExp(
-      '^${RegExp.escape(p.basename(widget.vmDir))}'
-      r'-\d{8}-\d{6}\.(ppm|png)$',
-    );
-    final shots =
-        dir
-            .listSync()
-            .whereType<File>()
-            .map((f) => f.path)
-            .where((path) => pattern.hasMatch(p.basename(path)))
-            .toList()
-          ..sort();
-    if (shots.isEmpty) {
-      _setImage(null);
-      return;
-    }
-    final path = shots.last;
-    final bytes = await File(path).readAsBytes();
-    ui.Image? image;
-    if (path.endsWith('.ppm')) {
-      image = await decodePpm(bytes);
-    } else {
-      final completer = Completer<ui.Image>();
-      ui.decodeImageFromList(bytes, completer.complete);
-      image = await completer.future;
-    }
-    _setImage(image);
   }
 
-  void _setImage(ui.Image? image) {
-    if (!mounted || widget.vmDir != _loadedFor) {
+  void _setImage(ui.Image? image, int gen) {
+    if (!mounted || gen != _loadGen) {
       image?.dispose();
       return;
     }

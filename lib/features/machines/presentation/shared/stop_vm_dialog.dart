@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:path/path.dart' as p;
 import 'package:version/version.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
+import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
 import 'package:quickgui/features/machines/application/stop_vm.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
+import 'package:quickgui/shared/components/atoms/destructive_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
 /// How the stop dialog ended: cancelled, graceful ACPI shutdown, or a
 /// forced kill.
@@ -27,7 +31,6 @@ Future<VmStopChoice> showStopVmDialog(
   final choice = await showDialog<String>(
     context: context,
     builder: (BuildContext context) {
-      final error = Theme.of(context).colorScheme.error;
       return AlertDialog(
         title: Text(context.t('Stop {0}', args: [vm])),
         content: Text(
@@ -37,14 +40,10 @@ Future<VmStopChoice> showStopVmDialog(
           ),
         ),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
-            child: Text(context.t('Cancel')),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: error),
+          const DialogCancelButton(result: 'cancel'),
+          DestructiveButton.text(
             onPressed: () => Navigator.pop(context, 'kill'),
-            child: Text(context.t('Force stop')),
+            label: context.t('Force stop'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, 'shutdown'),
@@ -58,22 +57,37 @@ Future<VmStopChoice> showStopVmDialog(
     // ACPI powerdown via the QEMU monitor socket; the
     // VM keeps running until the guest OS finishes.
     final args = ['--vm', confPath, '--monitor-cmd', 'system_powerdown'];
-    final r = await runVmActionOrLegacy(backend, 'monitor-cmd', args);
-    if (context.mounted) showProcessOutputDialog(context, [r]);
+    try {
+      final r = await runVmActionOrLegacy(backend, 'monitor-cmd', args);
+      if (context.mounted) showProcessOutputDialog(context, [r]);
+    } catch (e) {
+      if (context.mounted) {
+        showProcessOutputDialog(context, [ProcResult(1, '', '$e')]);
+      }
+    }
     return VmStopChoice.shutdown;
   }
   if (choice == 'kill') {
     // If Quickemu is newer than 4.9.6, use the new --kill option
     // which is macOS compatible.
-    final quickemuVersion = Version.parse(await backend.version());
-    if (quickemuVersion >= Version(4, 9, 6)) {
-      await StopVm(backend)(vm);
-    } else {
-      unawaitedLogged(
-        backend.killVmProcess(vm),
-        AppLog.vmLifecycle,
-        'kill $vm',
-      );
+    try {
+      final quickemuVersion = Version.parse(await backend.version());
+      if (quickemuVersion >= Version(4, 9, 6)) {
+        // The name-keyed calls append `.conf` — hand them the
+        // pool-resolved conf stem so pooled VMs resolve outside the
+        // primary dir (STO-04).
+        await StopVm(backend)(p.withoutExtension(confPath));
+      } else {
+        unawaitedLogged(
+          backend.killVmProcess(vm, confPath: confPath),
+          AppLog.vmLifecycle,
+          'kill $vm',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showProcessOutputDialog(context, [ProcResult(1, '', '$e')]);
+      }
     }
     return VmStopChoice.killed;
   }

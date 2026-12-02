@@ -7,6 +7,7 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/core/result/result.dart';
 
+import '../../../../support/fakes/fake_preferences_repository.dart';
 import '../../../../support/fakes/fake_virtualization_backend.dart';
 
 void main() {
@@ -166,5 +167,40 @@ void main() {
     final fake = FakeVirtualizationBackend()..available = false;
     final r = await DeleteVm(fake).plan('vm1');
     expect((r as Err<DeletePlan>).failure.code, 'backend.unavailable');
+  });
+
+  test('delete plan tolerates a non-string planId', () async {
+    // A malformed envelope field must degrade to "no planId", not a
+    // raw CastError escaping the AppFailure boundary.
+    final fake = FakeVirtualizationBackend()
+      ..jsonResponses['delete-plan'] = {
+        'delete': ['vm.conf'],
+        'planId': 42,
+      };
+    final r = await DeleteVm(fake).plan('vm');
+    expect(r, isA<Ok<DeletePlan>>());
+    expect((r as Ok<DeletePlan>).value.planId, isNull);
+  });
+
+  test(
+    'migrateVmPrefs drops the old key when the new one is occupied',
+    () async {
+      // "Existing wins" must still consume the source — otherwise the
+      // old VM name keeps a stale sshUser/lock a future VM could
+      // inherit (the JSON-map branch already behaves this way).
+      final prefs = FakePreferencesRepository()
+        ..store['sshUser_a'] = 'old-user'
+        ..store['sshUser_b'] = 'new-user';
+      await migrateVmPrefs(prefs, 'a', 'b');
+      expect(prefs.store['sshUser_b'], 'new-user');
+      expect(prefs.store.containsKey('sshUser_a'), isFalse);
+    },
+  );
+
+  test('migrateVmPrefs moves unoccupied keys and removes the source', () async {
+    final prefs = FakePreferencesRepository()..store['sshUser_a'] = 'u';
+    await migrateVmPrefs(prefs, 'a', 'b');
+    expect(prefs.store['sshUser_b'], 'u');
+    expect(prefs.store.containsKey('sshUser_a'), isFalse);
   });
 }

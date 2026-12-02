@@ -28,7 +28,7 @@ extension on _ManagerState {
       OperationKind.start,
       currentVm,
       () => StartVm(_backend)(
-        currentVm,
+        _vmConfStem(currentVm),
         display: command.contains('--display')
             ? command[command.indexOf('--display') + 1]
             : null,
@@ -81,7 +81,6 @@ extension on _ManagerState {
     final choice = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        final error = Theme.of(context).colorScheme.error;
         return AlertDialog(
           title: Text(context.t('Shut down {0}?', args: [currentVm])),
           content: Text(
@@ -91,14 +90,10 @@ extension on _ManagerState {
             ),
           ),
           actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'cancel'),
-              child: Text(context.t('Cancel')),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: error),
+            const DialogCancelButton(result: 'cancel'),
+            DestructiveButton.text(
               onPressed: () => Navigator.pop(context, 'kill'),
-              child: Text(context.t('Force stop')),
+              label: context.t('Force stop'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, 'shutdown'),
@@ -126,7 +121,12 @@ extension on _ManagerState {
         // VMSTOP-02: the guest may ignore ACPI — after a configurable
         // grace period a still-running VM is force-stopped, warned
         // about data loss, and the outcome is recorded in the journal.
-        final timeout = await _prefs.getAs<int>(prefStopForceTimeoutSec) ?? 15;
+        int timeout;
+        try {
+          timeout = await _prefs.getAs<int>(prefStopForceTimeoutSec) ?? 15;
+        } catch (_) {
+          timeout = 15;
+        }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -174,13 +174,18 @@ extension on _ManagerState {
   Future<void> _forceStopVm(String currentVm) async {
     {
       // If Quickemu is newer than 4.9.6, use the new --kill option
-      // which is macOS compatible.
-      final quickemuVersion = Version.parse(await _backend.version());
-      if (quickemuVersion >= Version(4, 9, 6)) {
+      // which is macOS compatible. An unreachable backend yields ''
+      // and the parse throws — fall back to the process-kill path,
+      // which works on every version.
+      Version? quickemuVersion;
+      try {
+        quickemuVersion = Version.parse(await _backend.version());
+      } catch (_) {}
+      if (quickemuVersion != null && quickemuVersion >= Version(4, 9, 6)) {
         final r = await _runVmOpRaw(
           OperationKind.stop,
           currentVm,
-          () => StopVm(_backend)(currentVm),
+          () => StopVm(_backend)(_vmConfStem(currentVm)),
         );
         if (!mounted) return;
         if (r is Err) {
@@ -196,7 +201,7 @@ extension on _ManagerState {
         final r = await _runVmOpRaw(
           OperationKind.stop,
           currentVm,
-          () => _backend.killVmProcess(currentVm),
+          () => _backend.killVmProcess(currentVm, confPath: _confOf(currentVm)),
         );
         if (!mounted) return;
         if (r != null && r.exitCode != 0) {

@@ -15,27 +15,217 @@ extension on _ManagerState {
               .where((tag) => tag != '_favorite')
               .join(', ')
         : '';
-    final tags = await showPlainTextDialog(
-      context,
-      title: context.t('Edit tags'),
-      label: context.t('Comma-separated tags'),
-      helper: context.t('Use group:name to organise a collection'),
-      initialValue: initialTags,
-    );
+    final tags = await _tagEditDialog(initialTags, targets);
     if (tags == null || !mounted) return;
     final notifier = ref.read(vmTagsProvider.notifier);
-    for (final name in targets) {
-      await notifier.setTags(
-        name,
-        {
-          ...tags
-              .split(',')
-              .map((t) => t.trim())
-              .where((t) => t.isNotEmpty && t != '_favorite'),
-          if (notifier.tagsFor(name).contains('_favorite')) '_favorite',
-        }.toList(),
-      );
+    try {
+      for (final name in targets) {
+        await notifier.setTags(
+          name,
+          {
+            ...tags
+                .split(',')
+                .map((t) => t.trim())
+                .where((t) => t.isNotEmpty && t != '_favorite'),
+            if (notifier.tagsFor(name).contains('_favorite')) '_favorite',
+          }.toList(),
+        );
+      }
+    } catch (_) {
+      // Fired via unawaited from the menu — a rejected tag write must
+      // not escape to the zone.
     }
+  }
+
+  /// S-10.4: drag & drop assignment — replaces the VM's membership
+  /// tags with `collection:vm` (or strips them when ungrouped). When
+  /// the dragged VM is part of the multi-selection, the whole
+  /// selection moves together.
+  Future<void> _assignToCollection(String vm, String? collection) async {
+    final targets =
+        _selectionMode && _selection.contains(vm) && _selection.length > 1
+        ? _selection.toList()
+        : [vm];
+    final notifier = ref.read(vmTagsProvider.notifier);
+    try {
+      for (final name in targets) {
+        await notifier.moveToCollection(name, collection);
+      }
+    } catch (_) {
+      // Drag & drop fires unawaited — a rejected membership write must
+      // not escape to the zone.
+    }
+  }
+
+  /// Tag editor with live completion: suggestions match the LAST
+  /// comma-separated token and come from tags already in use plus a
+  /// `collection:vm` form for every known collection (declared or
+  /// derived) so assigning to an existing collection never requires
+  /// remembering its exact spelling.
+  Future<String?> _tagEditDialog(String initialTags, List<String> targets) {
+    final known = ref
+        .read(allVmTagsProvider)
+        .where((t) => !t.startsWith('_'))
+        .toList();
+    final options = <String>{
+      ...known,
+      for (final c in {
+        for (final t in known) ?collectionTagPath(t),
+        ...ref.read(vmCollectionsProvider),
+      })
+        if (targets.length == 1) '$c:${targets.single}',
+    }.toList()..sort();
+    final controller = TextEditingController(text: initialTags);
+    var query = '';
+    return showDialog<String>(
+      context: context,
+      builder: (context) => DisposeOnUnmount(
+        onDispose: [controller.dispose],
+        child: StatefulBuilder(
+          builder: (context, setDialogState) {
+            final used = controller.text
+                .split(',')
+                .map((t) => t.trim())
+                .toSet();
+            final suggestions = query.isEmpty
+                ? const <String>[]
+                : options
+                      .where(
+                        (o) =>
+                            o.toLowerCase().contains(query.toLowerCase()) &&
+                            !used.contains(o),
+                      )
+                      .take(8)
+                      .toList();
+            void applySuggestion(String tag) {
+              final parts = controller.text.split(',');
+              parts.removeLast();
+              final prefix = parts
+                  .map((p) => p.trim())
+                  .where((p) => p.isNotEmpty);
+              controller.text = [...prefix, tag].join(', ');
+              controller.selection = TextSelection.collapsed(
+                offset: controller.text.length,
+              );
+              setDialogState(() => query = '');
+            }
+
+            return AlertDialog(
+              title: Text(context.t('Edit tags')),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: context.t('Comma-separated tags'),
+                      helperText: context.t(
+                        'Use group:name to organise a collection',
+                      ),
+                    ),
+                    onChanged: (v) =>
+                        setDialogState(() => query = v.split(',').last.trim()),
+                    onSubmitted: (_) =>
+                        Navigator.of(context).pop(controller.text.trim()),
+                  ),
+                  if (suggestions.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final s in suggestions)
+                              ActionChip(
+                                label: Text(s),
+                                onPressed: () => applySuggestion(s),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                const DialogCancelButton(),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.pop(context, controller.text.trim()),
+                  child: Text(context.t('Save')),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// S-10.5: explicit collection creation — declares the name so an
+  /// empty group header renders as a drag & drop target.
+  Future<void> _createCollection() async {
+    final name = await showPlainTextDialog(
+      context,
+      title: context.t('New collection'),
+      label: context.t('Collection name'),
+      helper: context.t('Use a/b for a nested collection'),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    try {
+      await ref.read(vmCollectionsProvider.notifier).declare(name.trim());
+    } catch (_) {
+      // Fired via unawaited from the group menu — a rejected declare
+      // must not escape to the zone.
+    }
+  }
+
+  /// S-10.5: mass retag — every `a:x`/`a/sub:x` membership becomes
+  /// `b:x`/`b/sub:x`, labels preserved.
+  Future<void> _renameCollection(String collection) async {
+    final name = await showPlainTextDialog(
+      context,
+      title: context.t('Rename collection'),
+      label: context.t('Collection name'),
+      initialValue: collection,
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final trimmed = name.trim();
+    if (trimmed == collection) return;
+    try {
+      await ref
+          .read(vmTagsProvider.notifier)
+          .renameCollection(collection, trimmed);
+    } catch (_) {
+      // Fired via unawaited from the group menu — a rejected rename
+      // must not escape to the zone.
+    }
+  }
+
+  /// S-10.5: delete a collection — member VMs become ungrouped.
+  Future<void> _deleteCollection(String collection) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.t('Delete collection'),
+      message: context.t(
+        'Delete "{0}"? Its machines stay, only the grouping is removed.',
+        args: [collection],
+      ),
+      confirmLabel: context.t('Delete'),
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await ref.read(vmTagsProvider.notifier).deleteCollection(collection);
+    } catch (_) {
+      // Fired via unawaited from the group menu — a rejected delete
+      // must not escape to the zone.
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _collapsedGroups.remove(collection));
   }
 
   Future<void> _batch(String action) async {
@@ -140,24 +330,21 @@ extension on _ManagerState {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              style: destructive
-                  ? FilledButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.error,
-                      foregroundColor: Theme.of(context).colorScheme.onError,
-                    )
-                  : null,
-              onPressed: included.isEmpty
-                  ? null
-                  : () => Navigator.pop(context, true),
-              child: Text(
-                destructive ? context.t('Delete') : context.t('Continue'),
+            const DialogCancelButton(result: false),
+            if (destructive)
+              DestructiveButton(
+                onPressed: included.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, true),
+                label: context.t('Delete'),
+              )
+            else
+              FilledButton(
+                onPressed: included.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, true),
+                child: Text(context.t('Continue')),
               ),
-            ),
           ],
         ),
       ),
@@ -208,13 +395,13 @@ extension on _ManagerState {
         return;
       }
       if (action == 'backup') {
-        await _backend.createBackup(name);
+        await _backend.createBackup(_vmConfStem(name));
         return;
       }
       if (action == 'delete') {
         // Fresh plan per VM — the planId proves the file set did
         // not change between preview and execution (QGUI-DELETE-001).
-        final plan = await DeleteVm(_backend).plan(name);
+        final plan = await DeleteVm(_backend).plan(_vmConfStem(name));
         final planId = switch (plan) {
           Ok<DeletePlan>(value: final v) => v.planId,
           _ => null,
@@ -225,14 +412,29 @@ extension on _ManagerState {
           '--delete-vm',
           if (planId != null) ...['--plan-id', planId],
         ]);
-        if (r == null || r.exitCode != 0) failures.add(name);
+        if (r == null || r.exitCode != 0) {
+          failures.add(name);
+        } else {
+          // Scrub the orphaned per-VM artifacts (SSH fields, lock
+          // hash, mutes, keyring entry, .thumbnails / askpass files).
+          await scrubVmPrefs(_prefs, name);
+          scrubVmSideFiles(conf, name);
+          await ref
+              .read(notificationSettingsProvider.notifier)
+              .setVmMuted(name, false);
+          // Keyring clear last — a slow/missing secret-tool must not
+          // delay the cheap scrubs above.
+          await ref
+              .read(secretStoreProvider)
+              .clearEntry(SecretStore.sshAttrs(name));
+        }
         return;
       }
       final result = action == 'export'
           ? await _runVmOpRaw(
               OperationKind.export,
               name,
-              () => _backend.exportVm(name),
+              () => _backend.exportVm(_vmConfStem(name)),
             )
           : await _runVmOp(
               action == 'stop' ? OperationKind.stop : OperationKind.command,
@@ -266,7 +468,7 @@ extension on _ManagerState {
   /// exactly what is about to be removed: the .conf plus every file
   /// in the VM folder.
   Future<(List<String>, String?)> _deletePlan(String vm) async {
-    final planResult = await DeleteVm(_backend).plan(vm);
+    final planResult = await DeleteVm(_backend).plan(_vmConfStem(vm));
     var planFiles = switch (planResult) {
       Ok<DeletePlan>(value: final v) when v.files.isNotEmpty => v.files,
       _ => const <String>[],
@@ -276,11 +478,16 @@ extension on _ManagerState {
       _ => null,
     };
     if (planFiles.isEmpty) {
-      final paths = <String>[
-        _vmConfFiles[vm] ?? '$vm.conf',
-        if (Directory(_vmDir(vm)).existsSync())
-          ...Directory(_vmDir(vm)).listSync(recursive: true).map((e) => e.path),
-      ]..sort();
+      final paths = <String>[_vmConfFiles[vm] ?? '$vm.conf'];
+      try {
+        final dir = Directory(_vmDir(vm));
+        if (dir.existsSync()) {
+          paths.addAll(dir.listSync(recursive: true).map((e) => e.path));
+        }
+      } catch (_) {
+        // Unreadable VM dir — the conf path alone still previews.
+      }
+      paths.sort();
       planFiles = paths;
     }
     return (planFiles, planId);
@@ -303,8 +510,6 @@ extension on _ManagerState {
     }
     return 'other';
   }
-
-  static const _planOrder = ['conf', 'disk', 'fw', 'other'];
 
   String _planKindLabel(String k) => switch (k) {
     'conf' => context.t('Configuration'),
@@ -337,162 +542,5 @@ extension on _ManagerState {
       }
     }
     return freedBytes;
-  }
-
-  /// Confirmation dialog listing the plan grouped by kind, the freed
-  /// space and the two destructive scopes (disk-only vs whole VM).
-  void _showDeleteDialog(
-    String currentVm,
-    Map<String, List<String>> grouped,
-    String? planId,
-    int freedBytes,
-  ) {
-    showDialog<String?>(
-      context: context,
-      builder: (BuildContext context) {
-        final error = Theme.of(context).colorScheme.error;
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.warning_amber_rounded, color: error),
-              const SizedBox(width: 8),
-              Flexible(child: Text(context.t('Delete {0}', args: [currentVm]))),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_activeVms.containsKey(currentVm))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: FieldHelp(
-                    description: context.t(
-                      'This machine is currently running.',
-                    ),
-                    constraint: context.t(
-                      'Stop it first — deleting a running VM can corrupt its disk image.',
-                    ),
-                  ),
-                ),
-              Text(
-                context.t(
-                  'You are about to delete {0}. This cannot be undone. Would you like to delete the disk image but keep the configuration, or delete the whole VM?',
-                  args: [currentVm],
-                ),
-              ),
-              const SizedBox(height: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 160),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final k in _planOrder)
-                        if (grouped.containsKey(k)) ...[
-                          if (grouped.length > 1)
-                            Text(
-                              _planKindLabel(k),
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                          for (final f in grouped[k]!)
-                            Text(
-                              grouped.length > 1 ? '  $f' : f,
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 11,
-                              ),
-                            ),
-                        ],
-                    ],
-                  ),
-                ),
-              ),
-              if (freedBytes > 0)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    context.t(
-                      'This will free ≈ {0} of disk space.',
-                      args: [formatBytes(freedBytes)],
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              const SizedBox(height: 8),
-              // Escape hatch: deleting is final, exporting is not —
-              // offer the safer path before the destructive choices.
-              Text(
-                context.t(
-                  'Tip: use Export from the machine menu first if you may need a copy later.',
-                ),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              child: Text(context.t('Cancel')),
-              onPressed: () => Navigator.pop(context, 'cancel'),
-            ),
-            // Deleting the disk destroys the user's data too — tonal
-            // error fill, below the filled "whole VM" in the hierarchy.
-            FilledButton.tonal(
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.errorContainer,
-                foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
-              ),
-              onPressed: () => Navigator.pop(context, 'disk'),
-              child: Text(context.t('Delete disk image')),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: error,
-                foregroundColor: Theme.of(context).colorScheme.onError,
-              ),
-              onPressed: () => Navigator.pop(context, 'vm'),
-              child: Text(context.t('Delete whole VM')),
-            ),
-          ],
-        );
-      },
-    ).then((result) async {
-      result = result ?? 'cancel';
-      if (result != 'cancel') {
-        final List<String> command = [
-          'quickemu',
-          '--vm',
-          '$currentVm.conf',
-          '--delete-$result',
-          // The planId proves the file set did not change since the
-          // plan preview — the backend refuses stale plans.
-          if (planId != null) ...['--plan-id', planId],
-        ];
-        final r = await _runVmOp(
-          OperationKind.delete,
-          currentVm,
-          'delete-$result',
-          command.sublist(1),
-        );
-        // Show the backend's own delete report so partial failures and
-        // paths needing manual cleanup are visible (QGUI-DELETE-002).
-        if (mounted && r != null) {
-          _showProcessOutput([r], command: lastVmCommandLine);
-        }
-        if (mounted) _getVms();
-      }
-    });
-  }
-
-  /// Backend trash (`--trash-list`) — VMs deleted via the structured
-  /// path land here and can be restored instead of lost.
-  void _showTrash() {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) =>
-          _TrashDialog(backend: _backend, onRestored: _getVms),
-    );
   }
 }

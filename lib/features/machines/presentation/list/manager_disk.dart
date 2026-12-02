@@ -9,10 +9,16 @@ extension on _ManagerState {
     final currentSize = _vmDetails[currentVm]?['disk_size'];
     if (currentSize == null || currentSize.isEmpty) return;
     // Probe free space before opening the dialog so the safe growth
-    // range and the post-resize remainder can be shown live.
-    final freeBytes = await _probe.freeSpaceBytes(
-      ref.read(workingDirectoryProvider),
-    );
+    // range and the post-resize remainder can be shown live. A probe
+    // failure degrades to "unknown" — the backend re-checks anyway.
+    int? freeBytes;
+    try {
+      freeBytes = await _probe.freeSpaceBytes(
+        ref.read(workingDirectoryProvider),
+      );
+    } catch (_) {
+      freeBytes = null;
+    }
     if (!context.mounted) return;
     final size = await _showResizeDiskDialog(
       context,

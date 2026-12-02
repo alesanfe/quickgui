@@ -45,9 +45,14 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       _error = null;
     });
     try {
+      // `-p` (not `-F`): mark directories with '/' and nothing else.
+      // -F also appends '*', '@', '|'… to executables/symlinks/fifos —
+      // the indicator stayed in the path and every pull/rename/delete
+      // on those entries targeted a phantom 'name*' that does not
+      // exist in the guest.
       final r = await widget.backend.guestExec(widget.confPath, [
         'ls',
-        '-1AF',
+        '-1Ap',
         dir,
       ]);
       if (!mounted) return;
@@ -83,9 +88,18 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
   /// into a single picked destination — directories recurse through
   /// the agent's `ls`, existing local files ask before overwrite.
   Future<void> _pullPaths(List<String> paths) async {
-    final dest = await FilePicker.getDirectoryPath(
-      dialogTitle: context.t('Save to'),
-    );
+    String? dest;
+    try {
+      dest = await FilePicker.getDirectoryPath(
+        dialogTitle: context.t('Save to'),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     if (dest == null || !mounted) return;
     setState(() {
       _busy = true;
@@ -107,7 +121,7 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
         await Directory(local).create(recursive: true);
         final r = await widget.backend.guestExec(widget.confPath, [
           'ls',
-          '-1AF',
+          '-1Ap',
           guestPath,
         ]);
         final out = r?.stdout.trim() ?? '';
@@ -120,7 +134,7 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       var force = overwrite;
       if (!force && File(local).existsSync()) {
         final ow = await _askOverwrite(name);
-        if (ow != true) return;
+        if (!ow) return;
         force = true;
         overwrite = true; // applies to the rest of the batch
       }
@@ -159,6 +173,14 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
           ),
         );
       }
+    } catch (e) {
+      // A filesystem or agent failure mid-batch must surface as a
+      // snackbar — escaping to the zone leaves the spinner stopped
+      // (finally) with no explanation.
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -170,27 +192,15 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
     }
   }
 
-  Future<bool?> _askOverwrite(String name) => showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(dialogContext.t('Overwrite {0}?', args: [name])),
-      content: Text(
-        dialogContext.t(
-          'A file with that name exists locally. Overwrite applies to '
-          'the rest of this transfer too.',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(dialogContext.t('Skip')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: Text(dialogContext.t('Overwrite')),
-        ),
-      ],
+  Future<bool> _askOverwrite(String name) => showConfirmDialog(
+    context,
+    title: context.t('Overwrite {0}?', args: [name]),
+    message: context.t(
+      'A file with that name exists locally. Overwrite applies to '
+      'the rest of this transfer too.',
     ),
+    cancelLabel: context.t('Skip'),
+    confirmLabel: context.t('Overwrite'),
   );
 
   // ------------------------------------------------------------------
@@ -209,49 +219,45 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       final r = await widget.backend.guestExec(widget.confPath, argv);
       if (!mounted) return;
       if (r == null) {
-        setState(() => _error = context.t('Guest agent not available'));
+        setState(() {
+          _busy = false;
+          _error = context.t('Guest agent not available');
+        });
         return;
       }
       if (r.exitCode != 0) {
-        setState(
-          () => _error = r.stderr.trim().isEmpty
+        setState(() {
+          _busy = false;
+          _error = r.stderr.trim().isEmpty
               ? '${argv.first} failed (${r.exitCode})'
-              : r.stderr.trim(),
-        );
+              : r.stderr.trim();
+        });
         return;
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
+      }
       return;
     }
     await _list(_dir);
   }
 
   Future<void> _enableWriteMode() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(dialogContext.t('Enable write mode?')),
-        content: Text(
-          dialogContext.t(
-            'Write mode lets you create folders, upload, rename and '
-            'delete files inside the guest. Deletes are permanent — '
-            'there is no trash.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(dialogContext.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(dialogContext.t('Enable')),
-          ),
-        ],
+    final ok = await showConfirmDialog(
+      context,
+      title: context.t('Enable write mode?'),
+      message: context.t(
+        'Write mode lets you create folders, upload, rename and '
+        'delete files inside the guest. Deletes are permanent — '
+        'there is no trash.',
       ),
+      confirmLabel: context.t('Enable'),
     );
-    if (ok == true && mounted) setState(() => _writeMode = true);
+    if (ok && mounted) setState(() => _writeMode = true);
   }
 
   Future<void> _mkdir() async {
@@ -295,38 +301,32 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
   }
 
   Future<void> _delete(String guestPath) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(dialogContext.t('Delete {0}?', args: [guestPath])),
-        content: Text(
-          dialogContext.t(
-            'This deletes the file permanently inside the guest — '
-            'there is no trash.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(dialogContext.t('Cancel')),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(dialogContext.t('Delete')),
-          ),
-        ],
+    final ok = await showConfirmDialog(
+      context,
+      title: context.t('Delete {0}?', args: [guestPath]),
+      message: context.t(
+        'This deletes the file permanently inside the guest — '
+        'there is no trash.',
       ),
+      confirmLabel: context.t('Delete'),
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _write(['rm', '-rf', guestPath]);
   }
 
   /// Upload local files into the current guest directory.
   Future<void> _upload() async {
-    final files = await FilePicker.pickFiles();
+    List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     if (files.isEmpty || !mounted) return;
     final dir = _dir.endsWith('/') ? _dir : '$_dir/';
     setState(() {
@@ -348,13 +348,15 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
       }
       if (!mounted) return;
     }
-    if (failed > 0) {
+    // _list clears _error in its first setState — refresh first, then
+    // surface the failure so it survives the redraw.
+    await _list(_dir);
+    if (failed > 0 && mounted) {
       setState(
         () =>
             _error = context.t('Failed to upload {0} file(s)', args: [failed]),
       );
     }
-    await _list(_dir);
   }
 
   String _parent(String dir) {
@@ -362,6 +364,66 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
     final trimmed = dir.endsWith('/') ? dir.substring(0, dir.length - 1) : dir;
     final i = trimmed.lastIndexOf('/');
     return i <= 0 ? '/' : trimmed.substring(0, i);
+  }
+
+  /// One browser row — checkbox for multi-download, folder/file icon,
+  /// rename/delete menu in write mode.
+  Widget _entryTile(String e) {
+    final full = '${_dir.endsWith('/') ? _dir : '$_dir/'}$e';
+    return ListTile(
+      dense: true,
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 24,
+            height: 24,
+            child: Checkbox(
+              value: _sel.contains(full),
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(
+                      () => v == true ? _sel.add(full) : _sel.remove(full),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(
+            e.endsWith('/') ? Icons.folder : Icons.insert_drive_file,
+            size: 18,
+          ),
+        ],
+      ),
+      title: Text(
+        e.endsWith('/') ? e.substring(0, e.length - 1) : e,
+        style: const TextStyle(fontFamily: 'monospace'),
+      ),
+      trailing: _writeMode
+          ? PopupMenuButton<String>(
+              iconSize: 18,
+              onSelected: (c) => switch (c) {
+                'rename' => _rename(full),
+                'delete' => _delete(full),
+                _ => null,
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'rename',
+                  child: Text(context.t('Rename')),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text(context.t('Delete')),
+                ),
+              ],
+            )
+          : null,
+      onTap: _busy
+          ? null
+          : e.endsWith('/')
+          ? () => _list(full)
+          : () => _pull(full),
+    );
   }
 
   @override
@@ -374,12 +436,9 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
         children: [
           Row(
             children: [
-              IconButton(
-                tooltip: context.t('Up'),
-                icon: labeledIcon(
-                  const Icon(Icons.arrow_upward),
-                  context.t('Up'),
-                ),
+              LabeledIconButton(
+                icon: Icons.arrow_upward,
+                label: context.t('Up'),
                 onPressed: _busy ? null : () => _list(_parent(_dir)),
               ),
               Expanded(
@@ -463,72 +522,7 @@ class _GuestFilesDialogState extends State<_GuestFilesDialog> {
             ),
           Expanded(
             child: ListView(
-              children: [
-                for (final e in _entries)
-                  Builder(
-                    builder: (context) {
-                      final full = '${_dir.endsWith('/') ? _dir : '$_dir/'}$e';
-                      return ListTile(
-                        dense: true,
-                        leading: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Checkbox(
-                                value: _sel.contains(full),
-                                onChanged: _busy
-                                    ? null
-                                    : (v) => setState(
-                                        () => v == true
-                                            ? _sel.add(full)
-                                            : _sel.remove(full),
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              e.endsWith('/')
-                                  ? Icons.folder
-                                  : Icons.insert_drive_file,
-                              size: 18,
-                            ),
-                          ],
-                        ),
-                        title: Text(
-                          e.endsWith('/') ? e.substring(0, e.length - 1) : e,
-                          style: const TextStyle(fontFamily: 'monospace'),
-                        ),
-                        trailing: _writeMode
-                            ? PopupMenuButton<String>(
-                                iconSize: 18,
-                                onSelected: (c) => switch (c) {
-                                  'rename' => _rename(full),
-                                  'delete' => _delete(full),
-                                  _ => null,
-                                },
-                                itemBuilder: (context) => [
-                                  PopupMenuItem(
-                                    value: 'rename',
-                                    child: Text(context.t('Rename')),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text(context.t('Delete')),
-                                  ),
-                                ],
-                              )
-                            : null,
-                        onTap: _busy
-                            ? null
-                            : e.endsWith('/')
-                            ? () => _list(full)
-                            : () => _pull(full),
-                      );
-                    },
-                  ),
-              ],
+              children: [for (final e in _entries) _entryTile(e)],
             ),
           ),
         ],

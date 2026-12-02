@@ -105,27 +105,44 @@ class _OfflineDiskDialogState extends State<_OfflineDiskDialog> {
   /// Extracts the selected guest paths into a picked host folder —
   /// `virt-copy-out` handles directories recursively itself.
   Future<void> _extract() async {
-    final dest = await FilePicker.getDirectoryPath(
-      dialogTitle: context.t('Save to'),
-    );
+    final String? dest;
+    try {
+      dest = await FilePicker.getDirectoryPath(
+        dialogTitle: context.t('Save to'),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     if (dest == null || !mounted) return;
     setState(() => _busy = true);
     var ok = 0;
     var failed = 0;
-    for (final name in _sel) {
-      final r = await widget.backend.offlineDiskPull(
-        widget.diskPath,
-        _join(name),
-        dest,
-        device: _device,
-      );
-      r.exitCode == 0 ? ok++ : failed++;
+    try {
+      for (final name in _sel) {
+        final r = await widget.backend.offlineDiskPull(
+          widget.diskPath,
+          _join(name),
+          dest,
+          device: _device,
+        );
+        r.exitCode == 0 ? ok++ : failed++;
+      }
+    } catch (_) {
+      // Mid-loop failure: everything not yet pulled counts as failed.
+      failed = _sel.length - ok;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _sel.clear();
+        });
+      }
     }
     if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _sel.clear();
-    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -171,12 +188,10 @@ class _OfflineDiskDialogState extends State<_OfflineDiskDialog> {
             ),
           Row(
             children: [
-              IconButton(
-                icon: labeledIcon(
-                  const Icon(Icons.arrow_upward, size: 18),
-                  context.t('Up'),
-                ),
-                tooltip: context.t('Up'),
+              LabeledIconButton(
+                icon: Icons.arrow_upward,
+                label: context.t('Up'),
+                iconSize: 18,
                 onPressed: _dir == '/' || _busy ? null : () => _list(_parent),
               ),
               Expanded(

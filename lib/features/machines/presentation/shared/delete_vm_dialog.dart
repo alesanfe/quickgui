@@ -2,10 +2,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:path/path.dart' as p;
 import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/features/machines/application/delete_vm.dart';
+import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
+import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
+import 'package:quickgui/shared/components/atoms/destructive_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
 /// Safe delete flow: previews the backend's delete plan (or the file
 /// list as a fallback), then offers "delete disk only" vs "delete the
@@ -17,7 +22,13 @@ Future<bool> showDeleteVmDialog(
   required String confPath,
 }) async {
   // Preview what will be deleted via the backend's safe delete plan.
-  final planResult = await DeleteVm(backend).plan(vm);
+  // Name-keyed calls append `.conf` — pass the pool-resolved stem (STO-04).
+  Result<DeletePlan>? planResult;
+  try {
+    planResult = await DeleteVm(backend).plan(p.withoutExtension(confPath));
+  } catch (_) {
+    // Plan failure falls back to the on-disk file listing below.
+  }
   var planText = switch (planResult) {
     Ok<DeletePlan>(value: final v) when v.files.isNotEmpty => v.files.join(
       '\n',
@@ -31,11 +42,17 @@ Future<bool> showDeleteVmDialog(
   if (planText.isEmpty) {
     // Backends without a delete plan still need to show exactly what is
     // about to be removed: the .conf plus every file in the VM folder.
-    final paths = <String>[
-      confPath,
-      if (Directory(vm).existsSync())
-        ...Directory(vm).listSync(recursive: true).map((e) => e.path),
-    ]..sort();
+    final vmDir = p.join(p.dirname(confPath), vm);
+    final paths = <String>[confPath];
+    try {
+      final dir = Directory(vmDir);
+      if (dir.existsSync()) {
+        paths.addAll(dir.listSync(recursive: true).map((e) => e.path));
+      }
+    } catch (_) {
+      // Unreadable VM dir — the conf path alone still previews.
+    }
+    paths.sort();
     planText = paths.join('\n');
   }
   if (!context.mounted) return false;
@@ -85,28 +102,17 @@ Future<bool> showDeleteVmDialog(
           ],
         ),
         actions: [
-          TextButton(
-            child: Text(context.t('Cancel')),
-            onPressed: () => Navigator.pop(context, 'cancel'),
-          ),
+          const DialogCancelButton(result: 'cancel'),
           // Deleting the disk destroys the user's data too — it must
           // read as destructive as deleting the whole VM, just lower
           // in the hierarchy (filled tonal, not a quiet text button).
-          FilledButton.tonal(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.errorContainer,
-              foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
-            ),
+          DestructiveButton.tonal(
             onPressed: () => Navigator.pop(context, 'disk'),
-            child: Text(context.t('Delete disk image')),
+            label: context.t('Delete disk image'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
+          DestructiveButton(
             onPressed: () => Navigator.pop(context, 'vm'),
-            child: Text(context.t('Delete whole VM')),
+            label: context.t('Delete whole VM'),
           ),
         ],
       );
@@ -115,10 +121,17 @@ Future<bool> showDeleteVmDialog(
   if (result == null || result == 'cancel') return false;
   final args = [
     '--vm',
-    '$vm.conf',
+    confPath,
     '--delete-$result',
     if (planId != null) ...['--plan-id', planId],
   ];
-  await runVmActionOrLegacy(backend, 'delete-$result', args);
+  try {
+    await runVmActionOrLegacy(backend, 'delete-$result', args);
+  } catch (e) {
+    if (context.mounted) {
+      showProcessOutputDialog(context, [ProcResult(1, '', '$e')]);
+    }
+    return false;
+  }
   return true;
 }

@@ -13,7 +13,7 @@ import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 
 /// STO-04: storage-pool management — lists every library root with its
 /// free space, registers extra dirs, and removes them from the view
@@ -26,53 +26,82 @@ class PoolManagerDialog extends ConsumerWidget {
     builder: (_) => const PoolManagerDialog(),
   );
 
-  Future<void> _addPool(WidgetRef ref, BuildContext context) async {
-    final folder = await FilePicker.getDirectoryPath(
-      dialogTitle: context.t('Pick a folder'),
-    );
+  Future<void> _addPool(BuildContext context) async {
+    // The container and prefs outlive this dialog — capture them before
+    // the picker await so a close mid-flight cannot strand the write.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final prefs = container.read(preferencesRepositoryProvider);
+    final String? folder;
+    try {
+      folder = await FilePicker.getDirectoryPath(
+        dialogTitle: context.t('Pick a folder'),
+      );
+    } catch (_) {
+      return;
+    }
     if (folder == null || folder.isEmpty) return;
-    final prefs = ref.read(preferencesRepositoryProvider);
-    final raw = await prefs.get(prefExtraLibraryDirs);
-    final dirs = [...parseLibraryDirPref(raw as String?), folder];
-    await prefs.set(prefExtraLibraryDirs, jsonEncode(dirs.toSet().toList()));
-    ref
+    try {
+      final raw = await prefs.get(prefExtraLibraryDirs);
+      final dirs = [...parseLibraryDirPref(raw as String?), folder];
+      await prefs.set(prefExtraLibraryDirs, jsonEncode(dirs.toSet().toList()));
+    } catch (_) {
+      return; // prefs backend failure — the pool is not registered.
+    }
+    container
       ..invalidate(libraryPoolsProvider)
       ..invalidate(vmLibraryProvider);
   }
 
-  Future<void> _removePool(
-    WidgetRef ref,
-    BuildContext context,
-    String path,
-  ) async {
+  Future<void> _removePool(BuildContext context, String path) async {
+    // Same lifetime rule as _addPool: the container outlives the dialog,
+    // so capture it before the confirmation await.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final prefs = container.read(preferencesRepositoryProvider);
     // Guard: a pool that still holds machine configs is confirmed
     // explicitly — hiding it drops those VMs from the library until the
     // pool is re-registered (nothing on disk is touched).
-    final vmCount = Directory(path)
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.conf'))
-        .length;
-    if (vmCount > 0) {
+    // A vanished dir provably holds nothing the library can see —
+    // remove silently. Exists-but-unreadable → null → still confirm,
+    // since emptiness cannot be proven.
+    int? vmCount = 0;
+    if (Directory(path).existsSync()) {
+      try {
+        vmCount = Directory(path)
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.conf'))
+            .length;
+      } on FileSystemException {
+        vmCount = null;
+      }
+    }
+    if (vmCount != 0) {
       final confirmed = await showConfirmDialog(
         context,
         title: context.t('Remove pool?'),
-        message: context.t(
-          'This pool holds {0} machine(s) — they will disappear from the library until the pool is added back. Files on disk are not touched.',
-          args: ['$vmCount'],
-        ),
+        message: vmCount == null
+            ? context.t(
+                'This pool cannot be read — it may still hold machines that would disappear from the library until the pool is added back. Files on disk are not touched.',
+              )
+            : context.t(
+                'This pool holds {0} machine(s) — they will disappear from the library until the pool is added back. Files on disk are not touched.',
+                args: ['$vmCount'],
+              ),
         confirmLabel: context.t('Remove pool'),
       );
       if (!confirmed) return;
     }
-    final prefs = ref.read(preferencesRepositoryProvider);
-    final raw = await prefs.get(prefExtraLibraryDirs);
-    final dirs = [
-      for (final d in parseLibraryDirPref(raw as String?))
-        if (p.normalize(d) != p.normalize(path)) d,
-    ];
-    await prefs.set(prefExtraLibraryDirs, jsonEncode(dirs));
-    ref
+    try {
+      final raw = await prefs.get(prefExtraLibraryDirs);
+      final dirs = [
+        for (final d in parseLibraryDirPref(raw as String?))
+          if (p.normalize(d) != p.normalize(path)) d,
+      ];
+      await prefs.set(prefExtraLibraryDirs, jsonEncode(dirs));
+    } catch (_) {
+      return; // prefs backend failure — the pool stays registered.
+    }
+    container
       ..invalidate(libraryPoolsProvider)
       ..invalidate(vmLibraryProvider);
   }
@@ -116,13 +145,10 @@ class PoolManagerDialog extends ConsumerWidget {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     if (!pool.primary)
-                      IconButton(
-                        icon: labeledIcon(
-                          const Icon(Icons.remove_circle_outline),
-                          context.t('Remove pool from the library'),
-                        ),
-                        tooltip: context.t('Remove pool from the library'),
-                        onPressed: () => _removePool(ref, context, pool.path),
+                      LabeledIconButton(
+                        icon: Icons.remove_circle_outline,
+                        label: context.t('Remove pool from the library'),
+                        onPressed: () => _removePool(context, pool.path),
                       ),
                   ],
                 ),
@@ -141,7 +167,7 @@ class PoolManagerDialog extends ConsumerWidget {
       ),
       actions: [
         TextButton.icon(
-          onPressed: () => _addPool(ref, context),
+          onPressed: () => _addPool(context),
           icon: const Icon(Icons.add),
           label: Text(context.t('Add pool')),
         ),

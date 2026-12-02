@@ -66,6 +66,7 @@ class VmActionsMenu extends StatelessWidget {
       'Configure',
       [
         'settings',
+        'tags',
         _Submenu('Hardware', {
           'resources',
           'display',

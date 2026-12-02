@@ -71,7 +71,7 @@ void main() {
       // Two+ sample intervals pass — the first detection reconnects at
       // once, then the 30s backoff suppresses further attempts.
       await Future<void>.delayed(const Duration(seconds: 5));
-      expect(backend.reconnectCalls, ['vm1']);
+      expect(backend.reconnectCalls, ['${tmp.path}/vm1/vm1']);
     },
   );
 
@@ -88,6 +88,6 @@ void main() {
     // Success grants a 10s grace — still failed io-status within it
     // must not reopen once per interval.
     await Future<void>.delayed(const Duration(seconds: 5));
-    expect(backend.reconnectCalls, ['vm1']);
+    expect(backend.reconnectCalls, ['${tmp.path}/vm1/vm1']);
   });
 }

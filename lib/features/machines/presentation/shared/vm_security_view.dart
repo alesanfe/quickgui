@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,13 +8,15 @@ import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
-import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
+import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/domain/x509_expiry.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+import 'package:quickgui/shared/providers/secret_store_provider.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/infrastructure/secrets/secret_store.dart';
+part 'vm_security_tiles.dart';
 
 /// SEC-01/SEC-02: dedicated security surface — effective Secure Boot and
 /// TPM state, the host prerequisites they depend on (EFI firmware,
@@ -41,14 +44,18 @@ class VmSecurityView extends ConsumerWidget {
   final Future<String?> Function(String certPath) certProbe;
 
   static Future<String?> _defaultCertProbe(String certPath) async {
-    final r = await runHost('openssl', [
-      'x509',
-      '-enddate',
-      '-noout',
-      '-in',
-      certPath,
-    ]);
-    return r.exitCode == 0 ? r.stdout as String : null;
+    try {
+      final r = await runHost('openssl', [
+        'x509',
+        '-enddate',
+        '-noout',
+        '-in',
+        certPath,
+      ]);
+      return r.exitCode == 0 ? r.stdout as String : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -86,6 +93,8 @@ class VmSecurityView extends ConsumerWidget {
     final tlsDir = p.join(p.dirname(confPath), 'tls');
     final tlsCert = p.join(tlsDir, 'server-cert.pem');
     final hasTls = wantTls && File(tlsCert).existsSync();
+    final swtpmSnap = ref.watch(hostToolProvider('swtpm'));
+    final swtpm = swtpmSnap.asData?.value ?? false;
     final theme = Theme.of(context);
     return AlertDialog(
       title: Text(context.t('Security — {0}', args: [vmName])),
@@ -113,31 +122,23 @@ class VmSecurityView extends ConsumerWidget {
                             ))
                     : context.t('Disabled — the guest boots unsigned.'),
               ),
-              FutureBuilder<bool>(
-                future: ref.read(hostProbeProvider).hasTool('swtpm'),
-                builder: (context, snap) {
-                  final swtpm = snap.data ?? false;
-                  return _statusTile(
-                    context,
-                    icon: tpm ? Icons.enhanced_encryption : Icons.no_encryption,
-                    ok:
-                        !tpm ||
-                        (snap.connectionState != ConnectionState.done || swtpm),
-                    title: 'TPM 2.0 (swtpm)',
-                    subtitle: tpm
-                        ? (swtpm
-                              ? context.t(
-                                  'Enabled — virtual TPM persists per VM.',
-                                )
-                              : snap.connectionState == ConnectionState.done
-                              ? context.t(
-                                  'Enabled but swtpm is missing on the '
-                                  'host — install the swtpm package.',
-                                )
-                              : context.t('Checking host swtpm…'))
-                        : context.t('Disabled — no virtual TPM.'),
-                  );
-                },
+              // hostToolProvider memoizes hasTool — an inline
+              // FutureBuilder would respawn the lookup on rebuild.
+              _statusTile(
+                context,
+                icon: tpm ? Icons.enhanced_encryption : Icons.no_encryption,
+                ok: !tpm || (swtpmSnap.isLoading || swtpm),
+                title: 'TPM 2.0 (swtpm)',
+                subtitle: tpm
+                    ? (swtpm
+                          ? context.t('Enabled — virtual TPM persists per VM.')
+                          : !swtpmSnap.isLoading
+                          ? context.t(
+                              'Enabled but swtpm is missing on the '
+                              'host — install the swtpm package.',
+                            )
+                          : context.t('Checking host swtpm…'))
+                    : context.t('Disabled — no virtual TPM.'),
               ),
               const Divider(height: 24),
               _statusTile(
@@ -172,7 +173,7 @@ class VmSecurityView extends ConsumerWidget {
                       TextButton.icon(
                         icon: const Icon(Icons.backup, size: 18),
                         label: Text(context.t('Back up key to keyring')),
-                        onPressed: () => _backupKey(context, keyPath),
+                        onPressed: () => _backupKey(context, ref, keyPath),
                       ),
                       TextButton.icon(
                         icon: const Icon(Icons.key, size: 18),
@@ -188,7 +189,7 @@ class VmSecurityView extends ConsumerWidget {
                   child: TextButton.icon(
                     icon: const Icon(Icons.restore, size: 18),
                     label: Text(context.t('Restore key from keyring')),
-                    onPressed: () => _restoreKey(context, keyPath),
+                    onPressed: () => _restoreKey(context, ref, keyPath),
                   ),
                 ),
               const Divider(height: 24),
@@ -297,7 +298,10 @@ class VmSecurityView extends ConsumerWidget {
       destructive: true,
     );
     if (!yes || !context.mounted) return;
-    final r = await runVmActionOrLegacy(
+    // luks-rekey has no legacy fallback (LegacyPolicy) — runVmAction
+    // keeps the structured-only path and turns typed failures into a
+    // ProcResult the snackbar can show instead of an uncaught throw.
+    final r = await runVmAction(
       ref.read(trackedBackendProvider),
       'luks-rekey',
       ['--vm', confPath, '--luks-rekey'],
@@ -318,61 +322,81 @@ class VmSecurityView extends ConsumerWidget {
   /// keyring (Secret Service). It's a *backup* — the .key file stays
   /// the boot-time source, and rotating the key refreshes this copy
   /// only when the user backs up again.
-  Future<void> _backupKey(BuildContext context, String keyPath) async {
-    final store = SecretStore();
+  Future<void> _backupKey(
+    BuildContext context,
+    WidgetRef ref,
+    String keyPath,
+  ) async {
+    final store = ref.read(secretStoreProvider);
     final messenger = ScaffoldMessenger.of(context);
-    if (!await store.available()) {
+    try {
+      if (!await store.available()) {
+        if (!context.mounted) return;
+        messenger.showSnackBar(
+          SnackBar(content: Text(context.t('System keyring unavailable'))),
+        );
+        return;
+      }
+      final key = await File(keyPath).readAsString();
+      final ok = await store.storeEntry(
+        'Quickgui LUKS key for $vmName',
+        SecretStore.luksAttrs(confPath),
+        key.trim(),
+      );
       if (!context.mounted) return;
       messenger.showSnackBar(
-        SnackBar(content: Text(context.t('System keyring unavailable'))),
-      );
-      return;
-    }
-    final key = await File(keyPath).readAsString();
-    final ok = await store.storeEntry(
-      'Quickgui LUKS key for $vmName',
-      SecretStore.luksAttrs(confPath),
-      key.trim(),
-    );
-    if (!context.mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? context.t(
-                  'Key backed up to the system keyring — repeat after '
-                  'each rotation',
-                )
-              : context.t('Keyring backup failed'),
+        SnackBar(
+          content: Text(
+            ok
+                ? context.t(
+                    'Key backed up to the system keyring — repeat after '
+                    'each rotation',
+                  )
+                : context.t('Keyring backup failed'),
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
   }
 
   /// STO-05 recovery path: writes the keyring copy back to
   /// `<disk>.key` (0600) when the file was lost — the passphrase is
   /// what it was at backup time.
-  Future<void> _restoreKey(BuildContext context, String keyPath) async {
-    final store = SecretStore();
+  Future<void> _restoreKey(
+    BuildContext context,
+    WidgetRef ref,
+    String keyPath,
+  ) async {
+    final store = ref.read(secretStoreProvider);
     final messenger = ScaffoldMessenger.of(context);
-    final key = await store.lookupEntry(SecretStore.luksAttrs(confPath));
-    if (!context.mounted) return;
-    if (key == null || key.isEmpty) {
+    try {
+      final key = await store.lookupEntry(SecretStore.luksAttrs(confPath));
+      if (!context.mounted) return;
+      if (key == null || key.isEmpty) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(context.t('No keyring backup found for this disk')),
+          ),
+        );
+        return;
+      }
+      await File(keyPath).writeAsString('$key\n');
+      await runHost('chmod', ['600', keyPath]);
+      if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(context.t('No keyring backup found for this disk')),
+          content: Text(context.t('Key restored to {0}', args: [keyPath])),
         ),
       );
-      return;
+    } catch (e) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('$e')));
+      }
     }
-    await File(keyPath).writeAsString('$key\n');
-    await runHost('chmod', ['600', keyPath]);
-    if (!context.mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(context.t('Key restored to {0}', args: [keyPath])),
-      ),
-    );
   }
 
   /// SEC-03 renew/revoke: for a private per-VM CA, deleting the
@@ -411,127 +435,5 @@ class VmSecurityView extends ConsumerWidget {
       ),
     );
     Navigator.pop(context);
-  }
-
-  /// SEC-03 cert status: off → local-only → pending generation →
-  /// active with expiry from `openssl x509 -enddate`. A readable but
-  /// expired cert flips the tile red and explains the rotate path.
-  Widget _spiceTlsTile(
-    BuildContext context,
-    bool wantTls,
-    bool tcpAccess,
-    bool hasTls,
-    String tlsDir,
-    String tlsCert,
-  ) {
-    if (!wantTls) {
-      return _statusTile(
-        context,
-        icon: Icons.lock_open,
-        ok: true,
-        title: 'SPICE TLS',
-        subtitle: context.t(
-          'Disabled — remote SPICE endpoints serve cleartext channels.',
-        ),
-      );
-    }
-    if (!tcpAccess) {
-      return _statusTile(
-        context,
-        icon: Icons.lock_outline,
-        ok: true,
-        title: 'SPICE TLS',
-        subtitle: context.t(
-          'Configured — ignored while access is the local unix socket.',
-        ),
-      );
-    }
-    if (!hasTls) {
-      return _statusTile(
-        context,
-        icon: Icons.lock_clock,
-        ok: true,
-        title: 'SPICE TLS',
-        subtitle: context.t(
-          'Configured — the per-VM CA and server cert are generated '
-          'under {0} on first start.',
-          args: [tlsDir],
-        ),
-      );
-    }
-    return FutureBuilder<String?>(
-      future: certProbe(tlsCert),
-      builder: (context, snap) {
-        var ok = true;
-        final String subtitle;
-        if (snap.connectionState != ConnectionState.done) {
-          subtitle = context.t('Enabled — checking certificate validity…');
-        } else {
-          final raw = snap.data;
-          final expiry = raw == null ? null : parseX509NotAfter(raw);
-          if (expiry == null) {
-            ok = false;
-            subtitle = context.t(
-              'Enabled — cert in {0}, but its validity is unreadable.',
-              args: [tlsDir],
-            );
-          } else if (expiry.isBefore(DateTime.now().toUtc())) {
-            ok = false;
-            subtitle = context.t(
-              'Enabled but the server cert expired on {0} — delete '
-              '{1} to regenerate it on the next start.',
-              args: [_fmtDate(expiry), tlsDir],
-            );
-          } else {
-            subtitle = context.t(
-              'Enabled — every channel is TLS and the server cert is '
-              'valid until {0}.',
-              args: [_fmtDate(expiry)],
-            );
-          }
-        }
-        return _statusTile(
-          context,
-          icon: ok ? Icons.lock : Icons.lock_reset,
-          ok: ok,
-          title: 'SPICE TLS',
-          subtitle: subtitle,
-        );
-      },
-    );
-  }
-
-  static String _fmtDate(DateTime d) => d.toIso8601String().substring(0, 10);
-
-  Widget _statusTile(
-    BuildContext context, {
-    required IconData icon,
-    required bool ok,
-    required String title,
-    required String subtitle,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: ok ? cs.primary : cs.error),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

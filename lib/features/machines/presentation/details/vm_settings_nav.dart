@@ -43,12 +43,9 @@ extension on _VmSettingsPageState {
         ),
       ),
       const SizedBox(width: 8),
-      IconButton(
-        tooltip: context.t('Open config documentation'),
-        icon: Icon(
-          Icons.help_outline,
-          semanticLabel: context.t('Open config documentation'),
-        ),
+      LabeledIconButton(
+        icon: Icons.help_outline,
+        label: context.t('Open config documentation'),
         onPressed: () => launchUrl(
           Uri.parse(
             'https://github.com/quickemu-project/quickemu/blob/master/docs/quickemu_conf.5.md',
@@ -125,23 +122,10 @@ extension on _VmSettingsPageState {
       // label, key or current value without hiding errors.
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: TextField(
-          decoration: InputDecoration(
-            isDense: true,
-            prefixIcon: const Icon(Icons.search),
-            hintText: context.t('Search settings'),
-            border: const OutlineInputBorder(),
-            suffixIcon: _search.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: context.t('Clear search'),
-                    icon: Icon(
-                      Icons.clear,
-                      semanticLabel: context.t('Clear search'),
-                    ),
-                    onPressed: () => setState(() => _search = ''),
-                  ),
-          ),
+        child: FilterSearchField(
+          hint: context.t('Search settings'),
+          outlined: true,
+          value: _search,
           onChanged: (v) => setState(() => _search = v),
         ),
       ),

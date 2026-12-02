@@ -1,19 +1,30 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
+import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/presentation/list/manager.dart';
+import 'package:quickgui/features/machines/presentation/shared/pool_manager_dialog.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_tags_providers.dart';
+import 'package:quickgui/features/machines/domain/vm_lock.dart';
+import 'package:quickgui/features/notifications/providers/notification_providers.dart';
+import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/shared/providers/secret_store_provider.dart';
 import 'package:quickgui/shared/widgets/disabled_reason.dart';
 
+import '../support/fakes/fake_file_picker.dart';
 import '../support/fakes/fake_host_probe.dart';
 import '../support/fakes/fake_preferences_repository.dart';
 import '../support/fakes/fake_virtualization_backend.dart';
@@ -86,8 +97,13 @@ void main() {
     directory.deleteSync(recursive: true);
   });
 
-  Future<ManagerScreen> open(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1600, 1600);
+  Future<ManagerScreen> open(
+    WidgetTester tester, {
+    Size size = const Size(1600, 1600),
+    SecretStore? secrets,
+    String listedVm = 'linux-test',
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -97,13 +113,14 @@ void main() {
           hostProbeProvider.overrideWithValue(host),
           preferencesRepositoryProvider.overrideWithValue(preferences),
           osIconsProvider.overrideWithValue({}),
+          if (secrets != null) secretStoreProvider.overrideWithValue(secrets),
         ],
         child: testApp(home: const Manager()),
       ),
     );
     await tester.pumpAndSettle();
     // The name appears both in the row and in the details pane header.
-    expect(find.text('linux-test'), findsWidgets);
+    expect(find.text(listedVm), findsWidgets);
     expect(find.text('invalid'), findsNothing);
     return ManagerScreen(tester);
   }
@@ -213,6 +230,32 @@ void main() {
     expect(find.text('before-upgrade'), findsOneWidget);
     expect(find.text('Apply'), findsOneWidget);
     expect(find.byTooltip('Delete snapshot'), findsOneWidget);
+  });
+
+  // _editDesc/_policy run backend ops inside try/finally without a
+  // catch — a non-AppFailure (parse error, StateError) propagates out
+  // of activityProvider.run and escapes to the zone unhandled.
+  testWidgets('snapshot description edit surfaces backend exceptions', (
+    tester,
+  ) async {
+    backend.snapshots = [
+      {'id': '1', 'name': 'before-upgrade', 'date': 1700000000},
+    ];
+    final screen = await open(tester);
+    await screen.chooseAction('Snapshots');
+    backend.jsonThrow = StateError('backend blew up');
+    await tester.tap(find.byTooltip('Edit description'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'new notes');
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Save'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Error'), findsWidgets);
   });
 
   testWidgets('snapshot header shows the total memory-state size', (
@@ -368,6 +411,113 @@ void main() {
     expect(backend.actionCalls, isEmpty);
   });
 
+  // STO-04 regression: a backend-known running VM whose conf lives
+  // outside every declared pool resolves targetPool to the working
+  // directory — the destination dropdown must keep it as an extra
+  // item or the initialValue is not among items and asserts.
+  testWidgets('Clone keeps a non-pool target dir selectable', (tester) async {
+    final poolA = Directory.systemTemp.createTempSync('qg-pool-a-');
+    final poolB = Directory.systemTemp.createTempSync('qg-pool-b-');
+    addTearDown(() {
+      poolA.deleteSync(recursive: true);
+      poolB.deleteSync(recursive: true);
+    });
+    // Primary pool is NOT the cwd — the conf sits outside every
+    // scanned root → confPath == null → targetPool = working dir.
+    host.dir = poolA.path;
+    preferences.store[prefExtraLibraryDirs] = '["${poolB.path}"]';
+    backend.states['linux-test'] = {'state': 'running'};
+    final screen = await open(tester);
+    tester.takeException(); // conf-less rows overflow — unrelated layout noise
+    await screen.chooseAction('Clone');
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(DropdownMenuItem<String>, directory.path),
+      findsOneWidget,
+    );
+  });
+
+  // Same conf-less running VM as the Clone test: the actions menu
+  // dereferences _vmConfFiles[currentVm]! eagerly when the tomlConfig
+  // capability is on — a VM the backend knows but no pool contains
+  // must not crash the menu build.
+  testWidgets('conf-less VM opens its actions menu with tomlConfig on', (
+    tester,
+  ) async {
+    backend.capabilities = {
+      'capabilities': {'structuredStatus': true, 'tomlConfig': true},
+    };
+    final poolA = Directory.systemTemp.createTempSync('qg-pool-a-');
+    addTearDown(() {
+      poolA.deleteSync(recursive: true);
+    });
+    host.dir = poolA.path;
+    preferences.store[prefExtraLibraryDirs] = '[]';
+    backend.states['linux-test'] = {'state': 'running'};
+    final screen = await open(tester);
+    tester.takeException(); // conf-less rows overflow — unrelated layout noise
+    await tester.tap(find.byTooltip('More actions').first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // The menu actually opened (Clone is a guaranteed item).
+    expect(find.widgetWithText(MenuItemButton, 'Clone'), findsWidgets);
+    expect(find.byTooltip('More actions'), findsWidgets);
+    expect(screen, isNotNull);
+  });
+
+  // STO-04 follow-up: a declared pool that exists but cannot be listed
+  // (permissions, stale mount) must not poison the whole refresh —
+  // existsSync passes but listSync throws, killing the scan mid-loop
+  // and leaving the list empty.
+  testWidgets('an unreadable extra pool does not hide the primary library', (
+    tester,
+  ) async {
+    final badPool = Directory.systemTemp.createTempSync('qg-pool-ro-');
+    addTearDown(() {
+      Process.runSync('chmod', ['755', badPool.path]);
+      if (badPool.existsSync()) badPool.deleteSync(recursive: true);
+    });
+    Process.runSync('chmod', ['000', badPool.path]);
+    preferences.store[prefExtraLibraryDirs] = '["${badPool.path}"]';
+    await open(tester); // asserts linux-test is listed
+    expect(tester.takeException(), isNull);
+    // The refresh banner must not carry the pool failure either.
+    expect(find.textContaining('PathNotFound'), findsNothing);
+    expect(find.textContaining('Permission denied'), findsNothing);
+  });
+
+  // STO-04: removing a pool whose directory cannot be listed must not
+  // throw — an unreadable pool may still hold machines, so the explicit
+  // confirmation still applies.
+  testWidgets('removing an unreadable pool asks instead of throwing', (
+    tester,
+  ) async {
+    final badPool = Directory.systemTemp.createTempSync('qg-pool-rm-');
+    addTearDown(() {
+      Process.runSync('chmod', ['755', badPool.path]);
+      if (badPool.existsSync()) badPool.deleteSync(recursive: true);
+    });
+    Process.runSync('chmod', ['000', badPool.path]);
+    preferences.store[prefExtraLibraryDirs] = '["${badPool.path}"]';
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backendProvider.overrideWithValue(backend),
+          hostProbeProvider.overrideWithValue(host),
+          preferencesRepositoryProvider.overrideWithValue(preferences),
+          osIconsProvider.overrideWithValue({}),
+        ],
+        child: testApp(home: const PoolManagerDialog()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove pool from the library'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Remove pool?'), findsOneWidget);
+    expect(find.textContaining('cannot be read'), findsOneWidget);
+  });
+
   // RESIZE-03: growth beyond the host's free space cannot complete —
   // the action is blocked rather than merely warned about.
   testWidgets('Resize blocks growth beyond host free space', (tester) async {
@@ -376,6 +526,28 @@ void main() {
     await screen.chooseAction('Resize disk');
     await tester.enterText(find.byType(TextField).last, '200G');
     await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Resize').last,
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(backend.actionCalls, isEmpty);
+  });
+
+  testWidgets('Resize survives an astronomically large typed size', (
+    tester,
+  ) async {
+    // \d+ is unbounded — a pasted 400-digit value parses to
+    // double.infinity and Infinity.round() throws; the field must
+    // report "enter a size" instead of crashing in build.
+    final screen = await open(tester);
+    await screen.chooseAction('Resize disk');
+    await tester.enterText(find.byType(TextField).last, '${'9' * 400}G');
+    await tester.pump();
+    expect(tester.takeException(), isNull);
     expect(
       tester
           .widget<FilledButton>(
@@ -452,18 +624,315 @@ void main() {
       final screen = await open(tester);
       await screen.chooseAction('Delete');
       expect(backend.actionCalls, [
-        ['--vm', 'linux-test.conf', '--delete-plan'],
+        [
+          '--vm',
+          '${directory.path}${Platform.pathSeparator}linux-test.conf',
+          '--delete-plan',
+        ],
       ]);
       expect(File('linux-test.conf').existsSync(), isTrue);
       await screen.confirm(label);
       expect(backend.actionCalls, [
-        ['--vm', 'linux-test.conf', '--delete-plan'],
+        [
+          '--vm',
+          '${directory.path}${Platform.pathSeparator}linux-test.conf',
+          '--delete-plan',
+        ],
         if (flag != null)
-          ['--vm', 'linux-test.conf', flag, '--plan-id', 'plan-1'],
+          [
+            '--vm',
+            '${directory.path}${Platform.pathSeparator}linux-test.conf',
+            flag,
+            '--plan-id',
+            'plan-1',
+          ],
       ]);
       expect(File('linux-test.conf').existsSync(), isTrue);
     });
   }
+
+  // STO-04: `--vm name.conf` resolves against the primary working
+  // directory only — a pooled VM's delete must carry its pool conf
+  // path or quickemu looks for (and could delete) a homonymous conf
+  // in the primary pool instead.
+  testWidgets('delete targets the pooled conf path, not the bare name', (
+    tester,
+  ) async {
+    final extra = Directory.systemTemp.createTempSync('qg-pool-del-');
+    addTearDown(() {
+      extra.deleteSync(recursive: true);
+    });
+    File('${extra.path}/pooled-vm.conf')
+        .writeAsStringSync('guest_os="linux"\n');
+    Directory('${extra.path}/pooled-vm').createSync();
+    // Only the pooled VM exists — the primary fixture conf goes away.
+    File('${directory.path}/linux-test.conf').deleteSync();
+    backend
+      ..vms = ['pooled-vm']
+      ..states = {
+        'pooled-vm': {'state': 'stopped'},
+      }
+      ..jsonResponses['delete-plan'] = {
+        'files': ['pooled-vm.conf'],
+        'planId': 'plan-9',
+      }
+      ..jsonResponses['delete-vm'] = {};
+    preferences.store[prefExtraLibraryDirs] = '["${extra.path}"]';
+    final screen = await open(tester, listedVm: 'pooled-vm');
+    await screen.chooseAction('Delete');
+    final conf = '${extra.path}/pooled-vm.conf';
+    expect(backend.actionCalls, [
+      ['--vm', conf, '--delete-plan'],
+    ]);
+    await screen.confirm('Delete whole VM');
+    expect(backend.actionCalls, [
+      ['--vm', conf, '--delete-plan'],
+      ['--vm', conf, '--delete-vm', '--plan-id', 'plan-9'],
+    ]);
+  });
+
+  testWidgets('deleting a VM scrubs its per-vm preference keys', (
+    tester,
+  ) async {
+    backend
+      ..jsonResponses['delete-plan'] = {
+        'files': ['linux-test.conf'],
+        'planId': 'plan-1',
+      }
+      ..jsonResponses['delete-vm'] = {};
+    preferences.store.addAll({
+      'sshUser_linux-test': 'alice',
+      'sshTarget_linux-test': 'vm:2222',
+      'sshIdentity_linux-test': '~/.ssh/id_ed25519',
+      // Unlocking leaves the empty remnant key behind — still an orphan
+      // worth scrubbing on delete.
+      'vmlock.linux-test': '',
+      prefVmTags: jsonEncode({
+        'linux-test': ['prod', 'collection:work'],
+        'other-vm': ['dev'],
+      }),
+      prefVmGuestSchedules: jsonEncode({
+        'linux-test': [
+          {'command': 'df -h'},
+        ],
+        'other-vm': [
+          {'command': 'uptime'},
+        ],
+      }),
+      prefVmNotifications: jsonEncode({
+        'enabled': true,
+        'kinds': <String, bool>{},
+        'mutedVms': ['linux-test', 'other-vm'],
+        'mutedUntilMs': 0,
+      }),
+    });
+    final screen = await open(tester, secrets: _RecordingSecretStore());
+    // Force the lazy settings notifier to load the seeded pref before
+    // the delete — setVmMuted must not race its initial _load.
+    ProviderScope.containerOf(tester.element(find.byType(Manager)))
+        .read(notificationSettingsProvider);
+    await tester.pumpAndSettle();
+    await screen.chooseAction('Delete');
+    await screen.confirm('Delete whole VM');
+    expect(backend.actionCalls, [
+      [
+        '--vm',
+        '${directory.path}${Platform.pathSeparator}linux-test.conf',
+        '--delete-plan',
+      ],
+      [
+        '--vm',
+        '${directory.path}${Platform.pathSeparator}linux-test.conf',
+        '--delete-vm',
+        '--plan-id',
+        'plan-1',
+      ],
+    ]);
+    expect(
+      preferences.store.keys.where((k) => k.contains('linux-test')),
+      isEmpty,
+    );
+    final tags = jsonDecode(preferences.store[prefVmTags]! as String) as Map;
+    expect(tags.containsKey('linux-test'), isFalse);
+    expect(tags['other-vm'], ['dev']);
+    final schedules =
+        jsonDecode(preferences.store[prefVmGuestSchedules]! as String) as Map;
+    expect(schedules.containsKey('linux-test'), isFalse);
+    expect(schedules['other-vm'], isNotEmpty);
+    final muted =
+        jsonDecode(
+              preferences.store[prefVmNotifications]! as String,
+            )['mutedVms']
+            as List;
+    expect(muted, isNot(contains('linux-test')));
+    expect(muted, contains('other-vm'));
+  });
+
+  testWidgets('deleting a VM scrubs its side files and keyring entry', (
+    tester,
+  ) async {
+    backend
+      ..jsonResponses['delete-plan'] = {
+        'files': ['linux-test.conf'],
+        'planId': 'plan-1',
+      }
+      ..jsonResponses['delete-vm'] = {};
+    final secrets = _RecordingSecretStore();
+    final thumbs = Directory('${directory.path}/.thumbnails')..createSync();
+    File('${thumbs.path}/linux-test.ppm').writeAsStringSync('p');
+    File('${thumbs.path}/linux-test.custom.png').writeAsStringSync('c');
+    File('${thumbs.path}/linux-test.metrics.jsonl').writeAsStringSync('m');
+    File('${thumbs.path}/other-vm.ppm').writeAsStringSync('o');
+    File('${directory.path}/.ssh-askpass-linux-test.sh')
+        .writeAsStringSync('#!/bin/sh\n');
+    File('${directory.path}/.ssh-askpass-other-vm.sh')
+        .writeAsStringSync('#!/bin/sh\n');
+    final screen = await open(tester, secrets: secrets);
+    await screen.chooseAction('Delete');
+    await screen.confirm('Delete whole VM');
+    expect(File('${thumbs.path}/linux-test.ppm').existsSync(), isFalse);
+    expect(File('${thumbs.path}/linux-test.custom.png').existsSync(), isFalse);
+    expect(
+      File('${thumbs.path}/linux-test.metrics.jsonl').existsSync(),
+      isFalse,
+    );
+    expect(
+      File('${directory.path}/.ssh-askpass-linux-test.sh').existsSync(),
+      isFalse,
+    );
+    // The stored SSH password must not linger in the keyring either.
+    expect(secrets.cleared, [SecretStore.sshAttrs('linux-test')]);
+    // Another VM's artifacts must survive.
+    expect(File('${thumbs.path}/other-vm.ppm').existsSync(), isTrue);
+    expect(
+      File('${directory.path}/.ssh-askpass-other-vm.sh').existsSync(),
+      isTrue,
+    );
+  });
+
+  testWidgets('renaming a VM migrates its per-VM state', (tester) async {
+    preferences.store.addAll({
+      'sshUser_linux-test': 'alice',
+      'sshIdentity_linux-test': '~/.ssh/id_ed25519',
+      'vmlock.linux-test': '',
+      prefVmTags: jsonEncode({
+        'linux-test': ['prod'],
+        'other-vm': ['dev'],
+      }),
+      prefVmGuestSchedules: jsonEncode({
+        'linux-test': [
+          {'command': 'df -h'},
+        ],
+      }),
+      prefVmNotifications: jsonEncode({
+        'enabled': true,
+        'kinds': <String, bool>{},
+        'mutedVms': ['linux-test'],
+        'mutedUntilMs': 0,
+      }),
+    });
+    final thumbs = Directory('${directory.path}/.thumbnails')..createSync();
+    File('${thumbs.path}/linux-test.ppm').writeAsStringSync('p');
+    File('${directory.path}/.ssh-askpass-linux-test.sh')
+        .writeAsStringSync('#!/bin/sh\n');
+    final secrets = _RecordingSecretStore();
+    await secrets.storeEntry('x', SecretStore.sshAttrs('linux-test'), 's3cret');
+    final screen = await open(tester, secrets: secrets);
+    ProviderScope.containerOf(tester.element(find.byType(Manager)))
+        .read(notificationSettingsProvider);
+    await tester.pumpAndSettle();
+    await screen.chooseAction('Move / Rename');
+    await tester.enterText(find.byType(TextField).last, 'linux-renamed');
+    await tester.pump();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    expect(backend.moveCalls, ['rename:linux-renamed']);
+    // The renamed VM keeps its state under the new name.
+    expect(preferences.store['sshUser_linux-renamed'], 'alice');
+    expect(preferences.store['sshIdentity_linux-renamed'], isNotNull);
+    expect(preferences.store['vmlock.linux-renamed'], isNotNull);
+    final tags = jsonDecode(preferences.store[prefVmTags]! as String) as Map;
+    expect(tags['linux-renamed'], ['prod']);
+    expect(tags.containsKey('linux-test'), isFalse);
+    final schedules =
+        jsonDecode(preferences.store[prefVmGuestSchedules]! as String) as Map;
+    expect(schedules.containsKey('linux-renamed'), isTrue);
+    expect(schedules.containsKey('linux-test'), isFalse);
+    final muted =
+        jsonDecode(
+              preferences.store[prefVmNotifications]! as String,
+            )['mutedVms']
+            as List;
+    expect(muted, contains('linux-renamed'));
+    expect(muted, isNot(contains('linux-test')));
+    // Side files and the keyring entry follow too.
+    expect(File('${thumbs.path}/linux-renamed.ppm').existsSync(), isTrue);
+    expect(File('${thumbs.path}/linux-test.ppm').existsSync(), isFalse);
+    expect(
+      File('${directory.path}/.ssh-askpass-linux-renamed.sh').existsSync(),
+      isTrue,
+    );
+    expect(
+      await secrets.lookupEntry(SecretStore.sshAttrs('linux-renamed')),
+      's3cret',
+    );
+    expect(secrets.cleared, [SecretStore.sshAttrs('linux-test')]);
+  });
+
+  testWidgets('unlocking a VM removes the lock key entirely', (tester) async {
+    preferences.store[VmLock.keyFor('linux-test')] = VmLock.hash('1234');
+    final screen = await open(tester);
+    await screen.chooseAction('Unlock (PIN)');
+    await tester.enterText(find.byType(TextFormField), '1234');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    // An empty-string remnant is an orphan; unlock must remove the key.
+    expect(preferences.store.containsKey('vmlock.linux-test'), isFalse);
+  });
+
+  testWidgets('delete-disk keeps the per-vm preference keys', (tester) async {
+    backend
+      ..jsonResponses['delete-plan'] = {
+        'files': ['linux-test.conf'],
+        'planId': 'plan-1',
+      }
+      ..jsonResponses['delete-disk'] = {};
+    preferences.store['sshUser_linux-test'] = 'alice';
+    final screen = await open(tester);
+    await screen.chooseAction('Delete');
+    await screen.confirm('Delete disk image');
+    expect(preferences.store['sshUser_linux-test'], 'alice');
+  });
+
+  testWidgets('a due schedule runs guestExec against the pool conf path', (
+    tester,
+  ) async {
+    // The scheduler built the conf as '<vm>.conf' — a relative path
+    // resolved against the process cwd, never the pool dir — so every
+    // scheduled command failed silently inside tick's catch {} while
+    // lastRun still updated. It must pass the same _confOf path the
+    // rest of the manager uses.
+    backend.states['linux-test'] = {'state': 'running'};
+    backend.guestExecResult = {'exitCode': 0, 'exited': true};
+    preferences.store[prefVmGuestSchedules] = jsonEncode({
+      'linux-test': [
+        {'cmd': 'df -h', 'min': 1, 'on': true},
+      ],
+    });
+    await open(tester);
+    await tester.pumpAndSettle();
+    // Advance fake time so the async tick→_load→exec chain resolves.
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(backend.guestExecCalls, isNotEmpty);
+    expect(
+      backend.guestExecCalls.single.$1,
+      '${directory.path}/linux-test.conf',
+    );
+    // The backend re-joins argv under --shell, so the split(' ')
+    // round-trips to `df -h` inside the guest's /bin/sh -c.
+    expect(backend.guestExecCalls.single.$2, ['df', '-h']);
+  });
 
   testWidgets(
     'start passes display from configuration instead of host toggle',
@@ -475,7 +944,12 @@ void main() {
       await tester.tap(find.byIcon(Icons.play_arrow_outlined));
       await tester.pumpAndSettle();
       expect(backend.actionCalls, [
-        ['--vm', 'linux-test.conf', '--display', 'sdl'],
+        [
+          '--vm',
+          '${directory.path}${Platform.pathSeparator}linux-test.conf',
+          '--display',
+          'sdl',
+        ],
       ]);
       // Row start icon + details pane Start button.
       expect(find.byIcon(Icons.play_circle_filled), findsWidgets);
@@ -588,6 +1062,29 @@ void main() {
     expect(backend.jsonCalls.any((args) => args.first == 'kill'), isTrue);
   });
 
+  // _forceStopVm parses `quickemu --version` — an unreachable backend
+  // yields '' and Version.parse throws FormatException, so the kill
+  // path never ran and the error escaped unhandled.
+  testWidgets('force stop falls back when the version is unparseable', (
+    tester,
+  ) async {
+    backend
+      ..backendVersion = ''
+      ..jsonResponses['kill'] = {}
+      ..states = {
+        'linux-test': {'state': 'running'},
+      };
+    await open(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.stop_circle));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Force stop'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byIcon(Icons.play_circle_filled), findsNothing);
+  });
+
   testWidgets('action with output opens the quickemu output dialog', (
     tester,
   ) async {
@@ -638,6 +1135,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a stale ssh detection cannot crash after ports change', (
+    tester,
+  ) async {
+    // _sshVms is only mutated by the SSH probe — which runs solely when
+    // the parsed .ports still advertises ssh. If the ports file loses
+    // its ssh line the probe never runs again and the entry goes
+    // stale; the cached VmInfo keeps the last port so the button still
+    // opens the dialog — it must never throw.
+    host
+      ..terminal = 'xterm'
+      ..sshPorts = {2222};
+    backend.states = {
+      'linux-test': {'state': 'running'},
+    };
+    Directory('linux-test').createSync();
+    File('linux-test/linux-test.ports').writeAsStringSync('ssh,2222\n');
+    await open(tester);
+    // Let the probe mark the VM ssh-capable.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    // Ports lose the ssh line; keep spice so the connect tile renders.
+    File('linux-test/linux-test.ports').writeAsStringSync('spice,5900\n');
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Connect with SSH'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('app lifecycle pause and resume keeps the list stable', (
     tester,
   ) async {
@@ -668,7 +1194,9 @@ void main() {
     final screen = await open(tester);
     await screen.chooseAction('Open VM folder');
     await tester.pump();
-    expect(backend.folderCalls, ['linux-test']);
+    expect(backend.folderCalls, [
+      '${directory.path}${Platform.pathSeparator}linux-test',
+    ]);
     expect(tester.takeException(), isNull);
   });
 
@@ -678,7 +1206,9 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 60));
     }
-    expect(backend.exportCalls, ['linux-test']);
+    expect(backend.exportCalls, [
+      '${directory.path}${Platform.pathSeparator}linux-test',
+    ]);
     expect(tester.takeException(), isNull);
   });
 
@@ -785,7 +1315,11 @@ void main() {
     final userChip = tester.widget<Chip>(
       find.ancestor(of: find.text('work'), matching: find.byType(Chip)),
     );
-    expect(userChip.avatar, isA<CircleAvatar>());
+    expect(userChip.avatar, isA<Container>());
+    expect(
+      (userChip.avatar! as Container).decoration,
+      isA<BoxDecoration>().having((d) => d.shape, 'shape', BoxShape.circle),
+    );
     final catalogChip = tester.widget<Chip>(
       find.ancestor(of: find.text('gnome'), matching: find.byType(Chip)).first,
     );
@@ -797,7 +1331,11 @@ void main() {
       find.widgetWithText(FilterChip, 'work'),
     );
     expect(workFilter.tooltip, 'Your tag — editable via Edit tags');
-    expect(workFilter.avatar, isA<CircleAvatar>());
+    expect(workFilter.avatar, isA<Container>());
+    expect(
+      (workFilter.avatar! as Container).decoration,
+      isA<BoxDecoration>().having((d) => d.shape, 'shape', BoxShape.circle),
+    );
     final gnomeFilter = tester.widget<FilterChip>(
       find.widgetWithText(FilterChip, 'gnome'),
     );
@@ -825,4 +1363,309 @@ void main() {
     ]);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a failing thumbnail copy cannot leak to the zone', (
+    tester,
+  ) async {
+    // The picker hands back a path that vanished before the copy —
+    // copySync throws FileSystemException. The menu discards the
+    // action future, so an unguarded dispatch escapes to the zone.
+    final prior = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = FakeFilePicker()
+      ..files = [FakePlatformFile('${directory.path}/gone-src.png')];
+    addTearDown(() => FilePickerPlatform.instance = prior);
+    final screen = await open(tester);
+    await screen.chooseAction('Custom thumbnail…');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an oversized thumbnail pick is rejected, not copied', (
+    tester,
+  ) async {
+    // A binary renamed to .png passes the extension filter — the
+    // copy and every per-row readAsBytes would be unbounded without
+    // a size cap. Sparse truncate avoids writing 33 MB in the test.
+    final big = File('${directory.path}/big.png');
+    final raf = big.openSync(mode: FileMode.write);
+    raf.truncateSync(33 * 1024 * 1024);
+    raf.closeSync();
+    final prior = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = FakeFilePicker()
+      ..files = [FakePlatformFile(big.path)];
+    addTearDown(() => FilePickerPlatform.instance = prior);
+    final screen = await open(tester);
+    await screen.chooseAction('Custom thumbnail…');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final thumbs = Directory('${directory.path}/.thumbnails');
+    final customs = thumbs.existsSync()
+        ? thumbs
+              .listSync()
+              .where((e) => e.path.contains('linux-test.custom.'))
+              .toList()
+        : const <FileSystemEntity>[];
+    expect(customs, isEmpty);
+  });
+
+  testWidgets('unmounting mid-delete-collection cannot call setState', (
+    tester,
+  ) async {
+    // 'linux-test' tagged under collection 'lab' so the group header
+    // renders with its actions menu.
+    preferences.store[prefVmTags] = jsonEncode({
+      'linux-test': ['lab:linux-test'],
+    });
+    await open(tester);
+    expect(find.text('lab'), findsWidgets);
+    await tester.tap(find.byTooltip('Group actions').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete collection').last);
+    await tester.pumpAndSettle();
+    // Park the prefs write mid-flight so the async delete spans the
+    // unmount below — the state object must not touch setState.
+    preferences.setGate = Completer<void>();
+    await tester.tap(find.text('Delete').last);
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    preferences.setGate!.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  // initState fires _detectSpice/_getTerminalEmulator/_setNewVmName
+  // unawaited — a throwing probe used to escape to the zone as an
+  // unhandled async error while the page kept polling.
+  testWidgets('a throwing host probe on startup does not escape the zone', (
+    tester,
+  ) async {
+    host = _ThrowingProbe()..dir = directory.path;
+    await open(tester);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  // _GuestAgentDialog._power had no catch — an AppFailure from
+  // guestPower escaped the discarded onPressed future as an unhandled
+  // async error and the dialog showed nothing.
+  testWidgets('guest power failure shows the error in the dialog', (
+    tester,
+  ) async {
+    backend = _ThrowingGuestPowerBackend()
+      ..vms = ['linux-test']
+      ..capabilities = {
+        'capabilities': {'structuredStatus': true},
+      }
+      ..states = {
+        'linux-test': {'state': 'running'},
+      };
+    final screen = await open(tester);
+    await screen.chooseAction('Guest agent…');
+    await tester.tap(find.text('Shutdown'));
+    await tester.pumpAndSettle();
+    await screen.confirm('Confirm');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('agent gone'), findsOneWidget);
+  });
+
+  testWidgets('long-press on a VM row starts the drag, not the tag editor', (
+    tester,
+  ) async {
+    // The ungroup zone only mounts while a drag is in flight AND a
+    // collection exists — seed 'lab' holding linux-test.
+    preferences.store[prefVmCollections] = jsonEncode(['lab']);
+    preferences.store[prefVmTags] = jsonEncode({
+      'linux-test': ['lab:linux-test'],
+    });
+    await open(tester);
+    // 'linux-test' renders both in the row and the details pane —
+    // scope to the keyed row wrapper so the gesture lands on the
+    // draggable, not a details-pane tile.
+    final row = find.descendant(
+      of: find.byKey(const ValueKey('vm-linux-test')),
+      matching: find.byType(ListTile),
+    );
+    final gesture = await tester.startGesture(tester.getCenter(row));
+    await tester.pump(const Duration(milliseconds: 600));
+    final zone = find.text('Drop here to ungroup');
+    expect(zone, findsOneWidget);
+    expect(find.text('Edit tags'), findsNothing);
+    // Complete the drop: membership tag is stripped, the 'lab'
+    // header disappears and the row rejoins the flat list.
+    await tester.ensureVisible(zone);
+    await gesture.moveTo(tester.getCenter(zone));
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    // 'lab' stays declared (empty collections still render a header)
+    // — the membership tag is what must be stripped.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(Manager)),
+    );
+    expect(
+      container.read(vmTagsProvider.notifier).tagsFor('linux-test'),
+      isNot(contains('lab:linux-test')),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  // _GuestFilesDialog._write returned on every failure path without
+  // clearing _busy — a denied mkdir left the spinner up and every
+  // control disabled until the dialog was closed.
+  testWidgets('guest files: a failed write unsticks the busy state', (
+    tester,
+  ) async {
+    backend.states['linux-test'] = {'state': 'running'};
+    // ls and mkdir share the fake's static result — exitCode != 0
+    // exercises _write's failure branch.
+    backend.guestExecResult = {'exitCode': 1, 'stderr': 'denied'};
+    final screen = await open(tester);
+    await screen.chooseAction('Guest files…');
+    await tester.tap(find.byTooltip('Read-only — enable write mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New folder'));
+    await tester.pumpAndSettle();
+    final nameDialog = find.byType(AlertDialog).last;
+    await tester.enterText(
+      find.descendant(of: nameDialog, matching: find.byType(TextField)),
+      'testdir',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: nameDialog, matching: find.text('Create')),
+    );
+    // The failed write leaves the busy spinner animating — pump fixed
+    // frames instead of pumpAndSettle, which would never settle.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // _busy must be cleared: no spinner inside the dialog and the
+    // write-mode row's buttons are enabled again.
+    final dialog = find.byType(AlertDialog).last;
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<TextButton>(
+            find.descendant(
+              of: dialog,
+              matching: find.widgetWithText(TextButton, 'New folder'),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  // `ls -1AF` appends classify indicators to every non-directory
+  // entry ('tool*' executable, 'link@' symlink, 'pipe|' fifo). The
+  // browser only understands the '/' dir marker, so the indicator
+  // stayed in the path — pull/rename/delete on those entries all
+  // targeted a phantom 'name*' that does not exist in the guest.
+  // `-p` marks directories and nothing else (POSIX + busybox).
+  testWidgets('guest files: listing requests dir-only markers (-p)', (
+    tester,
+  ) async {
+    backend.states['linux-test'] = {'state': 'running'};
+    // What `ls -1Ap` actually emits: bare names, '/' on dirs only.
+    backend.guestExecResult = {
+      'exitCode': 0,
+      'stdout': 'tool\nplain.txt\nadir/\n',
+      'stderr': '',
+    };
+    final screen = await open(tester);
+    await screen.chooseAction('Guest files…');
+    await tester.pumpAndSettle();
+
+    final listCall = backend.guestExecCalls.firstWhere(
+      (c) => c.$2.contains('ls'),
+    );
+    expect(listCall.$2, contains('-1Ap'));
+    expect(listCall.$2, isNot(contains('-1AF')));
+
+    // End-to-end on the new output shape: deleting 'tool' must aim
+    // rm -rf at '/tool', never a suffixed phantom path.
+    await tester.tap(find.byTooltip('Read-only — enable write mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable'));
+    await tester.pumpAndSettle();
+    expect(find.text('New folder'), findsOneWidget);
+    final tile = find.ancestor(
+      of: find.text('tool'),
+      matching: find.byType(ListTile),
+    );
+    await tester.tap(
+      find.descendant(
+        of: tile,
+        matching: find.byWidgetPredicate((w) => w is PopupMenuButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    await screen.confirm('Delete');
+    // _write refreshes the listing afterwards — find the rm call
+    // itself rather than the last one.
+    expect(
+      backend.guestExecCalls.map((c) => c.$2),
+      anyElement(equals(['rm', '-rf', '/tool'])),
+    );
+  });
+}
+
+/// hasTool that throws — exercises the startup probe path where a
+/// missing/broken `which` would otherwise escape the zone.
+class _ThrowingProbe extends FakeHostProbe {
+  @override
+  Future<bool> hasTool(String name) => throw StateError('probe gone');
+}
+
+/// guestPower that throws an AppFailure — exercises the dialog's
+/// failure path instead of the happy ProcResult.
+class _ThrowingGuestPowerBackend extends FakeVirtualizationBackend {
+  @override
+  Future<ProcResult> guestPower(String confPath, String action) =>
+      throw const AppFailure(
+        AppFailureKind.connection,
+        'agent_gone',
+        'agent gone',
+      );
+}
+
+/// Records `clearEntry` calls and stores entries in memory instead of
+/// touching the real keyring — lets delete/rename scrub assertions run
+/// without a live secret backend.
+class _RecordingSecretStore extends SecretStore {
+  final cleared = <List<String>>[];
+  final stored = <String, String>{};
+
+  String _keyOf(List<String> attrs) => attrs.join('|');
+
+  @override
+  Future<String?> lookupEntry(List<String> attrs) async =>
+      stored[_keyOf(attrs)];
+
+  @override
+  Future<bool> storeEntry(
+    String label,
+    List<String> attrs,
+    String secret,
+  ) async {
+    stored[_keyOf(attrs)] = secret;
+    return true;
+  }
+
+  @override
+  Future<void> clearEntry(List<String> attrs) async {
+    cleared.add(attrs);
+    stored.remove(_keyOf(attrs));
+  }
 }

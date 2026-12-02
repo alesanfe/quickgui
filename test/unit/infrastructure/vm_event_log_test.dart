@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -125,6 +126,36 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(received, hasLength(2));
       expect(received.last.seq, 2);
+    });
+
+    test('invalid utf-8 bytes do not corrupt the resume offset', () async {
+      // allowMalformed decodes 0xFF to U+FFFD (3 bytes) — a cursor
+      // computed by re-encoding lines overshoots the real bytes and
+      // the next drain starts mid-line, losing the appended event.
+      await journal.writeAsBytes([
+        ...utf8.encode('${ev(1, 'vm.started')}\n'),
+        ...utf8.encode('corrupt '),
+        0xFF,
+        ...utf8.encode(' tail\n'),
+        ...utf8.encode('${ev(2, 'vm.paused')}\n'),
+      ]);
+      final received = <VmEvent>[];
+      final sub = VmEventLog(journal.path).watch().listen(received.add);
+      addTearDown(sub.cancel);
+      // Wait until the replay has delivered both events.
+      for (var i = 0; i < 40 && received.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(received.map((e) => e.seq), containsAllInOrder([1, 2]));
+
+      await journal.writeAsString(
+        '${ev(3, 'vm.resumed')}\n',
+        mode: FileMode.append,
+      );
+      for (var i = 0; i < 40 && !received.any((e) => e.seq == 3); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(received.map((e) => e.seq), contains(3));
     });
   });
 }

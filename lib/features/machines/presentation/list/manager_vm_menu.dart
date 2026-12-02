@@ -37,19 +37,31 @@ extension on _ManagerState {
     // Never act on the state captured when the menu was rendered:
     // revalidate the conf and, for state-dependent actions, the live
     // state (QGUI-X-004 / QGUI-MENU-103).
-    if (!await _revalidateVm(
-          currentVm,
-          stateSensitive: _stateDependentChoices.contains(choice),
-        ) ||
-        !mounted) {
-      return;
+    try {
+      if (!await _revalidateVm(
+            currentVm,
+            stateSensitive: _stateDependentChoices.contains(choice),
+          ) ||
+          !mounted) {
+        return;
+      }
+      // SEC-04: app-level PIN gate — lock/unlock manage their own
+      // verification, every other action requires an unlocked VM.
+      if (choice != 'lock' && choice != 'unlock') {
+        final unlocked = await _ensureUnlocked(currentVm);
+        if (!unlocked || !mounted) return;
+      }
+      await _dispatchMenuAction(currentVm, choice);
+    } catch (_) {
+      // The menu discards the future returned to onSelected — a
+      // throwing action would otherwise escape to the zone as an
+      // unhandled async error.
     }
-    // SEC-04: app-level PIN gate — lock/unlock manage their own
-    // verification, every other action requires an unlocked VM.
-    if (choice != 'lock' && choice != 'unlock') {
-      final unlocked = await _ensureUnlocked(currentVm);
-      if (!unlocked || !mounted) return;
-    }
+  }
+
+  /// Dispatch body for [_vmMenuAction] — kept separate so the caller
+  /// can guard every case at once.
+  Future<void> _dispatchMenuAction(String currentVm, String choice) async {
     switch (choice) {
       case 'migrate-toml':
         _migrateToToml(currentVm);
@@ -62,6 +74,22 @@ extension on _ManagerState {
             vm: currentVm,
             confPath: _confOf(currentVm),
             onChanged: _getVms,
+            onMoved: (dir) => unawaited(
+              _migrateVmState(
+                currentVm,
+                _confOf(currentVm),
+                currentVm,
+                path.join(dir, '$currentVm.conf'),
+              ),
+            ),
+            onRenamed: (name) => unawaited(
+              _migrateVmState(
+                currentVm,
+                _confOf(currentVm),
+                name,
+                path.join(path.dirname(_confOf(currentVm)), '$name.conf'),
+              ),
+            ),
             pools: pools,
           ),
         );
@@ -110,10 +138,12 @@ extension on _ManagerState {
         await _unlockVm(currentVm);
       case 'folder':
         unawaitedLogged(
-          _backend.openVmFolder(currentVm),
+          _backend.openVmFolder(_vmDir(currentVm)),
           AppLog.vmLifecycle,
           'open folder $currentVm',
         );
+      case 'tags':
+        await _editTags([currentVm]);
       case 'snapshot':
         // Same surface as the details pane: the full
         // snapshots view (tree, sizes, live-create options,
@@ -322,6 +352,11 @@ extension on _ManagerState {
   /// Conf path for [vm] with the conventional fallback name.
   String _confOf(String vm) => _vmConfFiles[vm] ?? '$vm.conf';
 
+  /// Conf stem (path without `.conf`) for the name-keyed backend calls —
+  /// [StartVm]/[StopVm]/[DeleteVm.plan] append `.conf` themselves, so
+  /// they need the pool-resolved path *minus* the suffix (STO-04).
+  String _vmConfStem(String vm) => path.withoutExtension(_confOf(vm));
+
   /// Absolute conf path — resolves the bare-name fallback against the
   /// primary pool; scanned VMs already carry their pool's absolute
   /// path (STO-04).
@@ -469,551 +504,4 @@ extension on _ManagerState {
   }
 
   /// PopupMenuEntry list for the row's VmActionsMenu.
-  List<PopupMenuEntry<String>> _vmMenuItems(
-    BuildContext context,
-    String currentVm, {
-    required bool active,
-    required VmInfo vmInfo,
-    required String connectInfo,
-    required bool sshy,
-    required Color buttonColor,
-  }) => [
-    ..._vmMenuConfigItems(context, currentVm),
-    const PopupMenuDivider(),
-    ..._vmMenuOpsItems(context, currentVm, active: active),
-    ..._vmMenuHostItems(context, currentVm, active: active),
-    const PopupMenuDivider(),
-    if (_cap('safeDeletePlan'))
-      PopupMenuItem(
-        value: 'delete',
-        child: ListTile(
-          leading: Icon(
-            Icons.delete,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          title: Text(
-            context.t('Delete'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-  ];
-
-  List<PopupMenuEntry<String>> _vmMenuConfigItems(
-    BuildContext context,
-    String currentVm,
-  ) => [
-    PopupMenuItem(
-      value: 'config',
-      child: ListTile(
-        leading: const Icon(Icons.settings),
-        title: Text(context.t('Edit configuration')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'conf-history',
-      child: ListTile(
-        leading: const Icon(Icons.manage_history),
-        title: Text(context.t('Configuration history')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'security',
-      child: ListTile(
-        leading: const Icon(Icons.shield_outlined),
-        title: Text(context.t('Security (Secure Boot · TPM)')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: _lockedVms.contains(currentVm) ? 'unlock' : 'lock',
-      child: ListTile(
-        leading: Icon(
-          _lockedVms.contains(currentVm) ? Icons.lock_open : Icons.lock_outline,
-        ),
-        title: Text(
-          _lockedVms.contains(currentVm)
-              ? context.t('Unlock (PIN)')
-              : context.t('Lock with PIN'),
-        ),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'folder',
-      child: ListTile(
-        leading: const Icon(Icons.folder_open),
-        title: Text(context.t('Open VM folder')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-  ];
-
-  List<PopupMenuEntry<String>> _vmMenuOpsItems(
-    BuildContext context,
-    String currentVm, {
-    required bool active,
-  }) => [
-    if (_cap('snapshots'))
-      PopupMenuItem(
-        value: 'snapshot',
-        child: ListTile(
-          leading: const Icon(Icons.photo_camera),
-          title: Text(context.t('Snapshots')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    PopupMenuItem(
-      value: 'shared',
-      child: ListTile(
-        leading: const Icon(Icons.folder_shared),
-        title: Text(context.t('Shared folder')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'resources',
-      child: ListTile(
-        leading: const Icon(Icons.memory),
-        title: Text(context.t('Resources')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'display',
-      child: ListTile(
-        leading: const Icon(Icons.display_settings),
-        title: Text(context.t('Display viewer')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'bootnet',
-      child: ListTile(
-        leading: const Icon(Icons.lan),
-        title: Text(context.t('Boot & network')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'devices',
-      child: ListTile(
-        leading: const Icon(Icons.developer_board),
-        title: Text(context.t('Devices')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    if (_cap('verifiedArchives'))
-      PopupMenuItem(
-        value: 'verify',
-        child: ListTile(
-          leading: const Icon(Icons.verified),
-          title: Text(context.t('Verify image')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_vmStates[currentVm] == 'paused' || _vmStates[currentVm] == 'suspended')
-      PopupMenuItem(
-        value: 'resume',
-        child: ListTile(
-          leading: const Icon(Icons.play_circle),
-          title: Text(context.t('Resume')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      )
-    else if (active)
-      PopupMenuItem(
-        value: 'pause',
-        child: ListTile(
-          leading: const Icon(Icons.pause),
-          title: Text(context.t('Pause')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      )
-    else
-      // `--resume` errors on a stopped VM ("not running") —
-      // offer the real start path instead.
-      PopupMenuItem(
-        value: 'start',
-        child: ListTile(
-          leading: const Icon(Icons.play_arrow),
-          title: Text(context.t('Start')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active && _cap('screenshot'))
-      PopupMenuItem(
-        value: 'screenshot',
-        child: ListTile(
-          leading: const Icon(Icons.screenshot_monitor),
-          title: Text(context.t('Screenshot')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active && _cap('sendKeys'))
-      PopupMenuItem(
-        value: 'send-keys',
-        child: ListTile(
-          leading: const Icon(Icons.keyboard),
-          title: Text(context.t('Send Ctrl+Alt+Del')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    // NET-06: push the conf's port_forwards into the live slirp
-    // netdev instead of restarting the VM.
-    if (active && _cap('monitorCommands'))
-      PopupMenuItem(
-        value: 'apply-forwards',
-        child: ListTile(
-          leading: const Icon(Icons.input),
-          title: Text(context.t('Apply port forwards')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active && _cap('monitorCommands'))
-      PopupMenuItem(
-        value: 'reset',
-        child: ListTile(
-          leading: const Icon(Icons.restart_alt),
-          title: Text(context.t('Reset')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (!active && _cap('profiles'))
-      PopupMenuItem(
-        value: 'start-profile',
-        child: ListTile(
-          leading: const Icon(Icons.playlist_play),
-          title: Text(context.t('Start with profile')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (!active)
-      PopupMenuItem(
-        value: 'start-offline',
-        child: ListTile(
-          leading: const Icon(Icons.wifi_off),
-          title: Text(context.t('Start offline (no network)')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active)
-      PopupMenuItem(
-        value: 'suspend',
-        child: ListTile(
-          leading: const Icon(Icons.bedtime),
-          title: Text(context.t('Suspend to disk')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active)
-      PopupMenuItem(
-        value: 'suspend-ram',
-        child: ListTile(
-          leading: const Icon(Icons.snooze),
-          title: Text(context.t('Suspend to RAM (guest sleep)')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active)
-      PopupMenuItem(
-        value: 'wake',
-        child: ListTile(
-          leading: const Icon(Icons.alarm),
-          title: Text(context.t('Wake from guest sleep')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    // NET-10: WoL only makes sense stopped — the backend refuses
-    // non-bridge networks and missing macaddr with a clear message.
-    if (!active)
-      PopupMenuItem(
-        value: 'wol',
-        child: ListTile(
-          leading: const Icon(Icons.podcasts),
-          title: Text(context.t('Wake on LAN')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active)
-      PopupMenuItem(
-        value: 'guest-agent',
-        child: ListTile(
-          leading: const Icon(Icons.terminal),
-          title: Text(context.t('Guest agent…')),
-        ),
-      ),
-    if (active)
-      PopupMenuItem(
-        value: 'guest-schedule',
-        child: ListTile(
-          leading: const Icon(Icons.schedule),
-          title: Text(context.t('Scheduled commands…')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active)
-      PopupMenuItem(
-        value: 'guest-files',
-        child: ListTile(
-          leading: const Icon(Icons.folder_open),
-          title: Text(context.t('Guest files…')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (!active)
-      PopupMenuItem(
-        value: 'guest-disk',
-        child: ListTile(
-          leading: const Icon(Icons.folder_off),
-          title: Text(context.t('Browse disk (offline)…')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (active) ...[
-      PopupMenuItem(
-        value: 'serial-console',
-        child: ListTile(
-          leading: const Icon(Icons.cable),
-          title: Text(context.t('Serial console')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-      PopupMenuItem(
-        value: 'monitor-console',
-        child: ListTile(
-          leading: const Icon(Icons.bug_report),
-          title: Text(context.t('Monitor console')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    ],
-  ];
-
-  List<PopupMenuEntry<String>> _vmMenuHostItems(
-    BuildContext context,
-    String currentVm, {
-    required bool active,
-  }) => [
-    PopupMenuItem(
-      value: 'shortcut',
-      child: ListTile(
-        leading: const Icon(Icons.shortcut),
-        title: Text(context.t('Create desktop shortcut')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'remove-shortcut',
-      child: ListTile(
-        leading: const Icon(Icons.shortcut_outlined),
-        title: Text(context.t('Remove desktop shortcut')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    if (!active)
-      PopupMenuItem(
-        value: 'launch-plan',
-        child: ListTile(
-          leading: const Icon(Icons.preview),
-          title: Text(context.t('Preview launch command')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    PopupMenuItem(
-      value: 'doctor',
-      child: ListTile(
-        leading: const Icon(Icons.health_and_safety),
-        title: Text(context.t('Check VM')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    if (_cap('diskOps'))
-      PopupMenuItem(
-        value: 'resize',
-        child: ListTile(
-          leading: const Icon(Icons.expand),
-          title: Text(context.t('Resize disk')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (!active)
-      PopupMenuItem(
-        value: 'template',
-        child: ListTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: Text(
-            _isTemplate(currentVm)
-                ? context.t('Unmark as template')
-                : context.t('Mark as template'),
-          ),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_isTemplate(currentVm) && !active)
-      PopupMenuItem(
-        value: 'from-template',
-        child: ListTile(
-          leading: const Icon(Icons.file_copy_outlined),
-          title: Text(context.t('New VM from template')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_cap('clone') && !active)
-      PopupMenuItem(
-        value: 'clone-lab',
-        child: ListTile(
-          leading: const Icon(Icons.copy_all),
-          title: Text(context.t('Clone lab…')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_cap('clone'))
-      PopupMenuItem(
-        value: 'clone',
-        child: ListTile(
-          leading: const Icon(Icons.content_copy),
-          title: Text(context.t('Clone')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_cap('exportImport'))
-      PopupMenuItem(
-        value: 'export',
-        child: ListTile(
-          leading: const Icon(Icons.archive),
-          title: Text(context.t('Export')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_cap('exportImport'))
-      PopupMenuItem(
-        value: 'ova-export',
-        child: ListTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: Text(context.t('Export as OVA')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_cap('tomlConfig') && !_vmConfFiles[currentVm]!.endsWith('.toml'))
-      PopupMenuItem(
-        value: 'migrate-toml',
-        child: ListTile(
-          leading: const Icon(Icons.transform),
-          title: Text(context.t('Migrate to TOML')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    PopupMenuItem(
-      value: 'move',
-      child: ListTile(
-        leading: const Icon(Icons.drive_file_move),
-        title: Text(context.t('Move / Rename')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    if (_cap('hotplug'))
-      PopupMenuItem(
-        value: 'hotplug',
-        child: ListTile(
-          leading: const Icon(Icons.usb),
-          title: Text(context.t('Hotplug devices')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    if (_cap('verifiedArchives'))
-      PopupMenuItem(
-        value: 'backup',
-        child: ListTile(
-          leading: const Icon(Icons.backup),
-          title: Text(context.t('Backups')),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    PopupMenuItem(
-      value: 'set-thumbnail',
-      child: ListTile(
-        leading: const Icon(Icons.image_outlined),
-        title: Text(context.t('Custom thumbnail…')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'clear-thumbnail',
-      child: ListTile(
-        leading: const Icon(Icons.hide_image_outlined),
-        title: Text(context.t('Reset thumbnail')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'notes',
-      child: ListTile(
-        leading: const Icon(Icons.sticky_note_2_outlined),
-        title: Text(context.t('Notes')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-    PopupMenuItem(
-      value: 'settings',
-      child: ListTile(
-        leading: const Icon(Icons.tune),
-        title: Text(context.t('All settings')),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-      ),
-    ),
-  ];
 }

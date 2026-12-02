@@ -6,6 +6,9 @@ import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 
 import '../../domain/vm_config_value.dart';
 
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/widgets/dispose_on_unmount.dart';
+
 /// Edits one or more `key="value"` entries of a VM .conf file.
 /// [title] names the purpose of the dialog (e.g. 'Resources') so the
 /// user sees a semantic heading instead of the raw .conf filename.
@@ -22,7 +25,15 @@ Future<void> showConfEditDialog(
   Map<String, List<String>>? options,
 }) async {
   final file = File(confPath);
-  final lines = file.existsSync() ? await file.readAsLines() : <String>[];
+  final List<String> lines;
+  try {
+    lines = file.existsSync() ? await file.readAsLines() : <String>[];
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+    return;
+  }
   final controllers = <String, TextEditingController>{};
   for (final key in keys.keys) {
     final re = RegExp('^${RegExp.escape(key)}="(.*)"');
@@ -37,39 +48,39 @@ Future<void> showConfEditDialog(
   final result = await QDialog.show<bool>(
     context,
     title: '$title — $vmName',
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: keys.entries.map((e) {
-        final opts = options?[e.key];
-        final current = controllers[e.key]!.text;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: opts == null
-              ? TextField(
-                  controller: controllers[e.key],
-                  autofocus: e.key == keys.entries.first.key,
-                  decoration: InputDecoration(labelText: e.value),
-                )
-              : DropdownButtonFormField<String>(
-                  autofocus: e.key == keys.entries.first.key,
-                  // Keep the current value as an extra item when it
-                  // is not one of the known options — picking
-                  // opts.first would silently rewrite the .conf on OK.
-                  initialValue: current.isEmpty ? null : current,
-                  decoration: InputDecoration(labelText: e.value),
-                  items: {...opts, if (current.isNotEmpty) current}
-                      .map((o) => DropdownMenuItem(value: o, child: Text(o)))
-                      .toList(),
-                  onChanged: (v) => controllers[e.key]!.text = v ?? '',
-                ),
-        );
-      }).toList(),
+    child: DisposeOnUnmount(
+      onDispose: [for (final c in controllers.values) c.dispose],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: keys.entries.map((e) {
+          final opts = options?[e.key];
+          final current = controllers[e.key]!.text;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: opts == null
+                ? TextField(
+                    controller: controllers[e.key],
+                    autofocus: e.key == keys.entries.first.key,
+                    decoration: InputDecoration(labelText: e.value),
+                  )
+                : DropdownButtonFormField<String>(
+                    autofocus: e.key == keys.entries.first.key,
+                    // Keep the current value as an extra item when it
+                    // is not one of the known options — picking
+                    // opts.first would silently rewrite the .conf on OK.
+                    initialValue: current.isEmpty ? null : current,
+                    decoration: InputDecoration(labelText: e.value),
+                    items: {...opts, if (current.isNotEmpty) current}
+                        .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                        .toList(),
+                    onChanged: (v) => controllers[e.key]!.text = v ?? '',
+                  ),
+          );
+        }).toList(),
+      ),
     ),
     actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(false),
-        child: Text(context.t('Cancel')),
-      ),
+      const DialogCancelButton(result: false),
       FilledButton(
         onPressed: () => Navigator.of(context).pop(true),
         child: Text(context.t('Save')),
@@ -90,5 +101,11 @@ Future<void> showConfEditDialog(
     }
     if (!replaced) lines.add('$key="$value"');
   }
-  await file.writeAsString('${lines.join('\n')}\n');
+  try {
+    await file.writeAsString('${lines.join('\n')}\n');
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
 }

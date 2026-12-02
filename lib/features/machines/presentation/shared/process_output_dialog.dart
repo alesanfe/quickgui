@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/components/molecules/inline_note.dart';
 
 /// Maps well-known failure patterns in backend output to a short,
 /// actionable hint shown under the raw command output.
@@ -97,13 +99,10 @@ void showProcessOutputDialog(BuildContext context, List<ProcResult> results) {
               ),
               onPressed: () => setDialogState(() => wrapLines = !wrapLines),
             ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: context.t('Copy output'),
-              icon: labeledIcon(
-                const Icon(Icons.copy, size: 20),
-                context.t('Copy output'),
-              ),
+            LabeledIconButton(
+              icon: Icons.copy,
+              label: context.t('Copy output'),
+              iconSize: 20,
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: output));
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -113,6 +112,7 @@ void showProcessOutputDialog(BuildContext context, List<ProcResult> results) {
                   ),
                 );
               },
+              visualDensity: VisualDensity.compact,
             ),
           ],
         ),
@@ -124,17 +124,12 @@ void showProcessOutputDialog(BuildContext context, List<ProcResult> results) {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (hint != null) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.lightbulb_outline,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.tertiary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(hint)),
-                    ],
+                  InlineNote(
+                    icon: Icons.lightbulb_outline,
+                    color: Theme.of(context).colorScheme.tertiary,
+                    iconSize: 18,
+                    gap: 8,
+                    child: Text(hint),
                   ),
                   const SizedBox(height: 12),
                 ],
