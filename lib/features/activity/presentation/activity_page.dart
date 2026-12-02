@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,7 +19,9 @@ import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
-import 'package:quickgui/shared/widgets/labeled_icon.dart';
+import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
+import 'package:quickgui/shared/components/molecules/notice_banner.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 part 'activity_tiles.dart';
 
 /// Activity centre: tabbed view of in-flight operations plus the
@@ -133,11 +136,20 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       'exportedAt': DateTime.now().toIso8601String(),
       'operations': [for (final e in entries) e.toJson()],
     });
-    final uri = await FilePicker.saveFile(
-      dialogTitle: context.t('Export activity history'),
-      fileName: 'quickgui-activity.json',
-      bytes: utf8.encode(payload),
-    );
+    Uri? uri;
+    try {
+      uri = await FilePicker.saveFile(
+        dialogTitle: context.t('Export activity history'),
+        fileName: 'quickgui-activity.json',
+        bytes: utf8.encode(payload),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     if (uri == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -166,7 +178,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     }
     final activity = ref.watch(activityProvider);
     final all = activity.history;
-    final now = DateTime.now();
+    final now = clock.now();
     final counts = <OperationStatus, int>{
       for (final s in OperationStatus.values)
         s: all.where((e) => e.status == s).length,
@@ -213,30 +225,21 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
           title: Text(context.t('Activity')),
           actions: [
             if (_filter.isActive || _tab != _StatusTab.all)
-              IconButton(
-                tooltip: context.t('Clear filters'),
-                icon: Icon(
-                  Icons.filter_alt_off,
-                  semanticLabel: context.t('Clear filters'),
-                ),
+              LabeledIconButton(
+                icon: Icons.filter_alt_off,
+                label: context.t('Clear filters'),
                 onPressed: _clearFilters,
               ),
             if (all.isNotEmpty)
-              IconButton(
-                tooltip: context.t('Export history'),
-                icon: Icon(
-                  Icons.download_outlined,
-                  semanticLabel: context.t('Export history'),
-                ),
+              LabeledIconButton(
+                icon: Icons.download_outlined,
+                label: context.t('Export history'),
                 onPressed: () => _exportHistory(all),
               ),
             if (all.isNotEmpty)
-              IconButton(
-                tooltip: context.t('Clear history'),
-                icon: Icon(
-                  Icons.clear_all,
-                  semanticLabel: context.t('Clear history'),
-                ),
+              LabeledIconButton(
+                icon: Icons.clear_all,
+                label: context.t('Clear history'),
                 onPressed: () =>
                     ref.read(activityProvider.notifier).clearHistory(),
               ),
@@ -301,21 +304,12 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     final scheme = Theme.of(context).colorScheme;
     return Card(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Icon(Icons.cloud_off_outlined, size: 20, color: scheme.error),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                context.t(
-                  'Live updates paused for {0} — operations are still tracked to completion',
-                  args: [targets.join(', ')],
-                ),
-              ),
-            ),
-          ],
+      child: NoticeBanner(
+        icon: Icons.cloud_off_outlined,
+        color: scheme.error,
+        title: context.t(
+          'Live updates paused for {0} — operations are still tracked to completion',
+          args: [targets.join(', ')],
         ),
       ),
     );
@@ -324,28 +318,11 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   /// Search box bound to `_searchCtrl` — clear button appears only
   /// when a query is present.
   Widget _searchField() {
-    return TextField(
+    return FilterSearchField(
       controller: _searchCtrl,
       focusNode: _searchFocus,
-      decoration: InputDecoration(
-        isDense: true,
-        prefixIcon: const Icon(Icons.search),
-        hintText: context.t('Search by machine, message or error code'),
-        suffixIcon: _filter.query.isEmpty
-            ? null
-            : IconButton(
-                tooltip: context.t('Clear search'),
-                icon: Icon(
-                  Icons.clear,
-                  semanticLabel: context.t('Clear search'),
-                ),
-                onPressed: () {
-                  _searchCtrl.clear();
-                  _apply(_filter.copyWith(query: ''));
-                },
-              ),
-        border: const OutlineInputBorder(),
-      ),
+      hint: context.t('Search by machine, message or error code'),
+      outlined: true,
       onChanged: (v) => _apply(_filter.copyWith(query: v.trim())),
     );
   }
@@ -361,6 +338,13 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     List<String> targets,
     int requiresActionCount,
   ) {
+    final timeRanges = _timeRanges(context);
+    final timeLabel = timeRanges
+        .firstWhere(
+          (e) => e.$1 == _filter.maxAge,
+          orElse: () => timeRanges.first,
+        )
+        .$2;
     return Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -377,10 +361,13 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
             ),
         if (all.isNotEmpty) const VerticalDivider(),
         if (all.isNotEmpty && kinds.length > 1)
-          PopupMenuButton<OperationKind?>(
+          _FilterMenuChip<OperationKind?>(
             tooltip: context.t('Filter by type'),
-            onSelected: (k) => _apply(_filter.copyWith(kind: () => k)),
-            itemBuilder: (context) => [
+            icon: Icons.filter_list,
+            label: _filter.kind == null
+                ? context.t('Type')
+                : operationKindLabel(context, _filter.kind!),
+            items: [
               PopupMenuItem(child: Text(context.t('All types'))),
               for (final k in kinds)
                 PopupMenuItem(
@@ -388,52 +375,29 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                   child: Text(operationKindLabel(context, k)),
                 ),
             ],
-            child: Chip(
-              avatar: const Icon(Icons.filter_list, size: 18),
-              label: Text(
-                _filter.kind == null
-                    ? context.t('Type')
-                    : operationKindLabel(context, _filter.kind!),
-              ),
-            ),
+            onSelected: (k) => _apply(_filter.copyWith(kind: () => k)),
           ),
         if (all.isNotEmpty && targets.length > 1)
-          PopupMenuButton<String?>(
+          _FilterMenuChip<String?>(
             tooltip: context.t('Filter by machine'),
-            onSelected: (t) => _apply(_filter.copyWith(target: () => t)),
-            itemBuilder: (context) => [
+            icon: Icons.computer,
+            label: _filter.target ?? context.t('Machine'),
+            items: [
               PopupMenuItem(child: Text(context.t('All machines'))),
               for (final t in targets) PopupMenuItem(value: t, child: Text(t)),
             ],
-            child: Chip(
-              avatar: const Icon(Icons.computer, size: 18),
-              label: Text(_filter.target ?? context.t('Machine')),
-            ),
+            onSelected: (t) => _apply(_filter.copyWith(target: () => t)),
           ),
         if (all.isNotEmpty)
-          PopupMenuButton<Duration?>(
+          _FilterMenuChip<Duration?>(
             tooltip: context.t('Filter by time'),
-            onSelected: (d) => _apply(_filter.copyWith(maxAge: () => d)),
-            itemBuilder: (context) => [
-              for (final (duration, label) in _timeRanges(context))
+            icon: Icons.schedule,
+            label: timeLabel,
+            items: [
+              for (final (duration, label) in timeRanges)
                 PopupMenuItem(value: duration, child: Text(label)),
             ],
-            child: Builder(
-              builder: (context) {
-                final ranges = _timeRanges(context);
-                return Chip(
-                  avatar: const Icon(Icons.schedule, size: 18),
-                  label: Text(
-                    ranges
-                        .firstWhere(
-                          (e) => e.$1 == _filter.maxAge,
-                          orElse: () => ranges.first,
-                        )
-                        .$2,
-                  ),
-                );
-              },
-            ),
+            onSelected: (d) => _apply(_filter.copyWith(maxAge: () => d)),
           ),
         if (all.isNotEmpty)
           FilterChip(
@@ -481,6 +445,34 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
               : null,
         ),
       ),
+    );
+  }
+}
+
+/// Dropdown filter rendered as a compact chip — the kind / machine /
+/// age selectors in the filter bar share this shape.
+class _FilterMenuChip<T> extends StatelessWidget {
+  const _FilterMenuChip({
+    required this.tooltip,
+    required this.icon,
+    required this.label,
+    required this.items,
+    required this.onSelected,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final String label;
+  final List<PopupMenuEntry<T>> items;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<T>(
+      tooltip: tooltip,
+      onSelected: onSelected,
+      itemBuilder: (_) => items,
+      child: Chip(avatar: Icon(icon, size: 18), label: Text(label)),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:go_router/go_router.dart';
@@ -21,7 +22,7 @@ String formatOperationDuration(BuildContext context, Duration d) {
 
 /// '2 h ago' — secondary relative timestamp (H-08).
 String formatOperationAgo(BuildContext context, DateTime when) {
-  final d = DateTime.now().difference(when);
+  final d = clock.now().difference(when);
   if (d.inMinutes < 1) return context.t('just now');
   if (d.inHours < 1) {
     return context.t('{0} min ago', args: ['${d.inMinutes}']);

@@ -116,12 +116,9 @@ class OperationTile extends ConsumerWidget {
           ),
         ),
         trailing: op.onCancel != null && !op.isTerminal
-            ? IconButton(
-                tooltip: context.t('Cancel'),
-                icon: labeledIcon(
-                  const Icon(Icons.cancel_outlined),
-                  context.t('Cancel'),
-                ),
+            ? LabeledIconButton(
+                icon: Icons.cancel_outlined,
+                label: context.t('Cancel'),
                 onPressed: () => ref.read(activityProvider.notifier).cancel(op),
               )
             : null,
@@ -210,29 +207,24 @@ class _HistoryTile extends ConsumerWidget {
               child: Icon(Icons.refresh, color: scheme.onSurfaceVariant),
             ),
           if (entry.canRetry && !inFlight)
-            IconButton(
-              tooltip: context.t('Retry'),
-              icon: labeledIcon(const Icon(Icons.replay), context.t('Retry')),
+            LabeledIconButton(
+              icon: Icons.replay,
+              label: context.t('Retry'),
               onPressed: () => _retry(context, ref),
             ),
           if (entry.requiresAction)
-            IconButton(
-              tooltip: context.t('Acknowledge'),
-              icon: labeledIcon(
-                const Icon(Icons.check),
-                context.t('Acknowledge'),
-              ),
+            LabeledIconButton(
+              icon: Icons.check,
+              label: context.t('Acknowledge'),
               onPressed: () =>
                   ref.read(activityProvider.notifier).acknowledge(entry),
             ),
           if (entry.status == OperationStatus.failed ||
               entry.status == OperationStatus.interrupted)
-            IconButton(
-              tooltip: context.t('Copy diagnostic'),
-              icon: labeledIcon(
-                const Icon(Icons.content_copy, size: 18),
-                context.t('Copy diagnostic'),
-              ),
+            LabeledIconButton(
+              icon: Icons.content_copy,
+              label: context.t('Copy diagnostic'),
+              iconSize: 18,
               onPressed: () => _copyDiagnostic(context),
             ),
           Icon(icon, color: color, semanticLabel: statusLabel),

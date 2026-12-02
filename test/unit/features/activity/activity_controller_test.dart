@@ -1,17 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 
+import '../../../support/fakes/fake_host_probe.dart';
 import '../../../support/fakes/fake_preferences_repository.dart';
 import '../../../support/fakes/fake_virtualization_backend.dart';
 
@@ -268,6 +274,45 @@ void main() {
         c.read(activityProvider).history.single.status,
         OperationStatus.interrupted,
       );
+    });
+
+    test('reconcile resolves a pooled VM name to its pool conf stem', () async {
+      // STO-04: history entries store the bare VM name, but
+      // name-keyed backend calls only resolve against the primary
+      // working dir — a pooled VM's ops must target its pool conf.
+      final dir = Directory.systemTemp.createTempSync('qg-actpool-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final extra = Directory(p.join(dir.path, 'extra-pool'))..createSync();
+      File(p.join(extra.path, 'pooled-vm.conf'))
+          .writeAsStringSync('name="pooled-vm"\n');
+      final host = FakeHostProbe()..dir = dir.path;
+      final now = DateTime.now().toUtc().toIso8601String();
+      final entryJson =
+          '{"kind":"start","target":"pooled-vm",'
+          '"startedAt":"$now","completedAt":"$now",'
+          '"status":"interrupted","message":"",'
+          '"backendOperationId":"op-1"}';
+      final prefs = FakePreferencesRepository()
+        ..store[prefExtraLibraryDirs] = jsonEncode([extra.path])
+        ..store[prefActivityHistory] = [entryJson];
+      final backend = FakeVirtualizationBackend();
+      final c = ProviderContainer(
+        overrides: [
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+          backendProvider.overrideWithValue(backend),
+          hostProbeProvider.overrideWithValue(host),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.read(activityProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await c.read(libraryPoolsProvider.future);
+      backend.opStatusTargets.clear();
+
+      await c.read(activityProvider.notifier).reconcile();
+
+      expect(backend.opStatusTargets, isNotEmpty);
+      expect(backend.opStatusTargets.last, p.join(extra.path, 'pooled-vm'));
     });
   });
 
@@ -855,6 +900,22 @@ void main() {
       );
     });
 
+    test('opTarget steers the watch to the conf stem, not the label', () async {
+      // Labeled ops ('vm1 → clone-1') must still watch the owning
+      // VM's op journal — the display target is not a conf stem.
+      final prefs = FakePreferencesRepository();
+      final backend = FakeVirtualizationBackend();
+      final c = _container(prefs, backend: backend);
+      addTearDown(c.dispose);
+      final ctrl = c.read(activityProvider.notifier);
+
+      ctrl.start(OperationKind.clone, 'vm1 → clone-1', opTarget: '/pool/vm1');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(backend.watchTargets, contains('/pool/vm1'));
+      expect(backend.watchTargets, isNot(contains('vm1 → clone-1')));
+    });
+
     test(
       'dead stream marks degraded; ops still complete via futures',
       () async {
@@ -917,6 +978,45 @@ void main() {
       await watch.close();
     });
 
+    test('a progress event notifies listeners — live % must repaint', () async {
+      // The watch listener used to assign `op.state` directly: the
+      // value changed on the object but `state` was never reassigned,
+      // so Riverpod never notified and progress bars froze until an
+      // unrelated rebuild. Routing through update() notifies AND keeps
+      // the isTerminal guard.
+      final prefs = FakePreferencesRepository();
+      final backend = FakeVirtualizationBackend();
+      final watch = StreamController<OperationEntry>.broadcast();
+      backend.watchControllers['vm1'] = watch;
+      final c = _container(prefs, backend: backend);
+      addTearDown(c.dispose);
+      final ctrl = c.read(activityProvider.notifier);
+
+      final op = ctrl.start(OperationKind.start, 'vm1');
+      op.backendOperationId = 'be-1';
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      var emissions = 0;
+      final sub = c.listen(activityProvider, (_, _) => emissions++);
+      addTearDown(sub.close);
+      emissions = 0; // ignore the start() emissions themselves
+
+      watch.add(
+        const OperationEntry({
+          'operationId': 'be-1',
+          'state': 'running',
+          'progress': 42,
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(emissions, greaterThan(0));
+      expect(
+        (op.state as OperationRunning<Object?>).progress,
+        closeTo(0.42, 0.001),
+      );
+      await watch.close();
+    });
+
     test('last op finishing tears the watch down', () async {
       final prefs = FakePreferencesRepository();
       final backend = FakeVirtualizationBackend();
@@ -942,5 +1042,85 @@ void main() {
       expect(c.read(activityProvider).degradedStreams, isEmpty);
       await watch.close();
     });
+  });
+
+  group('restore race', () {
+    // _restore() is unawaited from build(): a record()/start() landing
+    // in the load gap used to be clobbered — the restore's direct
+    // prefs.set wrote its stale snapshot over the gap write, so the
+    // op survived in memory but vanished from disk on restart.
+    test('a record during restore keeps both entries on disk', () async {
+      final prefs = FakePreferencesRepository();
+      // Recent enough to survive the default 30-day retention window.
+      final recent = DateTime.now().subtract(const Duration(days: 1));
+      prefs.store[prefActivityHistory] = [
+        jsonEncode(
+          OperationHistoryEntry(
+            kind: OperationKind.start,
+            target: 'vm-old',
+            startedAt: recent,
+            completedAt: recent,
+            status: OperationStatus.succeeded,
+          ).toJson(),
+        ),
+      ];
+      final c = _container(prefs);
+      addTearDown(c.dispose);
+      // Reading state mounts the provider — build() kicks _restore.
+      c.read(activityProvider);
+      final ctrl = c.read(activityProvider.notifier);
+      ctrl.record(OperationKind.stop, 'vm-gap', success: true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final stored = prefs.store[prefActivityHistory] as List? ?? const [];
+      final targets = [
+        for (final r in stored) (jsonDecode('$r') as Map)['target'],
+      ];
+      expect(targets, containsAll(['vm-old', 'vm-gap']));
+    });
+
+    test('an op started during restore is not wiped from active ops', () async {
+      final prefs = FakePreferencesRepository();
+      final c = _container(prefs);
+      addTearDown(c.dispose);
+      c.read(activityProvider);
+      final ctrl = c.read(activityProvider.notifier);
+      final op = ctrl.start(OperationKind.start, 'vm-live');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The op is still in flight — its orphan record must survive
+      // the restore's `prefActiveOperations = []` write.
+      final stored = prefs.store[prefActiveOperations] as List? ?? const [];
+      expect(stored, isNotEmpty);
+      ctrl.update(op, const OperationState.succeeded(null));
+    });
+  });
+
+  group('cancel', () {
+    test(
+      'a second cancel while cancelling does not re-invoke onCancel',
+      () async {
+        final prefs = FakePreferencesRepository();
+        final c = _container(prefs);
+        addTearDown(c.dispose);
+        final ctrl = c.read(activityProvider.notifier);
+        var cancels = 0;
+        // Same shape as _TrackedBackend: onCancel completes a shared
+        // Completer — a second complete() throws StateError.
+        final gate = Completer<void>();
+        final op = ctrl.start(
+          OperationKind.start,
+          'vm1',
+          onCancel: () async {
+            cancels++;
+            gate.complete();
+          },
+        );
+        await ctrl.cancel(op);
+        // Op sits in `cancelling` until the backend reports terminal —
+        // a repeated cancel (double-click, retry path) must be a no-op.
+        await ctrl.cancel(op);
+        expect(cancels, 1);
+        expect(gate.isCompleted, isTrue);
+      },
+    );
   });
 }
