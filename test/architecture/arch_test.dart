@@ -241,6 +241,51 @@ void main() {
     expect(bad, isEmpty, reason: bad.join(', '));
   });
 
+  /// QG-ARC-002: secrets must flow through providers, not direct
+  /// infrastructure imports — a presentation file instantiating
+  /// `SecretStore()` bypasses the DI seam and makes the credential
+  /// path untestable. Pinned exceptions are the existing debt: each
+  /// must still import the store (stale entries are removed, not
+  /// kept) and the set may only shrink.
+  const allowedSecretImports = {
+    // Provider definitions — the DI seam itself.
+    'secret_store_provider.dart',
+    'automation_providers.dart',
+    // Presentation fallbacks pending refactor to read the provider.
+    'manager.dart',
+    'vm_security_view.dart',
+    'ssh_connect_dialog.dart',
+    'settings_page.dart',
+  };
+  test('secret store is only touched via providers (pinned exceptions)', () {
+    final bad = dartFiles('lib')
+        .where(
+          (f) =>
+              badImports(f, 'infrastructure/secrets') &&
+              // The implementation dir may reference its own files.
+              !f.path.contains('/infrastructure/secrets/'),
+        )
+        .where((f) => !allowedSecretImports.any((a) => f.path.endsWith(a)))
+        .map((f) => f.path)
+        .toList();
+    expect(bad, isEmpty, reason: bad.join(', '));
+    for (final a in allowedSecretImports) {
+      final still = dartFiles('lib')
+          .where((f) => f.path.endsWith(a))
+          .any((f) => badImports(f, 'infrastructure/secrets'));
+      expect(
+        still,
+        isTrue,
+        reason: '$a is pinned but no longer imports secrets — remove it',
+      );
+    }
+    expect(
+      allowedSecretImports.length,
+      lessThanOrEqualTo(6),
+      reason: 'secret boundary exceptions may only shrink, never grow',
+    );
+  });
+
   /// The host-spawn boundary builds an argv LIST (`runHost`) — every
   /// arg reaches `flatpak-spawn` verbatim, including metacharacters.
   /// The retired `hostWrap()` instead interpolated a whole command
