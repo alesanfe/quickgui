@@ -155,11 +155,12 @@ class AutomationIntegrityResult {
       }
     }
     return AutomationIntegrityResult(
-      checked: decoded['checked'] is num
-          ? (decoded['checked'] as num).toInt()
+      checked:
+          decoded['checked'] is num && (decoded['checked']! as num).isFinite
+          ? (decoded['checked']! as num).toInt()
           : results.length,
-      ok: decoded['ok'] is num ? (decoded['ok'] as num).toInt() : 0,
-      bad: decoded['bad'] is num ? (decoded['bad'] as num).toInt() : 0,
+      ok: finiteJsonInt(decoded['ok']),
+      bad: finiteJsonInt(decoded['bad']),
       results: results,
     );
   }
@@ -198,9 +199,7 @@ class AutomationOpStatus {
     return AutomationOpStatus(
       id: id,
       state: state,
-      progress: decoded['progress'] is num
-          ? (decoded['progress'] as num).toInt()
-          : 0,
+      progress: finiteJsonInt(decoded['progress']),
       type: '${decoded['type'] ?? ''}',
       vm: '${decoded['vm'] ?? ''}',
       message: '${decoded['message'] ?? ''}',
@@ -386,10 +385,8 @@ class AutomationRunSummary {
       origin: '${raw['origin'] ?? ''}',
       profileHash: '${raw['profileHash'] ?? ''}',
       journalState: '${raw['journalState'] ?? ''}',
-      sshPort: raw['sshPort'] is num ? (raw['sshPort'] as num).toInt() : 0,
-      completedIndex: raw['completedIndex'] is num
-          ? (raw['completedIndex'] as num).toInt()
-          : 0,
+      sshPort: finiteJsonInt(raw['sshPort']),
+      completedIndex: finiteJsonInt(raw['completedIndex']),
       currentStep: '${raw['currentStep'] ?? ''}',
       lastError: '${raw['lastError'] ?? ''}',
       resumable: raw['resumable'] == true,

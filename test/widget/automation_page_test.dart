@@ -359,4 +359,33 @@ void main() {
     addBtn = t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Add'));
     expect(addBtn.onPressed, isNotNull);
   });
+
+  // The attach flow reads automationWorkDirProvider.future with no
+  // guard — a prefs/backend failure escapes as an unhandled async
+  // error instead of a snackbar.
+  testWidgets('attach picker surfaces a work-dir failure, not a crash', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          automationAvailableProvider.overrideWith((ref) async => true),
+          automationWorkDirProvider.overrideWith(
+            (ref) => Future<String>.error(StateError('prefs gone')),
+          ),
+          osCatalogueProvider.overrideWithValue(Future.value([])),
+          osIconsProvider.overrideWithValue(const {}),
+        ],
+        child: testApp(home: const AutomationPage()),
+      ),
+    );
+    await t.pumpAndSettle();
+    final attach = t.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Attach to VM'),
+    );
+    attach.onPressed!();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.byType(SnackBar), findsOneWidget);
+  });
 }

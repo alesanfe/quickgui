@@ -1,3 +1,5 @@
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+
 import 'automation_event.dart';
 import 'dev_purposes.dart';
 
@@ -206,7 +208,7 @@ class ArtifactEntry {
     return ArtifactEntry(
       path: path,
       type: '${raw['type'] ?? 'unknown'}',
-      size: raw['size'] is num ? (raw['size'] as num).toInt() : 0,
+      size: finiteJsonInt(raw['size']),
       sha256: '${raw['sha256'] ?? ''}',
     );
   }
@@ -458,16 +460,14 @@ class AutomationRun {
         reuse = d['reuse'] == true;
         mode = '${d['mode'] ?? ''}';
         targetRun = '${d['targetRun'] ?? ''}';
-        recheckIntervalMin = d['recheckIntervalMin'] is num
-            ? (d['recheckIntervalMin'] as num).toInt()
-            : 0;
+        recheckIntervalMin = finiteJsonInt(d['recheckIntervalMin']);
         _initSteps(d['steps']);
       case AutomationEvent.runResumed:
         resumed = true;
         profileName = '${d['profile'] ?? profileName}';
         profileHash = '${d['profileHash'] ?? profileHash}';
         origin = '${d['origin'] ?? origin}';
-        fromStep = d['fromStep'] is num ? (d['fromStep'] as num).toInt() : 0;
+        fromStep = finiteJsonInt(d['fromStep']);
         _initSteps(d['steps']);
         for (var i = 0; i < fromStep && i < steps.length; i++) {
           steps[i].status = AutomationStepStatus.done;
@@ -475,9 +475,7 @@ class AutomationRun {
       case AutomationEvent.protocol:
         // AUT-CON-001: v1 is the only contract this build consumes;
         // newer majors surface as a warning rather than breaking.
-        protocolVersion = d['version'] is num
-            ? (d['version'] as num).toInt()
-            : 0;
+        protocolVersion = finiteJsonInt(d['version']);
         producerVersion = '${d['producerVersion'] ?? ''}';
       case AutomationEvent.runDiagnostics:
         diagnostics = RunDiagnostics.fromJson(d);
@@ -491,7 +489,7 @@ class AutomationRun {
         ];
       case AutomationEvent.planResolved:
         confPath = '${d['conf'] ?? ''}';
-        sshPort = d['sshPort'] is num ? (d['sshPort'] as num).toInt() : 0;
+        sshPort = finiteJsonInt(d['sshPort']);
         // AUT-STA-004: the engine reports its ops-journal id and VM
         // dir at resolve time — enough for `status` polling without
         // waiting for run.completed. Empty on legacy streams.
@@ -551,7 +549,7 @@ class AutomationRun {
             detail: '${d['detail'] ?? ''}',
             reason: '${d['reason'] ?? ''}',
             dialect: '${d['dialect'] ?? ''}',
-            items: d['items'] is num ? (d['items'] as num).toInt() : 0,
+            items: finiteJsonInt(d['items']),
           ),
         );
       case AutomationEvent.provisionDesktop:
@@ -576,7 +574,7 @@ class AutomationRun {
           VerifyResult(
             name: '${d['name'] ?? ''}',
             pass: d['pass'] == true,
-            rc: d['rc'] is num ? (d['rc'] as num).toInt() : -1,
+            rc: finiteJsonInt(d['rc'], -1),
             expected: '${d['expected'] ?? ''}',
             matched: d['matched'] != false,
             output: '${d['output'] ?? ''}',
@@ -585,12 +583,10 @@ class AutomationRun {
             blockedBy: '${d['blockedBy'] ?? ''}',
             timedOut: d['timedOut'] == true,
             type: '${d['type'] ?? ''}',
-            attempts: d['attempts'] is num ? (d['attempts'] as num).toInt() : 0,
-            durationMs: d['durationMs'] is num
-                ? (d['durationMs'] as num).toInt()
-                : 0,
-            index: d['index'] is num ? (d['index'] as num).toInt() : 0,
-            total: d['total'] is num ? (d['total'] as num).toInt() : 0,
+            attempts: finiteJsonInt(d['attempts']),
+            durationMs: finiteJsonInt(d['durationMs']),
+            index: finiteJsonInt(d['index']),
+            total: finiteJsonInt(d['total']),
             repaired: d['repaired'] == true,
             repairPending: d['repairPending'] == true,
             repairLevel: '${d['repairLevel'] ?? ''}',
@@ -601,14 +597,14 @@ class AutomationRun {
         );
       case AutomationEvent.verifySummary:
         verifySummary = VerifySummary(
-          total: d['total'] is num ? (d['total'] as num).toInt() : 0,
+          total: finiteJsonInt(d['total']),
           counts: {
             if (d['counts'] is Map)
               for (final e in (d['counts'] as Map).entries)
-                '${e.key}': e.value is num ? (e.value as num).toInt() : 0,
+                '${e.key}': finiteJsonInt(e.value),
           },
-          failed: d['failed'] is num ? (d['failed'] as num).toInt() : 0,
-          warned: d['warned'] is num ? (d['warned'] as num).toInt() : 0,
+          failed: finiteJsonInt(d['failed']),
+          warned: finiteJsonInt(d['warned']),
         );
       case AutomationEvent.runCompleted:
         status = AutomationRunStatus.completed;

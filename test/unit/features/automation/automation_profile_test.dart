@@ -101,6 +101,30 @@ void main() {
       expect(toml, contains(r'description = "line1\nline2"'));
     });
 
+    test('never emits non-finite metric values into the TOML', () {
+      // double.tryParse accepts 'nan'/'inf' — a NaN or Infinity
+      // metricValue would serialize as `value = NaN`/`Infinity`,
+      // which is not valid TOML and the engine rejects the profile.
+      for (final v in [double.nan, double.infinity, double.negativeInfinity]) {
+        final withCheck = AutomationProfile(
+          os: 'debian-cloud',
+          release: '12',
+          checks: [
+            AutomationCheck(
+              name: 'mem-ok',
+              type: 'metric',
+              metric: 'mem-avail-mb',
+              op: '>',
+              metricValue: v,
+            ),
+          ],
+        );
+        final toml = withCheck.toToml();
+        expect(toml, isNot(contains('NaN')));
+        expect(toml, isNot(contains('Infinity')));
+      }
+    });
+
     test('emits credentials and flips allow_pw_auth with a password', () {
       const p = AutomationProfile(
         os: 'debian-cloud',
@@ -209,6 +233,34 @@ void main() {
       const p = AutomationProfile(os: 'debian-cloud', release: '12');
       expect(p.slug, 'debian-cloud-12');
     });
+
+    // An all-symbol name sanitises to '' — every such profile would
+    // share the same `.toml` path and the same keyring slot, so
+    // distinct profiles would overwrite each other and cross-read
+    // passwords on resume.
+    test('all-symbol names still yield distinct non-empty slugs', () {
+      const a = AutomationProfile(os: 'x', release: '1', name: '!!!');
+      const b = AutomationProfile(os: 'x', release: '1', name: '???');
+      expect(a.slug, isNotEmpty);
+      expect(b.slug, isNotEmpty);
+      expect(a.slug, isNot(b.slug));
+      // The slug round-trips through slugify (resume derives the
+      // keyring key from the profile filename, which IS the slug).
+      expect(AutomationProfile.slugify(a.slug), a.slug);
+    });
+
+    // The all-symbol fallback hex-encodes only the first 16 runes and
+    // truncates at 48 chars — two names sharing a long symbol prefix
+    // but differing later collapse to the SAME slug, re-sharing the
+    // .toml path and keyring slot the fallback exists to separate.
+    test('all-symbol names with a shared long prefix stay distinct', () {
+      final bang = '!' * 24;
+      final a = AutomationProfile(os: 'x', release: '1', name: '$bang~');
+      final b = AutomationProfile(os: 'x', release: '1', name: '$bang^');
+      expect(a.slug, isNotEmpty);
+      expect(b.slug, isNotEmpty);
+      expect(a.slug, isNot(b.slug));
+    });
   });
 
   group('defaultChecks', () {
@@ -275,6 +327,59 @@ void main() {
       final dns = checks.firstWhere((c) => c.name == 'network-dns');
       expect(dns.run, contains('dscacheutil'));
       expect(dns.run, isNot(contains('getent')));
+    });
+
+    test(
+      'windows-family codes without a windows- prefix get windows checks',
+      () {
+        // 'hirens' is WinPE — guestPlatformFor maps it to 'windows',
+        // so the stock menu must emit PowerShell checks, not the Linux
+        // fallthrough (getent/systemctl would be guaranteed failures).
+        final checks = defaultChecks(hostname: 'h', os: 'hirens');
+        expect(
+          checks.firstWhere((c) => c.name == 'network-dns').run,
+          contains('Resolve-DnsName'),
+        );
+        expect(checks.any((c) => c.run.contains('getent')), isFalse);
+        expect(checks.any((c) => c.run.contains('systemctl')), isFalse);
+        expect(checks.any((c) => c.path == '/etc/machine-id'), isFalse);
+        // windows-server keeps working through the same mapping.
+        final srv = defaultChecks(hostname: 'h', os: 'windows-server');
+        expect(srv.firstWhere((c) => c.name == 'ssh-alive').run, r'$true');
+      },
+    );
+
+    test('posix stock checks carry platform gates for non-linux guests', () {
+      // On a FreeBSD profile the linux-only stock checks must resolve
+      // to notApplicable (platforms gate), not execute getent /
+      // systemctl / /etc/machine-id and fail the run.
+      final checks = defaultChecks(hostname: 'h', os: 'freebsd');
+      final byName = {for (final c in checks) c.name: c};
+      for (final n in [
+        'network-dns',
+        'machine-id',
+        'clock-synchronized',
+        'failed-services',
+      ]) {
+        expect(
+          byName[n]!.platforms,
+          isNot(contains('freebsd')),
+          reason: '$n must not apply to freebsd',
+        );
+      }
+      // POSIX-portable checks stay applicable on the BSDs.
+      for (final n in [
+        'ssh-alive',
+        'hostname',
+        'root-filesystem-writable',
+        'disk-space',
+      ]) {
+        expect(
+          byName[n]!.platforms,
+          containsAll(['linux', 'freebsd']),
+          reason: '$n should apply to linux and freebsd',
+        );
+      }
     });
 
     test('typed check fields serialize to TOML only when non-default', () {
@@ -456,6 +561,28 @@ void main() {
         toml.indexOf('fs.inotify'),
         lessThan(toml.indexOf('vm.swappiness')),
       );
+    });
+
+    test('control characters are escaped in TOML strings', () {
+      // TOML basic strings forbid raw U+0000–U+001F (except tab) and
+      // U+007F — emitting them verbatim makes the engine's parser
+      // reject the whole profile.
+      const p = AutomationProfile(
+        os: 'debian-cloud',
+        release: '12',
+        name: 't',
+        hostname: 't',
+        description: 'a\rb\x07c\x1fd\x7fe',
+      );
+      final toml = p.toToml();
+      expect(toml.contains('\r'), isFalse);
+      expect(toml.contains('\x07'), isFalse);
+      expect(toml.contains('\x1f'), isFalse);
+      expect(toml.contains('\x7f'), isFalse);
+      expect(toml, contains(r'\r'));
+      expect(toml, contains(r'\u0007'));
+      expect(toml, contains(r'\u001f'));
+      expect(toml, contains(r'\u007f'));
     });
   });
 }

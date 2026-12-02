@@ -45,6 +45,15 @@ class FakeRunningProc implements RunningProc {
       ),
     );
   }
+
+  /// Push [lines] but keep stdout open and [exitCode] pending — the
+  /// run stays mid-flight for live-run surfaces (Cancel/Refresh
+  /// actions, running step) that terminal captures never reach.
+  void emitPartial() {
+    for (final l in lines) {
+      _out.add(utf8.encode('$l\n'));
+    }
+  }
 }
 
 /// In-memory `AutomationBackend` for widget/capture harnesses: every
@@ -56,13 +65,31 @@ class FakeAutomationBackend implements AutomationBackend {
   AutomationPlanResult planResult = const AutomationPlanResult();
   List<AutomationRunSummary> runs = const [];
   AutomationOpStatus? statusResult;
+
+  /// When set, status() awaits this instead of answering — a
+  /// never-completing future models a wedged engine for
+  /// single-flight tests. The call is still recorded in [calls].
+  Future<AutomationOpStatus?>? statusHang;
   AutomationIntegrityResult? integrityResult;
   ProcResult cancelResult = const ProcResult(0, '', '');
+
+  /// Directory-name substring that makes [listRuns] throw — the
+  /// AUT-DISC-007 partial-scan note needs one dir failing while
+  /// others still report runs.
+  String? listRunsFailOn;
 
   /// Proc handed out by the last start/resume/reconfigure call — the
   /// test emits it explicitly once listeners are attached.
   FakeRunningProc? lastProc;
   FakeRunningProc? nextProc;
+
+  /// Environment map of the last reconfigureRun call — tests assert
+  /// which secrets the controller injected.
+  Map<String, String>? lastEnvironment;
+
+  /// When set, every spawn method throws it — covers the missing
+  /// quickprovision binary / EACCES path before any process exists.
+  Exception? spawnError;
 
   final List<String> calls = [];
 
@@ -89,6 +116,8 @@ class FakeAutomationBackend implements AutomationBackend {
     Map<String, String>? environment,
   }) async {
     calls.add('start:$profilePath:$workDir');
+    final spawnError = this.spawnError;
+    if (spawnError != null) throw spawnError;
     return lastProc = nextProc ?? FakeRunningProc(const []);
   }
 
@@ -100,6 +129,8 @@ class FakeAutomationBackend implements AutomationBackend {
     Map<String, String>? environment,
   }) async {
     calls.add('attach:$profilePath:$workDir:$attachTarget');
+    final spawnError = this.spawnError;
+    if (spawnError != null) throw spawnError;
     return lastProc = nextProc ?? FakeRunningProc(const []);
   }
 
@@ -109,6 +140,8 @@ class FakeAutomationBackend implements AutomationBackend {
     Map<String, String>? environment,
   }) async {
     calls.add('resume:$vmDir');
+    final spawnError = this.spawnError;
+    if (spawnError != null) throw spawnError;
     return lastProc = nextProc ?? FakeRunningProc(const []);
   }
 
@@ -120,6 +153,9 @@ class FakeAutomationBackend implements AutomationBackend {
     String runId = '',
   }) async {
     calls.add('reconfigure:$profilePath:$vmDir:$runId');
+    lastEnvironment = environment;
+    final spawnError = this.spawnError;
+    if (spawnError != null) throw spawnError;
     return lastProc = nextProc ?? FakeRunningProc(const []);
   }
 
@@ -132,13 +168,24 @@ class FakeAutomationBackend implements AutomationBackend {
   @override
   Future<AutomationOpStatus?> status(String vmDir, String operationId) async {
     calls.add('status:$vmDir:$operationId');
+    final hang = statusHang;
+    if (hang != null) return await hang;
     return statusResult;
   }
 
   @override
   Future<List<AutomationRunSummary>> listRuns(String vmDir) async {
     calls.add('listRuns:$vmDir');
-    return runs;
+    if (listRunsFailOn != null && vmDir.contains(listRunsFailOn!)) {
+      throw StateError('could not inspect $vmDir');
+    }
+    // The real engine only reports runs that live under the probed VM
+    // dir — match by exact path or tail segment so fixtures may seed
+    // either absolute or relative vmDir values.
+    return [
+      for (final r in runs)
+        if (r.vmDir == vmDir || vmDir.endsWith(r.vmDir)) r,
+    ];
   }
 
   @override

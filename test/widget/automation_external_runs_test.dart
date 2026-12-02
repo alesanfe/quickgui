@@ -205,6 +205,66 @@ void main() {
     expect(find.text('Preview plan'), findsOneWidget);
     expect(find.text('Start automation run'), findsOneWidget);
   });
+
+  testWidgets('a rejecting workdir provider cannot leak timer errors', (
+    t,
+  ) async {
+    var failWorkdir = false;
+    final backend = FakeAutomationBackend()..runs = [extRun()];
+    await t.runAsync(() => vmDirs(1));
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          automationBackendProvider.overrideWithValue(backend),
+          automationAvailableProvider.overrideWith((ref) async => true),
+          // Healthy at first (card builds + scans run); flips to an
+          // erroring future once failWorkdir is set + refreshed.
+          automationWorkDirProvider.overrideWith(
+            (ref) => failWorkdir
+                ? Future<String>.error(StateError('workdir probe'))
+                : workDirGate.future,
+          ),
+          preferencesRepositoryProvider.overrideWithValue(
+            FakePreferencesRepository(),
+          ),
+          osCatalogueProvider.overrideWithValue(
+            Future.value([
+              OperatingSystem('Test OS', 'testos')
+                ..versions.add(Version('1.0')),
+            ]),
+          ),
+          osIconsProvider.overrideWithValue(const {}),
+        ],
+        child: testApp(home: const AutomationPage()),
+      ),
+    );
+    workDirGate.complete(workDir.path);
+    await t.pumpAndSettle();
+    await scanRuns(t);
+    // Builds _ExternalRunsCard → initState arms the rescan timer.
+    await revealCard(t);
+    // Fail the provider: the page's ref.listen consumes the AsyncError
+    // state; the timer's scan gets it via ref.read(provider.future) —
+    // the unawaited scan future must swallow it, not leak to the zone.
+    failWorkdir = true;
+    final container = ProviderScope.containerOf(
+      t.element(find.byType(AutomationPage)),
+    );
+    // Re-resolve the provider — the body's new future rejects; the
+    // refresh future itself is consumed here so it cannot leak.
+    unawaited(
+      Future<void>.value(container.refresh(automationWorkDirProvider))
+          .catchError((Object _) {}),
+    );
+    // The adaptive delay may be up to ~132s after earlier scans —
+    // pump past the max so the rescan timer definitely fires.
+    await t.pump(const Duration(seconds: 200));
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
 }
 
 /// Backend whose listRuns fails for chosen dirs — exercises the

@@ -58,13 +58,10 @@ Future<void> showPpmPreview(BuildContext context, String path) async {
                       style: Theme.of(ctx).textTheme.titleSmall,
                     ),
                   ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.close,
-                      size: 18,
-                      semanticLabel: context.t('Close'),
-                    ),
-                    tooltip: context.t('Close'),
+                  LabeledIconButton(
+                    icon: Icons.close,
+                    label: context.t('Close'),
+                    iconSize: 18,
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
                 ],

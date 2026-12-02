@@ -30,13 +30,32 @@ import 'package:quickgui/features/catalog/presentation/operating_system_selectio
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
+import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/forms/path_picker_field.dart';
 import 'package:quickgui/shared/widgets/disabled_reason.dart';
+import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
+import 'package:quickgui/shared/components/molecules/dense_checkbox_tile.dart';
+import 'package:quickgui/shared/components/molecules/inline_note.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 part 'automation_cards.dart';
+part 'automation_cards_run.dart';
+part 'automation_cards_run_sections.dart';
+part 'automation_cards_external.dart';
+part 'automation_cards_evidence.dart';
 part 'automation_form.dart';
 part 'automation_form_advanced.dart';
+part 'automation_form_toml.dart';
 part 'automation_form_checks.dart';
+part 'automation_form_checks_fields.dart';
+part 'automation_form_checks_dialog.dart';
+part 'automation_form_checks_dialog_fields.dart';
 part 'automation_form_provision.dart';
+part 'automation_form_provision_files.dart';
+part 'automation_form_provision_commands.dart';
+part 'automation_form_provision_users.dart';
+part 'automation_form_provision_sysctl.dart';
 part 'automation_ppm_preview.dart';
 
 /// Automation section: describe a machine, let `quickprovision` obtain,
@@ -434,12 +453,40 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
     _scheduleAutoPreview();
   }
 
+  /// Resolves the automation work dir, surfacing provider failures as
+  /// a snackbar instead of an unhandled async error.
+  Future<String?> _workDir() async {
+    try {
+      return await ref.read(automationWorkDirProvider.future);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.t('Could not resolve the working directory.'),
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+  }
+
   Future<void> _previewPlan() async {
-    final dir = await ref.read(automationWorkDirProvider.future);
-    if (!mounted) return;
-    final plan = await ref
-        .read(automationControllerProvider.notifier)
-        .previewPlan(_buildProfile(), dir);
+    final dir = await _workDir();
+    if (dir == null || !mounted) return;
+    final ProvisionPlan? plan;
+    try {
+      plan = await ref
+          .read(automationControllerProvider.notifier)
+          .previewPlan(_buildProfile(), dir);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     if (!mounted) return;
     if (plan == null) {
       // AUT-TOML-003: prefer the engine's structured error (BAD_PROFILE
@@ -458,11 +505,18 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
   }
 
   Future<void> _startRun() async {
-    final dir = await ref.read(automationWorkDirProvider.future);
-    if (!mounted) return;
-    await ref
-        .read(automationControllerProvider.notifier)
-        .start(_buildProfile(), dir);
+    final dir = await _workDir();
+    if (dir == null || !mounted) return;
+    try {
+      await ref
+          .read(automationControllerProvider.notifier)
+          .start(_buildProfile(), dir);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
   }
 
   /// Every .conf the engine could resolve as an --attach target under
@@ -479,16 +533,25 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
     // stall the UI isolate.
     // ignore: avoid_slow_async_io
     if (!await root.exists()) return out;
-    await for (final e in root.list(followLinks: false)) {
-      if (e is File && e.path.endsWith('.conf')) {
-        final name = e.uri.pathSegments.last.replaceAll('.conf', '');
-        if (seen.add(name)) out.add(name);
-      } else if (e is Directory) {
-        final name = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
-        final nested = File('${e.path}${Platform.pathSeparator}$name.conf');
-        // ignore: avoid_slow_async_io — same reason as above.
-        if (await nested.exists() && seen.add(name)) out.add(name);
+    // The dir can be deleted between exists() and list() — a missing
+    // pool must not abort the scan (same contract as vm_library).
+    try {
+      await for (final e in root.list(followLinks: false)) {
+        if (e is File && e.path.endsWith('.conf')) {
+          // Strip only the trailing suffix — replaceAll would also eat
+          // '.conf' occurrences inside the name ('a.conf.b.conf').
+          final file = e.uri.pathSegments.last;
+          final name = file.substring(0, file.length - '.conf'.length);
+          if (seen.add(name)) out.add(name);
+        } else if (e is Directory) {
+          final name = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
+          final nested = File('${e.path}${Platform.pathSeparator}$name.conf');
+          // ignore: avoid_slow_async_io — same reason as above.
+          if (await nested.exists() && seen.add(name)) out.add(name);
+        }
       }
+    } on FileSystemException {
+      // Partial scan is fine — whatever was collected still lists.
     }
     out.sort();
     return out;
@@ -499,8 +562,8 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
   /// section (ssh_key_file / password) — the dialog warns when neither
   /// is set because the engine would reject the run.
   Future<void> _startAttach() async {
-    final dir = await ref.read(automationWorkDirProvider.future);
-    if (!mounted) return;
+    final dir = await _workDir();
+    if (dir == null || !mounted) return;
     final targets = await _attachTargets(dir);
     if (!mounted) return;
     var chosen = targets.isNotEmpty ? targets.first : '';
@@ -594,11 +657,19 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
         ),
       ),
     );
-    if (ok != true || !mounted) return;
-    final target = custom.text.trim().isNotEmpty ? custom.text.trim() : chosen;
+    final typed = custom.text.trim();
     custom.dispose();
-    await ref
-        .read(automationControllerProvider.notifier)
-        .attach(_buildProfile(forAttach: true), dir, target);
+    if (ok != true || !mounted) return;
+    final target = typed.isNotEmpty ? typed : chosen;
+    try {
+      await ref
+          .read(automationControllerProvider.notifier)
+          .attach(_buildProfile(forAttach: true), dir, target);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
   }
 }

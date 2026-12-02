@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+
 /// One record of the `quickprovision run` JSONL event stream.
 ///
 /// The engine emits a superset of these fields; unknown keys are kept
@@ -63,7 +65,7 @@ class AutomationEvent {
     if (type is! String || type.isEmpty) return null;
     final data = decoded['data'];
     return AutomationEvent(
-      seq: decoded['seq'] is num ? (decoded['seq'] as num).toInt() : 0,
+      seq: finiteJsonInt(decoded['seq']),
       ts: '${decoded['ts'] ?? ''}',
       type: type,
       run: '${decoded['run'] ?? ''}',
@@ -141,7 +143,7 @@ class AutomationEvent {
       }(),
       verifyDrift => () {
         final c = d['counts'];
-        int n(String k) => c is Map && c[k] is num ? (c[k] as num).toInt() : 0;
+        int n(String k) => c is Map ? finiteJsonInt(c[k]) : 0;
         final parts = <String>[
           if (n('regressed') > 0) '${n('regressed')} regressed',
           if (n('fixed') > 0) '${n('fixed')} fixed',

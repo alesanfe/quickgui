@@ -91,4 +91,32 @@ void main() {
       );
     });
   });
+
+  // Mirror drift the fixture does not cover: dns answer probes DO
+  // print the resolved line (validation.go keeps it out of
+  // silentCheckTypes), and tls/banner joined the engine's closed
+  // type enum — the mirror must not reject what the engine accepts.
+  group('mirror parity — engine-accepted forms', () {
+    test('dns is not silent — expect stays legal', () {
+      final issues = checkCompatibilityIssues(
+        const AutomationCheck(
+          name: 'dns-pins',
+          type: 'dns',
+          expect: '192.0.2.1',
+        ),
+        0,
+      );
+      expect(issues, isEmpty);
+    });
+
+    test('tls and banner are known check types', () {
+      for (final type in ['tls', 'banner']) {
+        expect(
+          checkCompatibilityIssues(AutomationCheck(name: 'x', type: type), 0),
+          isEmpty,
+          reason: '$type is in the engine enum',
+        );
+      }
+    });
+  });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,16 +17,28 @@ class QuickprovisionBackend implements AutomationBackend {
   QuickprovisionBackend(
     ProcessRunner runner, {
     String Function()? workingDirectory,
+    this.opTimeout = const Duration(seconds: 15),
   }) : _runner = WorkingDirectoryRunner(runner, workingDirectory);
 
   final ProcessRunner _runner;
 
+  /// Bound for the quick journal reads (`status`, `list`, `plan`,
+  /// `validate`, `cancel`, `--version`) — a wedged engine must fail
+  /// the call, not park the caller forever. `verify-artifacts` is
+  /// exempt: it hashes whole artifact files and legitimately runs
+  /// for minutes on multi-GB images.
+  final Duration opTimeout;
+
   @override
   Future<bool> checkAvailability() async {
     try {
-      final r = await _runner.run(quickprovisionBinary, ['--version']);
+      final r = await _runner.run(quickprovisionBinary, [
+        '--version',
+      ], timeout: opTimeout);
       return r.exitCode == 0;
     } on ProcessException {
+      return false;
+    } on TimeoutException {
       return false;
     }
   }
@@ -36,11 +49,12 @@ class QuickprovisionBackend implements AutomationBackend {
     Map<String, String>? environment,
   }) async {
     try {
-      final r = await _runner.run(quickprovisionBinary, [
-        'plan',
-        '--profile',
-        profilePath,
-      ], environment: environment);
+      final r = await _runner.run(
+        quickprovisionBinary,
+        ['plan', '--profile', profilePath],
+        environment: environment,
+        timeout: opTimeout,
+      );
       final decoded = jsonDecode('${r.stdout}');
       if (decoded is! Map) {
         return AutomationPlanResult(
@@ -70,6 +84,8 @@ class QuickprovisionBackend implements AutomationBackend {
       return const AutomationPlanResult(error: 'quickprovision not found');
     } on FormatException {
       return const AutomationPlanResult(error: 'unparseable plan output');
+    } on TimeoutException {
+      return const AutomationPlanResult(error: 'plan timed out');
     }
   }
 
@@ -80,7 +96,7 @@ class QuickprovisionBackend implements AutomationBackend {
         'validate',
         '--profile',
         profilePath,
-      ]);
+      ], timeout: opTimeout);
       final decoded = jsonDecode('${r.stdout}');
       // v1 envelope only — a pre-envelope/older binary prints usage
       // text (unknown command) which fails to decode → null, and the
@@ -111,6 +127,8 @@ class QuickprovisionBackend implements AutomationBackend {
     } on ProcessException {
       return null;
     } on FormatException {
+      return null;
+    } on TimeoutException {
       return null;
     }
   }
@@ -201,14 +219,18 @@ class QuickprovisionBackend implements AutomationBackend {
 
   @override
   Future<ProcResult> cancel(String vmDir, String operationId) async {
-    final r = await _runner.run(quickprovisionBinary, [
-      'cancel',
-      '--vmdir',
-      vmDir,
-      '--id',
-      operationId,
-    ]);
-    return ProcResult(r.exitCode, r.stdout, r.stderr);
+    try {
+      final r = await _runner.run(quickprovisionBinary, [
+        'cancel',
+        '--vmdir',
+        vmDir,
+        '--id',
+        operationId,
+      ], timeout: opTimeout);
+      return ProcResult(r.exitCode, r.stdout, r.stderr);
+    } on TimeoutException {
+      return const ProcResult(124, '', 'cancel timed out');
+    }
   }
 
   @override
@@ -220,7 +242,7 @@ class QuickprovisionBackend implements AutomationBackend {
         vmDir,
         '--id',
         operationId,
-      ]);
+      ], timeout: opTimeout);
       if (r.exitCode != 0) return null;
       final decoded = jsonDecode('${r.stdout}');
       // The journal prints one JSON object; tolerate a v1 envelope too.
@@ -232,6 +254,8 @@ class QuickprovisionBackend implements AutomationBackend {
       return null;
     } on FormatException {
       return null;
+    } on TimeoutException {
+      return null;
     }
   }
 
@@ -242,7 +266,7 @@ class QuickprovisionBackend implements AutomationBackend {
         'list',
         '--vmdir',
         vmDir,
-      ]);
+      ], timeout: opTimeout);
       if (r.exitCode != 0) return const [];
       final decoded = jsonDecode('${r.stdout}');
       if (decoded is! List) return const [];
@@ -250,6 +274,8 @@ class QuickprovisionBackend implements AutomationBackend {
     } on ProcessException {
       return const [];
     } on FormatException {
+      return const [];
+    } on TimeoutException {
       return const [];
     }
   }

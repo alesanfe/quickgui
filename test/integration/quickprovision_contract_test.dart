@@ -271,6 +271,8 @@ void main() {
         'verify.summary',
         'verify.drift',
         'run.diagnostics',
+        'guest.evidence',
+        'desktop.evidence',
         'artifacts',
         'warning',
         'run.completed',

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/features/automation/application/ports/automation_backend.dart';
+import 'package:quickgui/features/automation/domain/automation_run.dart';
 import 'package:quickgui/features/automation/providers/automation_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
@@ -293,6 +294,35 @@ void main() {
     await ctl().discoverRuns(other.path);
     expect(backend.statusCalls, 2);
   });
+
+  test('a throwing status() counts as a miss — no zone leak', () async {
+    // The 3 s status poll runs _pollStatus unawaited — a propagating
+    // throw would escape the zone on EVERY tick. refreshStatus shares
+    // the same path, so driving it asserts the guard directly.
+    final local = ProviderContainer(
+      overrides: [
+        automationBackendProvider.overrideWithValue(_ThrowingStatusBackend()),
+        preferencesRepositoryProvider.overrideWithValue(
+          FakePreferencesRepository(),
+        ),
+      ],
+    );
+    addTearDown(local.dispose);
+    final run = AutomationRun()
+      ..opId = 'op-1'
+      ..vmDir = workDir.path
+      ..status = AutomationRunStatus.running;
+    await local.read(automationControllerProvider.notifier).refreshStatus(run);
+  });
+}
+
+/// status() always throws — the transport-dead case the poll must
+/// degrade to a counted miss instead of propagating.
+class _ThrowingStatusBackend extends FakeAutomationBackend {
+  @override
+  Future<AutomationOpStatus?> status(String vmDir, String opId) async {
+    throw StateError('transport dead');
+  }
 }
 
 /// Backend that counts engine processes and can park listRuns on a

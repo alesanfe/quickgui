@@ -36,9 +36,10 @@ const codeProfileInvalid = 'PROFILE_INVALID';
 /// Check types that emit no stdout on POSIX/Windows — rc-only probes,
 /// so `expect` (an output-substring match) can never satisfy them
 /// there. Mirrors `silentCheckTypes` in validation.go; sysctl is NOT
-/// silent (it emits the key's value). RouterOS compiles the same
-/// types to :put-emitting commands, so a routeros-only platforms[]
-/// gate keeps expect usable.
+/// silent (it emits the key's value) and neither is dns — its answer
+/// probes print the resolved line so expect can pin an address.
+/// RouterOS compiles the same types to :put-emitting commands, so a
+/// routeros-only platforms[] gate keeps expect usable.
 const _silentCheckTypes = <String>{
   'service',
   'file',
@@ -47,7 +48,6 @@ const _silentCheckTypes = <String>{
   'binary',
   'mount',
   'listener',
-  'dns',
   'process',
 };
 
@@ -81,6 +81,8 @@ const _knownCheckTypes = <String>{
   'snapshot',
   'manifest',
   'preset',
+  'tls',
+  'banner',
 };
 
 /// expectForbidden — mirror of the Go predicate: `expect` on a silent
