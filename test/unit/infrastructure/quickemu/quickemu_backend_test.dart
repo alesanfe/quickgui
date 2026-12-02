@@ -243,6 +243,41 @@ void main() {
     }
   }
 
+  // macOS Terminal: the ssh line goes through an AppleScript string
+  // inside a double-quoted sh -c argument. A picked identity path
+  // with a space must survive both quoting layers — the old code
+  // nested single quotes and let sh word-split the path.
+  test('connectSsh osascript preserves a spaced identity path', () async {
+    final runner = FakeProcessRunner({});
+    await QuickemuBackend(runner).connectSsh(
+      terminalEmulator: 'osascript',
+      user: 'alice',
+      sshPort: '2222',
+      identityFile: '/keys/my key',
+    );
+    expectInvocation(runner, 'sh', [
+      '-c',
+      r'''osascript -e "tell app \"Terminal\" to do script \"ssh -p 2222 -i '/keys/my key' alice@localhost\""''',
+    ]);
+  });
+
+  test('connectSsh osascript double-escapes a quote in the path', () async {
+    // `"` inside the path must reach AppleScript as `\"`: escaped
+    // once for the AppleScript string, once for the surrounding
+    // double-quoted sh argument → three visible backslashes.
+    final runner = FakeProcessRunner({});
+    await QuickemuBackend(runner).connectSsh(
+      terminalEmulator: 'osascript',
+      user: 'alice',
+      sshPort: '2222',
+      identityFile: '/keys/evil"k',
+    );
+    expectInvocation(runner, 'sh', [
+      '-c',
+      r'''osascript -e "tell app \"Terminal\" to do script \"ssh -p 2222 -i '/keys/evil\\\"k' alice@localhost\""''',
+    ]);
+  });
+
   // sshPort lands inside a `sh -c` command string — a non-numeric port
   // from a hostile .ports file would inject shell commands. The sink
   // must reject it before the terminal invocation is even built.
@@ -260,6 +295,27 @@ void main() {
       expect(r.exitCode, isNot(0));
       expect(runner.calls, isEmpty, reason: 'port must never reach sh -c');
     });
+  }
+
+  // terminalEmulator is inserted raw into the `sh -c` string — every
+  // other interpolated value is validated or quoted, this one was
+  // not. A caller passing anything but a plain name/path injects.
+  for (final badTerm in ['xterm; rm -rf ~', 'xterm -e evil', r'a$b', '']) {
+    test(
+      'connectSsh rejects terminal emulator "$badTerm" before the shell',
+      () async {
+        final runner = FakeProcessRunner({});
+        final r = await QuickemuBackend(
+          runner,
+        ).connectSsh(terminalEmulator: badTerm, user: 'alice', sshPort: '22');
+        expect(r.exitCode, isNot(0));
+        expect(
+          runner.calls,
+          isEmpty,
+          reason: 'emulator must never reach sh -c',
+        );
+      },
+    );
   }
 
   test('forgetSshHostKey rejects a non-numeric port', () async {
@@ -309,6 +365,23 @@ void main() {
 
     test('absent pidfile keeps the killall fallback', () async {
       Directory('vm').createSync();
+      final runner = FakeProcessRunner({});
+      await QuickemuBackend(runner).killVmProcess('vm');
+      expect(
+        runner.invocations.map((i) => '${i.$1} ${i.$2.join(' ')}').toList(),
+        ['killall vm'],
+      );
+    });
+
+    test('an unreadable .pid still reaches the killall fallback', () async {
+      // existsSync passes for a chmod-000 file but readAsStringSync
+      // throws PathAccessException — the malformed-pidfile contract
+      // says fall through to the name-based kill, not propagate a
+      // synchronous throw that skips the recovery path.
+      Directory('vm').createSync();
+      final pidFile = File('vm/vm.pid')..writeAsStringSync('1234');
+      Process.runSync('chmod', ['000', pidFile.path]);
+      addTearDown(() => Process.runSync('chmod', ['644', pidFile.path]));
       final runner = FakeProcessRunner({});
       await QuickemuBackend(runner).killVmProcess('vm');
       expect(
@@ -464,6 +537,31 @@ void main() {
       ),
     });
     expect(await QuickemuBackend(runner).listVirtualMachines(), ['a']);
+  });
+
+  test('conf-scan fallback strips only the trailing .conf suffix', () async {
+    // The directory scan is the resilience path when --list-vms cannot
+    // answer. replaceAll('.conf') would also eat '.conf' occurrences
+    // inside the name — 'a.confx.conf' must surface as 'a.confx'.
+    final dir = await Directory.systemTemp.createTemp('qg_vms');
+    addTearDown(() => dir.delete(recursive: true));
+    File('${dir.path}/a.confx.conf').writeAsStringSync('x');
+    File('${dir.path}/plain.conf').writeAsStringSync('x');
+    File('${dir.path}/notes.txt').writeAsStringSync('x');
+    final runner = FakeProcessRunner({
+      'quickemu --list-vms --format json': ProcessResult(
+        1,
+        1,
+        '',
+        'legacy backend',
+      ),
+    });
+    final names = await QuickemuBackend(
+      runner,
+      workingDirectory: () => dir.path,
+    ).listVirtualMachines();
+    expect(names, containsAll(<String>['a.confx', 'plain']));
+    expect(names, isNot(contains('ax')));
   });
 
   group('structured method argv coverage', () {
@@ -1124,8 +1222,12 @@ Hub 0 |
     });
 
     group('guestExec', () {
+      // --format must precede the `--` argv separator: everything
+      // after it is guest argv verbatim, so a trailing --format json
+      // would run INSIDE the guest and leave outFmt=text — the real
+      // backend then answers raw guest output, not an envelope.
       const key =
-          'quickemu guest exec --vm vm1.conf --shell -- ls -la --format json';
+          'quickemu guest exec --vm vm1.conf --shell --format json -- ls -la';
 
       test('emits guest exec argv with -- separator and shell', () async {
         final runner = FakeProcessRunner({
@@ -1149,17 +1251,17 @@ Hub 0 |
           '--vm',
           'vm1.conf',
           '--shell',
+          '--format',
+          'json',
           '--',
           'ls',
           '-la',
-          '--format',
-          'json',
         ]);
       });
 
       test('shell:false drops --shell for direct binary exec (GUEST-08)', () async {
         final runner = FakeProcessRunner({
-          'quickemu guest exec --vm w.conf -- powershell -NoProfile -Command whoami --format json':
+          'quickemu guest exec --vm w.conf --format json -- powershell -NoProfile -Command whoami':
               ProcessResult(
                 0,
                 0,
@@ -1178,13 +1280,13 @@ Hub 0 |
           'exec',
           '--vm',
           'w.conf',
+          '--format',
+          'json',
           '--',
           'powershell',
           '-NoProfile',
           '-Command',
           'whoami',
-          '--format',
-          'json',
         ]);
       });
 
@@ -1396,6 +1498,45 @@ Hub 0 |
         ]);
       });
 
+      test('osascript wraps the tool in a Terminal do-script', () async {
+        // The osascript arm used to `break` like kitty — producing
+        // `osascript quickemu sftp --vm vm1.conf`, which treats the
+        // quickemu binary as an AppleScript file and never opens the
+        // tool. macOS Terminal needs the -e 'tell app …' form, same
+        // as connectSsh.
+        final runner = FakeProcessRunner({
+          r'''sh -c osascript -e "tell app \"Terminal\" to do script \"quickemu sftp --vm vm1.conf\""''':
+              ProcessResult(0, 0, '', ''),
+        });
+        final r = await QuickemuBackend(runner)
+            .launchVmToolInTerminal('osascript', 'sftp', 'vm1.conf');
+        expect(r.exitCode, 0);
+        expectInvocation(runner, 'sh', [
+          '-c',
+          r'''osascript -e "tell app \"Terminal\" to do script \"quickemu sftp --vm vm1.conf\""''',
+        ]);
+      });
+
+      test('conf paths with spaces stay one shell word', () async {
+        // The conf-path regex admits spaces because VM dirs may have
+        // them — but the path lands in a `sh -c` string, where an
+        // unquoted space word-splits into a broken --vm argument.
+        final runner = FakeProcessRunner({
+          "sh -c xterm -e quickemu --serial-console --vm '/my vms/vm1/vm1.conf'":
+              ProcessResult(0, 0, '', ''),
+        });
+        final r = await QuickemuBackend(runner).launchVmToolInTerminal(
+          'xterm',
+          'serial-console',
+          '/my vms/vm1/vm1.conf',
+        );
+        expect(r.exitCode, 0);
+        expectInvocation(runner, 'sh', [
+          '-c',
+          "xterm -e quickemu --serial-console --vm '/my vms/vm1/vm1.conf'",
+        ]);
+      });
+
       test(
         'unknown tools and hostile conf paths never reach the shell',
         () async {
@@ -1461,6 +1602,29 @@ Hub 0 |
         expect(r.exitCode, 1);
         expect(r.stderr, isNotEmpty);
       });
+    });
+  });
+
+  group('launchSpiceViewer port validation', () {
+    test('whitespace-padded port is normalised before argv/URL', () async {
+      // .ports files are external content — 'spice, 5930' reaches the
+      // backend untrimmed. int.tryParse tolerates surrounding
+      // whitespace, so without normalisation the raw value lands in
+      // 'spice://127.0.0.1: 5930 ' / '-p  5930 '.
+      final runner = FakeProcessRunner({});
+      await QuickemuBackend(runner).launchSpiceViewer(' 5930 ');
+      expect(runner.invocations.single.$2, ['-h', '127.0.0.1', '-p', '5930']);
+    });
+
+    test('non-canonical ports are rejected before spawning', () async {
+      // int.tryParse accepts '+'/'-' signs and surrounding space —
+      // '+5930' would build 'spice://127.0.0.1:+5930', a malformed URI.
+      final runner = FakeProcessRunner({});
+      for (final bad in ['+5930', '-1', '59a30', '0', '65536', '']) {
+        final r = await QuickemuBackend(runner).launchSpiceViewer(bad);
+        expect(r.exitCode, 2, reason: 'port "$bad" must be rejected');
+      }
+      expect(runner.invocations, isEmpty);
     });
   });
 }

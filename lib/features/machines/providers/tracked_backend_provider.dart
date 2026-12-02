@@ -15,9 +15,16 @@ import 'package:quickgui/features/machines/providers/api_routing_backend_provide
 final trackedBackendProvider = Provider<VirtualizationBackend>(
   (ref) => _TrackedBackend(
     ref.watch(apiRoutingBackendProvider),
-    <T>(kind, target, action, {retrySpec, onCancel}) => ref
+    <T>(kind, target, action, {retrySpec, onCancel, opTarget}) => ref
         .read(activityProvider.notifier)
-        .run<T>(kind, target, action, retrySpec: retrySpec, onCancel: onCancel),
+        .run<T>(
+          kind,
+          target,
+          action,
+          retrySpec: retrySpec,
+          onCancel: onCancel,
+          opTarget: opTarget,
+        ),
     onOperationRegistered: ref
         .read(activityProvider.notifier)
         .startOperationWatch,
@@ -30,6 +37,7 @@ typedef _Track = Future<T> Function<T>(
   Future<T> Function(AppOperation operation), {
   RetrySpec? retrySpec,
   Future<void> Function()? onCancel,
+  String? opTarget,
 });
 
 class _TrackedBackend extends ForwardingVirtualizationBackend {
@@ -38,7 +46,9 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
 
   /// Called once a backend `operationId` arrives — subscribes the
   /// activity centre to the live `--op-watch` stream for the VM.
-  final void Function(String target)? onOperationRegistered;
+  /// opTarget is the conf stem (path without `.conf`) when the
+  /// display target is only a label, not a VM name.
+  final void Function(String target, {String? opTarget})? onOperationRegistered;
 
   /// Commands that are unsafe to interrupt mid-flight — killing the
   /// process could leave the VM config or disks half-modified.
@@ -111,12 +121,22 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
         cancelSignal: cancelSignal ?? cancel?.future,
         onMeta: (id) {
           op.backendOperationId = id;
-          if (id != null) onOperationRegistered?.call(target);
+          if (id != null) {
+            onOperationRegistered?.call(
+              target,
+              opTarget: index >= 0 && index + 1 < arguments.length
+                  ? p.withoutExtension(arguments[index + 1])
+                  : null,
+            );
+          }
           onMeta?.call(id);
         },
       ),
       retrySpec: retrySpec,
       onCancel: cancel == null ? null : () async => cancel.complete(),
+      opTarget: index >= 0 && index + 1 < arguments.length
+          ? p.withoutExtension(arguments[index + 1])
+          : null,
     );
   }
 
@@ -140,6 +160,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     '$target backup',
     (op) => inner.createBackup(target),
+    opTarget: target,
   );
 
   @override
@@ -147,12 +168,14 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.restore,
     '$target from ${p.basename(backupFile)}',
     (op) => inner.restoreBackup(target, backupFile),
+    opTarget: target,
   );
   @override
   Future<void> verifyBackup(String target, String backupFile) => track<void>(
     OperationKind.command,
     'backup-verify ${p.basename(backupFile)}',
     (op) => inner.verifyBackup(target, backupFile),
+    opTarget: target,
   );
 
   @override
@@ -164,6 +187,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     'snapshot-verify ${p.basename(confPath)}',
     (op) => inner.verifySnapshots(confPath),
+    opTarget: p.withoutExtension(confPath),
   );
   @override
   Future<void> hotplugUsb(
@@ -174,6 +198,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     'hotplug-usb ${p.basename(confPath)}',
     (op) => inner.hotplugUsb(confPath, device, persist: persist),
+    opTarget: p.withoutExtension(confPath),
   );
 
   @override
@@ -185,6 +210,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     'hotplug-disk ${p.basename(confPath)}',
     (op) => inner.hotplugDisk(confPath, diskPath, persist: persist),
+    opTarget: p.withoutExtension(confPath),
   );
 
   @override
@@ -192,6 +218,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     'hotunplug ${p.basename(confPath)}',
     (op) => inner.hotunplug(confPath, device),
+    opTarget: p.withoutExtension(confPath),
   );
 
   @override
@@ -199,12 +226,14 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     'disk-compact ${p.basename(confPath)}',
     (op) => inner.diskCompact(confPath),
+    opTarget: p.withoutExtension(confPath),
   );
   @override
   Future<void> moveVm(String confPath, String destination) => track<void>(
     OperationKind.command,
     'move ${p.basename(confPath)}',
     (op) => inner.moveVm(confPath, destination),
+    opTarget: p.withoutExtension(confPath),
   );
 
   @override
@@ -212,6 +241,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.command,
     'rename ${p.basename(confPath)}',
     (op) => inner.renameVm(confPath, newName),
+    opTarget: p.withoutExtension(confPath),
   );
 
   @override
@@ -219,6 +249,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.convert,
     '${p.basename(confPath)} → toml',
     (op) => inner.migrateConfToToml(confPath),
+    opTarget: p.withoutExtension(confPath),
   );
   @override
   Future<ProcResult> runQuickget(
@@ -233,8 +264,12 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
         )
       : inner.runQuickget(arguments, workingDirectory: workingDirectory);
   @override
-  Future<ProcResult> exportVm(String vmName) =>
-      track(OperationKind.export, vmName, (op) => inner.exportVm(vmName));
+  Future<ProcResult> exportVm(String vmName) => track(
+    OperationKind.export,
+    vmName,
+    (op) => inner.exportVm(vmName),
+    opTarget: vmName,
+  );
   @override
   Future<ProcResult> verifyImage(String isoPath) => track(
     OperationKind.verify,
@@ -242,8 +277,12 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     (op) => inner.verifyImage(isoPath),
   );
   @override
-  Future<ProcResult> killVmProcess(String vmName) =>
-      track(OperationKind.stop, vmName, (op) => inner.killVmProcess(vmName));
+  Future<ProcResult> killVmProcess(String vmName, {String? confPath}) => track(
+    OperationKind.stop,
+    vmName,
+    (op) => inner.killVmProcess(vmName, confPath: confPath),
+    opTarget: confPath == null ? null : p.withoutExtension(confPath),
+  );
   @override
   Future<ProcResult> launchSpiceViewer(
     String spicePort, {
@@ -328,6 +367,7 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.clone,
     '$target → ${p.basename(destination)}',
     (op) => inner.linkedClone(target, destination),
+    opTarget: target,
   );
 
   @override
@@ -335,5 +375,6 @@ class _TrackedBackend extends ForwardingVirtualizationBackend {
     OperationKind.start,
     '$target ($profile)',
     (op) => inner.startWithProfile(target, profile),
+    opTarget: target,
   );
 }

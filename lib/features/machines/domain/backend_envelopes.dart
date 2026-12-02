@@ -25,7 +25,14 @@ extension type const BackendOpStatus(Map<String, dynamic> raw) {
 /// line or a half-written stats payload must not crash the view that
 /// reads it (same contract as `VmSample.fromJson`).
 String? _str(Object? v) => v is String ? v : null;
-num? _num(Object? v) => v is num ? v : null;
+// A 1e400 JSON literal decodes to Infinity and num.toInt() throws
+// on it — only finite numbers may reach the consumers' toInt().
+num? _num(Object? v) => v is num && v.isFinite ? v : null;
+
+/// `num` → `int` with the same contract as [_num]: JSON literals like
+/// `1e400` decode to Infinity and `num.toInt()` throws on them.
+int finiteJsonInt(Object? v, [int orElse = 0]) =>
+    v is num && v.isFinite ? v.toInt() : orElse;
 int? _int(Object? v) => v is int ? v : null;
 bool? _bool(Object? v) => v is bool ? v : null;
 Map<dynamic, dynamic>? _mapd(Object? v) => v is Map ? v : null;
@@ -244,7 +251,7 @@ extension type const VfioDevice(Map<String, dynamic> raw) {
   bool get inUseByHost => raw['inUseByHost'] == true;
   bool get groupNonVfioPeer => raw['groupNonVfioPeer'] == true;
   List<String> get groupPeers => [
-    for (final p in raw['groupPeers'] as List? ?? const []) '$p',
+    for (final p in _list(raw['groupPeers']) ?? const []) '$p',
   ];
 }
 

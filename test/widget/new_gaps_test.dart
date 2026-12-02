@@ -1,7 +1,11 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:quickgui/features/create/presentation/create_page.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_console_page.dart';
 import 'package:quickgui/infrastructure/vnc/ppm.dart';
@@ -46,6 +50,109 @@ void main() {
     test('rejects garbage', () async {
       expect(await decodePpm(Uint8List.fromList('nope'.codeUnits)), isNull);
       expect(await decodePpm(Uint8List(0)), isNull);
+    });
+
+    test('reads pixels after a standard maxval header', () async {
+      // QEMU screendump emits 'P6\n<w> <h>\n255\n' — the maxval token
+      // must be consumed or every RGB triplet shifts (regression:
+      // live thumbnails, the console screendump fallback and the
+      // details-pane screenshot all showed corrupted colors).
+      final ppm = Uint8List.fromList([
+        ...'P6\n2 1\n255\n'.codeUnits,
+        255,
+        0,
+        0,
+        0,
+        255,
+        0,
+      ]);
+      final image = await decodePpm(ppm);
+      expect(image, isNotNull);
+      final px = await image!.toByteData();
+      image.dispose();
+      expect(px, isNotNull);
+      // px0 = red, px1 = green, RGBA order.
+      expect(px!.getUint8(0), 255);
+      expect(px.getUint8(1), 0);
+      expect(px.getUint8(2), 0);
+      expect(px.getUint8(4), 0);
+      expect(px.getUint8(5), 255);
+      expect(px.getUint8(6), 0);
+    });
+  });
+
+  group('VmDetailsPane screenshot', () {
+    testWidgets('a stale screenshot load cannot overwrite the new vmDir', (
+      tester,
+    ) async {
+      final tmp = Directory.systemTemp.createTempSync('vg-pane');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final dirA = Directory(p.join(tmp.path, 'vm-a'))..createSync();
+      final dirB = Directory(p.join(tmp.path, 'vm-b'))..createSync();
+      // 2048x1536 P6 — decodePpm's engine roundtrip keeps vm-a's load
+      // in flight across the vmDir swap below.
+      const w = 2048;
+      const h = 1536;
+      final ppm = BytesBuilder()..add('P6\n$w $h\n255\n'.codeUnits);
+      ppm.add(Uint8List(w * h * 3));
+      File(p.join(dirA.path, 'vm-a-20240101-120000.ppm'))
+          .writeAsBytesSync(ppm.takeBytes());
+
+      Widget pane(String dir) => ProviderScope(
+        child: testApp(
+          home: Scaffold(
+            body: VmDetailsPane(
+              name: 'x',
+              state: 'stopped',
+              conf: const {},
+              vmDir: dir,
+            ),
+          ),
+        ),
+      );
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(pane(dirA.path));
+        // vm-b has no screenshots — its load resolves to null fast,
+        // then vm-a's in-flight decode must NOT overwrite it.
+        await tester.pumpWidget(pane(dirB.path));
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(RawImage), findsNothing);
+    });
+
+    testWidgets('a corrupt screenshot degrades to the placeholder', (
+      tester,
+    ) async {
+      final tmp = Directory.systemTemp.createTempSync('vg-pane-corrupt');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final dir = Directory(p.join(tmp.path, 'vm1'))..createSync();
+      // Truncated PNG — the codec rejects it. decodeImageFromList
+      // swallows codec errors, so the load must not rely on it.
+      File(p.join(dir.path, 'vm1-20240101-120000.png'))
+          .writeAsBytesSync(const [0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: testApp(
+            home: Scaffold(
+              body: VmDetailsPane(
+                name: 'vm1',
+                state: 'stopped',
+                conf: const {},
+                vmDir: dir.path,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(RawImage), findsNothing);
     });
   });
 

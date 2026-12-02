@@ -55,11 +55,26 @@ void main() {
   });
 
   test('lookup returns the stored secret and nulls on miss', () async {
-    var s = store(results: (exe, args) => ProcessResult(0, 0, 's3cret\n', ''));
+    var s = store(results: (exe, args) => ProcessResult(0, 0, 's3cret', ''));
     expect(await s.lookup('debian-dev'), 's3cret');
     s = store(results: (exe, args) => ProcessResult(0, 1, '', ''));
     expect(await s.lookup('debian-dev'), isNull);
   });
+
+  test(
+    'lookup preserves edge whitespace — secret-tool adds no newline',
+    () async {
+      // Verified against the real binary: `secret-tool lookup` prints
+      // the stored bytes verbatim. Trimming would corrupt passwords
+      // with leading/trailing whitespace — and the vault fallback
+      // preserves them, so the same secret must not depend on which
+      // backend answered.
+      final s = store(
+        results: (exe, args) => ProcessResult(0, 0, ' secret \n', ''),
+      );
+      expect(await s.lookup('debian-dev'), ' secret \n');
+    },
+  );
 
   test(
     'clear swallows failures — locked keyring must not break runs',
@@ -141,6 +156,25 @@ void main() {
     });
 
     test(
+      'concurrent first-time stores share one vault.key and round-trip',
+      () async {
+        // Two stores racing on a fresh vault must not each mint a
+        // different vault.key — the loser's blobs would be sealed
+        // under a key that no longer exists on disk.
+        final f = FileSecretStore(vaultDir: vault);
+        const n = 8;
+        final results = await Future.wait([
+          for (var i = 0; i < n; i++)
+            f.storeEntry('label', ['service', 't', 'vm', 'vm$i'], 'pw$i'),
+        ]);
+        expect(results, everyElement(isTrue));
+        for (var i = 0; i < n; i++) {
+          expect(await f.lookupEntry(['service', 't', 'vm', 'vm$i']), 'pw$i');
+        }
+      },
+    );
+
+    test(
       'composite falls back to the vault when the keyring is down',
       () async {
         final s = SecretStore(runner: noKeyring, vaultDir: vault);
@@ -193,5 +227,40 @@ void main() {
       expect(script, contains('openssl enc -d'));
       expect(script, contains(vault));
     });
+  });
+
+  // A child that closes its stdin before reading turns
+  // proc.stdin.write into a synchronous SocketException (EPIPE) —
+  // reproduced reliably with `exec 0<&-` plus a settle delay.
+  Future<Process> deadStdinSpawner(String exe, List<String> args) async {
+    final p = await Process.start('sh', const ['-c', 'exec 0<&-; sleep 1']);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    return p;
+  }
+
+  test('store falls back to the vault when the child closes stdin', () async {
+    final s = SecretStore(
+      runner: (exe, args, {workingDirectory}) async =>
+          ProcessResult(0, 0, '', ''),
+      spawner: deadStdinSpawner,
+      fallback: FileSecretStore(
+        runner: (exe, args, {workingDirectory}) async =>
+            ProcessResult(0, 0, '', ''),
+        vaultDir: dir.path,
+        home: dir.path,
+      ),
+    );
+    expect(await s.store('debian-dev', 'hunter2'), isTrue);
+  });
+
+  test('file vault returns false when the child closes stdin', () async {
+    final f = FileSecretStore(
+      runner: (exe, args, {workingDirectory}) async =>
+          ProcessResult(0, 0, '', ''),
+      spawner: deadStdinSpawner,
+      vaultDir: dir.path,
+      home: dir.path,
+    );
+    expect(await f.storeEntry('l', const ['a=b'], 'hunter2'), isFalse);
   });
 }

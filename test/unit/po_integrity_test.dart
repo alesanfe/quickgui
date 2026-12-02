@@ -120,6 +120,29 @@ void main() {
     );
   });
 
+  test('every msgstr uses the same placeholders as its msgid', () {
+    // A msgstr carrying {N} indices the msgid does not (or missing
+    // one it does) reaches gettext_i18n unchecked — the mismatch
+    // surfaces as a FormatException or dropped argument at runtime.
+    final re = RegExp(r'\{(\d+)\}');
+    for (final f in _catalogs()) {
+      final name = f.uri.pathSegments.last;
+      for (final e in _parse(f.readAsStringSync(), name)) {
+        final str = e.msgstr.toString();
+        if (str.trim() == '""') continue; // untranslated falls back
+        final want = re.allMatches(e.msgid).map((m) => m.group(1)).toSet();
+        final got = re.allMatches(str).map((m) => m.group(1)).toSet();
+        expect(
+          got,
+          want,
+          reason:
+              '$name: placeholder mismatch on "${e.msgid}" — '
+              'msgstr uses $got, msgid declares $want',
+        );
+      }
+    }
+  });
+
   for (final locale in ['en', 'es']) {
     test('$locale.po has no empty msgstr', () {
       final f = File('assets/translations/$locale.po');

@@ -14,7 +14,7 @@ import 'dart:ui' as ui;
 Future<ui.Image?> decodePpm(Uint8List bytes, {int? maxDimension}) async {
   var i = 0;
   final tokens = <int>[];
-  while (tokens.length < 3 && i < bytes.length) {
+  while (tokens.length < 4 && i < bytes.length) {
     // skip whitespace and '#' comments
     while (i < bytes.length && (bytes[i] <= 0x20 || bytes[i] == 0x23)) {
       if (bytes[i] == 0x23) {
@@ -40,17 +40,46 @@ Future<ui.Image?> decodePpm(Uint8List bytes, {int? maxDimension}) async {
     }
     if (i != start) tokens.add(v);
   }
-  if (tokens.length < 3 || tokens[0] != -1) return null;
+  if (tokens.length < 4 || tokens[0] != -1) return null;
   var w = tokens[1];
   var h = tokens[2];
-  i++; // single whitespace after maxval
-  if (w <= 0 || h <= 0 || i + w * h * 3 > bytes.length) return null;
+  final maxval = tokens[3];
+  // Dimension/pixel caps mirror the domain PPM reader — a corrupt
+  // header must not turn into an unbounded allocation.
+  if (w <= 0 ||
+      h <= 0 ||
+      w > 32768 ||
+      h > 32768 ||
+      w * h > 64 * 1024 * 1024 ||
+      maxval <= 0 ||
+      maxval > 65535) {
+    return null;
+  }
+  // Exactly one whitespace byte separates the header from the raster
+  // (a CRLF pair counts as one, like lenient readers).
+  if (i >= bytes.length || bytes[i] > 0x20) return null;
+  i += (bytes[i] == 0x0d && i + 1 < bytes.length && bytes[i + 1] == 0x0a)
+      ? 2
+      : 1;
+  final sampleBytes = maxval > 255 ? 2 : 1;
+  if (i + w * h * 3 * sampleBytes > bytes.length) return null;
   var rgba = Uint8List(w * h * 4);
-  for (var s = 0, d = 0; d < rgba.length; s += 3, d += 4) {
-    rgba[d] = bytes[i + s];
-    rgba[d + 1] = bytes[i + s + 1];
-    rgba[d + 2] = bytes[i + s + 2];
-    rgba[d + 3] = 0xff;
+  if (sampleBytes == 1) {
+    for (var s = 0, d = 0; d < rgba.length; s += 3, d += 4) {
+      rgba[d] = bytes[i + s];
+      rgba[d + 1] = bytes[i + s + 1];
+      rgba[d + 2] = bytes[i + s + 2];
+      rgba[d + 3] = 0xff;
+    }
+  } else {
+    // 16-bit big-endian samples — keep the high byte (QEMU always
+    // writes 8-bit; preview-grade fidelity like the domain reader).
+    for (var s = 0, d = 0; d < rgba.length; s += 6, d += 4) {
+      rgba[d] = bytes[i + s];
+      rgba[d + 1] = bytes[i + s + 2];
+      rgba[d + 2] = bytes[i + s + 4];
+      rgba[d + 3] = 0xff;
+    }
   }
   if (maxDimension != null && (w > maxDimension || h > maxDimension)) {
     final scale = maxDimension / (w > h ? w : h);

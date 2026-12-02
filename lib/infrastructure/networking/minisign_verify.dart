@@ -25,7 +25,12 @@ MinisignKey? parseMinisignPubkey(String pubFileText) {
   for (final line in pubFileText.split('\n')) {
     final t = line.trim();
     if (t.isEmpty || t.startsWith('untrusted comment:')) continue;
-    final raw = base64Decode(t);
+    List<int> raw;
+    try {
+      raw = base64Decode(t);
+    } catch (_) {
+      continue;
+    }
     if (raw.length >= 42 && raw[0] == 0x45 && raw[1] == 0x64) {
       return MinisignKey(
         Uint8List.fromList(raw.sublist(2, 10)),

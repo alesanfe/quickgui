@@ -18,6 +18,12 @@ class FakeApiDaemon {
   Map<String, dynamic> vmsData = {};
   Map<String, dynamic> stateData = {'state': 'running'};
   List<Map<String, dynamic>> opsData = const [];
+
+  /// When set, vm-cmd replies carry this string in `data.error` —
+  /// the real daemon answers HTTP 200 even for failed commands and
+  /// reports the failure only through that field (`<nil>` on
+  /// success, `fmt.Sprint(err)` otherwise).
+  String? cmdError;
   final List<Map<String, dynamic>> receivedCommands = [];
 
   Future<int> start() async {
@@ -58,7 +64,7 @@ class FakeApiDaemon {
       utf8.decoder.bind(req).join().then((body) {
         receivedCommands.add(jsonDecode(body) as Map<String, dynamic>);
         _reply(req.response, 200, {
-          'data': {'accepted': true},
+          'data': {'output': 'ok', 'error': cmdError ?? '<nil>'},
         });
       });
     } else {
@@ -93,6 +99,7 @@ void main() {
     cli = FakeVirtualizationBackend();
     daemon.receivedCommands.clear();
     daemon.writesEnabled = true;
+    daemon.cmdError = null;
     daemon.vmsData = {};
     daemon.stateData = {'state': 'running'};
     daemon.opsData = const [];
@@ -200,6 +207,20 @@ void main() {
       await routing().runVmJson('start', ['--display', 'spice']);
       expect(daemon.receivedCommands, isEmpty);
       expect(cli.jsonCalls.single.first, 'start');
+    });
+
+    test('a daemon-side command failure falls back to the CLI', () async {
+      // The daemon answers 200 with data.error set — reporting that
+      // as ok:true would claim a stop/kill that never happened.
+      daemon.cmdError = 'qmp execute: dial unix: no such file';
+      cli.jsonResponses['stop'] = {
+        'ok': true,
+        'data': {'stopped': true},
+      };
+      final reply = await routing().runVmJson('stop', ['--vm', 'vm1.conf']);
+      expect(daemon.receivedCommands.single['cmd'], 'stop');
+      expect(cli.jsonCalls.single.first, 'stop');
+      expect(reply.data['stopped'], isTrue);
     });
 
     test('CLI-only methods never touch the API', () async {

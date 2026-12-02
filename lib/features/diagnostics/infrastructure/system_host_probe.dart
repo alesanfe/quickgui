@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -108,15 +109,34 @@ class SystemHostProbe implements HostProbe {
 
   @override
   Future<bool> isSshAlive(int port) async {
+    Socket? socket;
     try {
-      final Socket socket = await Socket.connect('localhost', port);
-      final isSSH = await socket.any(
-        (event) => utf8.decode(event).contains('SSH'),
+      // Both the connect and the banner read are time-bounded — a port
+      // that answers TCP but never sends an SSH banner (a stale forward
+      // or any other silent service) would otherwise hang every row's
+      // probe forever.
+      socket = await Socket.connect(
+        'localhost',
+        port,
+        timeout: const Duration(seconds: 3),
       );
-      socket.close();
-      return isSSH;
-    } catch (exception) {
+      // done completes with the socket's stored error on a broken
+      // pipe; consume it so it cannot escape the zone unhandled.
+      unawaited(socket.done.catchError((Object _) {}));
+      // TCP segmentation can split the banner anywhere — 'SSH-' may
+      // straddle two packets, so the match runs on the text
+      // accumulated across chunks, not per chunk.
+      final banner = StringBuffer();
+      return await socket
+          .any((chunk) {
+            banner.write(utf8.decode(chunk, allowMalformed: true));
+            return banner.toString().contains('SSH');
+          })
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
       return false;
+    } finally {
+      socket?.destroy();
     }
   }
 

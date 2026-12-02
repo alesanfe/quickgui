@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
@@ -33,7 +34,9 @@ class GuestSchedule {
   static GuestSchedule? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final cmd = '${raw['cmd'] ?? ''}';
-    final min = (raw['min'] as num?)?.toInt() ?? 0;
+    final min = raw['min'] is num && (raw['min']! as num).isFinite
+        ? (raw['min']! as num).toInt()
+        : 0;
     if (cmd.isEmpty || min < 1) return null;
     return GuestSchedule(
       command: cmd,
@@ -47,24 +50,34 @@ class GuestSchedule {
 /// VM name → schedules. The manager ticks [tick] once a minute with
 /// the running VM set; due commands fire through guestExec.
 class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
+  /// The initial load kicked off by [build] — [tick] awaits it so the
+  /// first refresh tick doesn't run against the still-empty state.
+  Future<void>? _loaded;
+
   @override
   Map<String, List<GuestSchedule>> build() {
-    unawaited(_load());
+    _loaded = _load();
     return const {};
   }
 
   Future<void> _load() async {
-    final raw = await ref
-        .read(preferencesRepositoryProvider)
-        .getAs<String>(prefVmGuestSchedules);
-    if (raw == null || raw.isEmpty) return;
     try {
+      // The prefs read sits inside the same guard — a store failure
+      // must not leave `_loaded` in error, or every `tick`/`setSchedules`
+      // await rethrows it (the manager calls tick unawaited).
+      final raw = await ref
+          .read(preferencesRepositoryProvider)
+          .getAs<String>(prefVmGuestSchedules);
+      if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
       state = {
         for (final e in decoded.entries)
+          // Per-entry guard: `as List?` would throw on one corrupt
+          // value and the outer catch would drop EVERY VM's schedules
+          // — the next _save would then erase them from the pref.
           '${e.key}': [
-            for (final s in e.value as List? ?? const [])
+            for (final s in e.value is List ? e.value as List : const [])
               ?GuestSchedule.fromJson(s),
           ],
       };
@@ -81,7 +94,10 @@ class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
     for (final e in state.entries) e.key: [for (final s in e.value) s.toJson()],
   };
 
-  Future<void> setSchedules(String vm, List<GuestSchedule> next) {
+  Future<void> setSchedules(String vm, List<GuestSchedule> next) async {
+    try {
+      await _loaded; // don't overwrite schedules the load hasn't seen.
+    } catch (_) {}
     final map = Map<String, List<GuestSchedule>>.of(state);
     if (next.isEmpty) {
       map.remove(vm);
@@ -89,41 +105,57 @@ class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
       map[vm] = next;
     }
     state = map;
-    return _save();
+    await _save();
   }
 
-  /// Fire due schedules for [running]. Failures are swallowed — a
-  /// guest without the agent just skips the tick.
-  Future<void> tick(Set<String> running) async {
+  /// Fire due schedules for the running VMs in [runningConfs] —
+  /// name → full conf path (the scheduler never resolves names itself:
+  /// a bare `<vm>.conf` resolves against the process cwd, not the
+  /// VM's pool dir, and every command would fail silently). Failures
+  /// are swallowed — a guest without the agent just skips the tick.
+  Future<void> tick(Map<String, String> runningConfs) async {
+    await _loaded; // first tick races the lazy _load otherwise.
     var dirty = false;
     for (final e in state.entries) {
-      if (!running.contains(e.key)) continue;
-      final next = <GuestSchedule>[];
+      final conf = runningConfs[e.key];
+      if (conf == null) continue;
+      // lastRun stamps are collected per fired command and merged onto
+      // the CURRENT list at write time — setSchedules may replace or
+      // delete this VM's schedules while guestExec is in flight, and
+      // writing the pre-await snapshot would silently revert it.
+      final firedAt = <String, DateTime>{};
       for (final s in e.value) {
-        var cur = s;
         final due =
             s.enabled &&
             (s.lastRun == null ||
-                DateTime.now().difference(s.lastRun!).inMinutes >=
-                    s.intervalMin);
-        if (due) {
-          try {
-            await ref
-                .read(backendProvider)
-                .guestExec('${e.key}.conf', s.command.split(' '));
-          } catch (_) {}
-          cur = GuestSchedule(
-            command: s.command,
-            intervalMin: s.intervalMin,
-            enabled: s.enabled,
-            lastRun: DateTime.now(),
-          );
-          dirty = true;
-        }
-        next.add(cur);
+                clock.now().difference(s.lastRun!).inMinutes >= s.intervalMin);
+        if (!due) continue;
+        try {
+          await ref.read(backendProvider).guestExec(conf, s.command.split(' '));
+        } catch (_) {}
+        firedAt[s.command] = clock.now();
+        dirty = true;
       }
-      if (dirty) {
-        state = {...state, e.key: next};
+      if (firedAt.isNotEmpty) {
+        final current = state[e.key];
+        // Deleted mid-tick — stay deleted; do not resurrect an empty
+        // entry for a VM whose schedules were just cleared.
+        if (current == null) continue;
+        state = {
+          ...state,
+          e.key: [
+            for (final s in current)
+              if (firedAt.containsKey(s.command))
+                GuestSchedule(
+                  command: s.command,
+                  intervalMin: s.intervalMin,
+                  enabled: s.enabled,
+                  lastRun: firedAt[s.command],
+                )
+              else
+                s,
+          ],
+        };
       }
     }
     if (dirty) await _save();

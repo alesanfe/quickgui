@@ -67,7 +67,11 @@ class VideoEncoder {
       await dir.delete(recursive: true);
       return bytes;
     } catch (_) {
-      await dir.delete(recursive: true);
+      // The try-block may already have deleted the dir — a second
+      // delete throwing must not escape the "null on failure" contract.
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {}
       return null;
     }
   }

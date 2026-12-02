@@ -17,6 +17,13 @@ final Provider<HostProbe> hostProbeProvider = Provider<HostProbe>(
   (ref) => SystemHostProbe(ref.watch(preferencesRepositoryProvider)),
 );
 
+/// `hasTool(name)` memoized per tool — a `FutureBuilder` holding the
+/// call inline would respawn the lookup process on every rebuild.
+// ignore: specify_nonobvious_property_types
+final hostToolProvider = FutureProvider.family<bool, String>((ref, tool) {
+  return ref.watch(hostProbeProvider).hasTool(tool);
+});
+
 /// Backend preflight; `ref.invalidate(backendPreflightProvider)` refreshes.
 /// Overridden with a fake in tests.
 final Provider<BackendPreflightProbe> backendPreflightProbeProvider =

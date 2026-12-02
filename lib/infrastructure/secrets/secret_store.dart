@@ -105,6 +105,9 @@ class SecretStore {
         if (await proc.exitCode == 0) return true;
       } on ProcessException {
         // Fall through to the encrypted-file vault.
+      } on SocketException {
+        // Broken pipe — the child died before reading stdin; the
+        // vault fallback still applies.
       }
     }
     return await fallback.storeEntry(label, attrs, secret);
@@ -117,7 +120,11 @@ class SecretStore {
       try {
         final r = await runner('secret-tool', ['lookup', ...attrs]);
         if (r.exitCode == 0) {
-          final out = '${r.stdout}'.trim();
+          // secret-tool prints the stored bytes verbatim — no
+          // trailing newline is added, so trimming here would eat
+          // intentional edge whitespace that the vault fallback
+          // preserves.
+          final out = '${r.stdout}';
           if (out.isNotEmpty) return out;
         }
       } on ProcessException {

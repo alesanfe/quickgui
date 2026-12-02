@@ -181,8 +181,9 @@ abstract class VirtualizationBackend {
   Future<ProcResult> verifyImage(String isoPath);
 
   /// Force-stops the VM via `killall`, the legacy fallback for backends
-  /// too old for `--kill`.
-  Future<ProcResult> killVmProcess(String vmName);
+  /// too old for `--kill`. [confPath] locates the pidfile when the conf
+  /// lives outside the primary working directory (extra pools, STO-04).
+  Future<ProcResult> killVmProcess(String vmName, {String? confPath});
 
   /// Opens the VM directory in the host file manager.
   Future<ProcResult> openVmFolder(String vmName);

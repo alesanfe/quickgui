@@ -53,6 +53,11 @@ class RfbClient {
   Timer? _updateTimer;
   bool _handshook = false;
 
+  /// Set by [close] before it wakes the parked reader — distinguishes
+  /// a local shutdown (silent) from a real socket/protocol failure,
+  /// which still surfaces on [errors].
+  bool _closing = false;
+
   int width = 0;
   int height = 0;
   String serverName = '';
@@ -74,8 +79,14 @@ class RfbClient {
   bool get connected => _handshook && _socket != null;
 
   Future<void> connect(String host, int port) async {
+    _closing = false;
     final sock = await Socket.connect(host, port, timeout: connectTimeout);
     _socket = sock;
+    // `done` completes with the socket's stored write error on abrupt
+    // drops; an unlistened errored future escapes the zone as an
+    // unhandled async error. The stream's onError already reports the
+    // failure via `errors`, so the done error is consumed silently.
+    unawaited(sock.done.catchError((Object _) {}));
     _sub = sock.listen(
       _onData,
       onError: (Object e) {
@@ -89,7 +100,15 @@ class RfbClient {
         close();
       },
     );
-    await _handshake(sock);
+    try {
+      await _handshake(sock);
+    } catch (_) {
+      // A refused/failed handshake must not leak the accepted socket
+      // and its subscription — the caller only sees the throw, so
+      // nothing else would ever close them.
+      await close();
+      rethrow;
+    }
     _handshook = true;
     // Initial full-frame request, then keep polling incrementally so the
     // stream stays live even when QEMU holds updates back.
@@ -139,7 +158,11 @@ class RfbClient {
     final nTypes = await _u8();
     if (nTypes == 0) {
       final len = await _u32();
-      final reason = String.fromCharCodes(await _read(len));
+      // A hostile/stale endpoint can declare an absurd reason length —
+      // skip it rather than waiting on gigabytes that never arrive.
+      final reason = len <= 1 << 20
+          ? String.fromCharCodes(await _read(len))
+          : '(reason not sent)';
       throw StateError('RFB handshake refused: $reason');
     }
     final types = await _read(nTypes);
@@ -155,8 +178,19 @@ class RfbClient {
     // ServerInit
     width = await _u16();
     height = await _u16();
+    // Framebuffer pixels are u16s straight off the wire — a hostile or
+    // broken server can declare 65535x65535 ≈ 17 GiB, which downstream
+    // consumers allocate verbatim. Reject absurd areas here: 64 Mpx
+    // (~256 MiB) still covers an 8K display with 2x headroom.
+    if (width == 0 || height == 0 || width * height > 1 << 26) {
+      throw StateError('absurd framebuffer size ${width}x$height');
+    }
     await _read(16); // server pixel format — we override below
     final nameLen = await _u32();
+    if (nameLen > 1 << 20) {
+      // Same hostile-length guard as the refusal reason above.
+      throw StateError('server name too long ($nameLen)');
+    }
     serverName = String.fromCharCodes(await _read(nameLen));
     // SetPixelFormat: 32bpp, depth 24, little-endian, true colour,
     // rshift=16 gshift=8 bshift=0 → wire bytes arrive as B,G,R,X.
@@ -202,6 +236,15 @@ class RfbClient {
               final y = await _u16();
               final w = await _u16();
               final h = await _u16();
+              // A rectangle outside the negotiated framebuffer is a
+              // protocol violation — without the check `w*h*4` could be
+              // a multi-GB wait that never resolves.
+              if (x + w > width || y + h > height) {
+                throw StateError(
+                  'rectangle ${x}x$y+${w}x$h outside framebuffer '
+                  '${width}x$height',
+                );
+              }
               final enc = (await _u32()).toSigned(32);
               if (enc == 0) {
                 rects.add(
@@ -216,6 +259,16 @@ class RfbClient {
               } else if (enc == 1) {
                 final sx = await _u16();
                 final sy = await _u16();
+                // The source region must stay inside the framebuffer
+                // too — the compositor indexes the pixel buffer with
+                // it directly, so an escaping source is the same class
+                // of protocol violation as an escaping destination.
+                if (sx + w > width || sy + h > height) {
+                  throw StateError(
+                    'copyrect source ${sx}x$sy ${w}x$h outside '
+                    'framebuffer ${width}x$height',
+                  );
+                }
                 rects.add(
                   RfbRect(x: x, y: y, width: w, height: h, srcX: sx, srcY: sy),
                 );
@@ -225,26 +278,34 @@ class RfbClient {
             }
             if (!_rects.isClosed) _rects.add(rects);
           case 1: // SetColorMapEntries
-            await _read(5);
-            final n = await _u16();
+            await _read(3); // padding + first-colour
+            final n = await _u16(); // number-of-colours
+            await _read(2); // padding
             await _read(n * 6);
           case 2: // Bell — ignore
             break;
           case 3: // ServerCutText — guest clipboard
             await _read(3);
             final len = await _u32();
-            if (len > 0 && len <= 16 * 1024 * 1024) {
+            if (len > 16 * 1024 * 1024) {
+              // RFC 6143 gives the length no bound, but buffering it
+              // is a memory DoS and consuming a clamped prefix would
+              // leave the remainder to be parsed as message headers —
+              // desync. Reject the session instead.
+              throw StateError('ServerCutText too long: $len bytes');
+            }
+            if (len > 0) {
               final text = latin1.decode(await _read(len));
               if (!_cutText.isClosed) _cutText.add(text);
-            } else {
-              await _read(len.clamp(0, 16 * 1024 * 1024));
             }
           default:
             throw StateError('unknown server message $type');
         }
       }
     } catch (e) {
-      if (!_errors.isClosed) _errors.add(e);
+      // A local close() wakes the parked _read with a StateError —
+      // that is shutdown, not a server failure, so stay silent.
+      if (!_closing && !_errors.isClosed) _errors.add(e);
       close();
     }
   }
@@ -288,13 +349,19 @@ class RfbClient {
   }
 
   Future<void> close() async {
+    _closing = true;
     _updateTimer?.cancel();
     _updateTimer = null;
     await _sub?.cancel();
     _sub = null;
     final s = _socket;
     _socket = null;
-    await s?.close();
+    try {
+      // A reset/broken socket rethrows its stored error on close —
+      // the failure already reached `errors`; closing must not raise
+      // it again as an unhandled async error.
+      await s?.close();
+    } catch (_) {}
     for (final w in _inboxWaiters) {
       if (!w.isCompleted) w.complete();
     }

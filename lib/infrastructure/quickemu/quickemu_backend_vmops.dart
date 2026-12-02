@@ -52,7 +52,7 @@ mixin _BackendVmOps {
     return items is List
         ? [
             for (final i in items)
-              VfioDevice(Map<String, dynamic>.from(i as Map)),
+              if (i is Map) VfioDevice(Map<String, dynamic>.from(i)),
           ]
         : const [];
   }

@@ -6,6 +6,7 @@ import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:quickgui/features/diagnostics/domain/diagnostics_report.dart';
 import 'package:quickgui/infrastructure/process/host_process.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
+import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
 /// PLAT-05: guided error report. The user describes the problem,
 /// reviews exactly which sanitised diagnostics would be attached, and
@@ -170,10 +171,7 @@ class _ReportProblemDialogState extends State<ReportProblemDialog> {
     ),
     actions: [
       if (_step == 0) ...[
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.t('Cancel')),
-        ),
+        const DialogCancelButton(),
         FilledButton(
           onPressed: () => _goToStep(1),
           child: Text(context.t('Review diagnostics')),

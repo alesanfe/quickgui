@@ -59,9 +59,13 @@ mixin _BackendGuestOps {
       '--vm',
       confPath,
       if (shell) '--shell',
+      // --format must precede the `--` separator: everything after it
+      // is guest argv verbatim, so a trailing --format json would run
+      // inside the guest and leave outFmt=text — the backend would
+      // answer raw guest output instead of the JSON envelope.
+      ...formatJsonArgs,
       '--',
       ...argv,
-      ...formatJsonArgs,
     ];
     // Parse the envelope directly rather than run(): a guest command
     // that exits non-zero arrives as success:false with the captured

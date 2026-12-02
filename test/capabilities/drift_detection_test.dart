@@ -25,12 +25,13 @@ import '../support/skip_reasons.dart';
 /// reference: when upstream bumps `QEVersion`, the live version test
 /// below fails until someone re-verifies the option surface, updates
 /// the snapshot and bumps this constant in the same change.
-const String _snapshotQuickemuVersion = '5.1.0';
+const String _snapshotQuickemuVersion = '5.3.0';
 
 /// Canonical `--long` option surface of quickemu
-/// [_snapshotQuickemuVersion] and quickget, re-audited for 5.1.0
-/// (adds `--check-json`; the guest/ssh/migrate-conf/live-migration
-/// modifiers are classified unsupported in the manifest).
+/// [_snapshotQuickemuVersion] and quickget, re-audited for 5.3.0
+/// (adds quickget `--cache`/`--overlay` disk modes — classified
+/// unsupported in the manifest; the guest/ssh/migrate-conf/
+/// live-migration modifiers are classified unsupported too).
 /// Bareword subcommands dispatched to flags are included as `--x`
 /// tokens.
 const Set<String> _knownBackendOptions = {
@@ -80,7 +81,8 @@ const Set<String> _knownBackendOptions = {
   '--create-config',
   '--disable-unattended', '--download', '--insecure',
   '--list-csv', '--list-json', '--open-homepage', '--show', '--unattended',
-  '--update', '--url', '--minimum-trust', '--chunkcheck',
+  '--update', '--url', '--minimum-trust', '--chunkcheck', '--variants',
+  '--cache', '--overlay',
   // lifecycle/disk ops reachable as flags (not only bareword aliases)
   '--powerdown', '--wol', '--disk-check', '--disk-repair',
   '--luks-rekey', '--reconnect-disks', '--ova-export', '--ova-import',

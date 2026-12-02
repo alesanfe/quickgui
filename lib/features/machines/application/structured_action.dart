@@ -33,7 +33,7 @@ Future<ProcResult> runVmAction(
       exitCode: 0,
       legacy: false,
     );
-    return ProcResult(0, _actionOutput(reply.data), '');
+    return ProcResult(0, actionOutput(reply.data), '');
   } on AppFailure catch (e) {
     AppLog.event(
       AppLog.backendContract,
@@ -48,8 +48,10 @@ Future<ProcResult> runVmAction(
   }
 }
 
-/// Best human-readable projection of a command's `data` payload.
-String _actionOutput(Map<String, dynamic> data) {
+/// Best human-readable projection of a command's `data` payload —
+/// shared by `runVmAction` and the legacy-fallback wrapper so callers
+/// that inspect ProcResult output see the same text either way.
+String actionOutput(Map<String, dynamic> data) {
   final reply = data['reply'];
   if (reply is String && reply.trim().isNotEmpty) return reply;
   final message = data['message'];

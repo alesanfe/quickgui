@@ -14,14 +14,10 @@ Iterable<File> dartFiles(String dir) {
       .where((f) => f.path.endsWith('.dart'));
 }
 
-Iterable<File> featureFiles(String layer) => [
-  'catalog',
-  'downloads',
-  'machines',
-  'diagnostics',
-  'settings',
-  'home',
-].expand((f) => dartFiles('lib/features/$f/$layer'));
+/// Every feature directory — discovered, not listed, so a new feature
+/// can't dodge the contract by being absent from a hardcoded list.
+Iterable<File> featureFiles(String layer) =>
+    dartFiles('lib/features').where((f) => f.path.contains('/$layer/'));
 
 bool badImports(File f, Pattern p) => f.readAsStringSync().contains(p);
 
@@ -42,6 +38,73 @@ void main() {
         .map((f) => f.path)
         .toList();
     expect(bad, isEmpty, reason: bad.join(', '));
+  });
+
+  /// QG-020: the domain layer is pure — `flutter`/`dart:io` are already
+  /// banned above, but importing an infrastructure file would couple
+  /// the pure layer to OS integration just as hard (VmEvent lived in
+  /// `infrastructure/quickemu/` until QG-006 and the notifications
+  /// domain reached in for it).
+  test('feature domains do not import infrastructure implementations', () {
+    final bad = featureFiles('domain')
+        .where((f) => badImports(f, "import 'package:quickgui/infrastructure"))
+        .map((f) => f.path)
+        .toList();
+    expect(bad, isEmpty, reason: bad.join(', '));
+  });
+
+  /// QG-020: application may not reach into infrastructure at all —
+  /// the ports are its only boundary. `import_image.dart` lived here
+  /// and pulled dialogs, pickers and runHost — it was UI flow, now in
+  /// `create/presentation/`.
+  test('application does not import infrastructure implementations', () {
+    final bad = featureFiles('application')
+        .where((f) => badImports(f, "import 'package:quickgui/infrastructure"))
+        .map((f) => f.path)
+        .toList();
+    expect(bad, isEmpty, reason: bad.join(', '));
+  });
+
+  /// QG-020: core and shared are the bottom of the stack — importing a
+  /// feature inverts the arrow. The pinned set is the existing debt:
+  /// each entry must still import a feature (a stale exception is
+  /// removed, not kept) and the set may only shrink.
+  const allowedSharedFeatureImports = {
+    // Ergonomic re-export of the settings preferences port — the port
+    // itself lives in features/settings/application/ports.
+    'preferences_repository_x.dart',
+    'preferences_providers.dart',
+    // Shared warning banner reads backend/preflight providers to
+    // decide visibility — no port exists for that composite query yet.
+    'dependency_warning.dart',
+  };
+  test('core and shared do not import feature code (pinned exceptions)', () {
+    final bad = [...dartFiles('lib/core'), ...dartFiles('lib/shared')]
+        .where(
+          (f) =>
+              badImports(f, "import 'package:quickgui/features") &&
+              !allowedSharedFeatureImports.any((a) => f.path.endsWith(a)),
+        )
+        .map((f) => f.path)
+        .toList();
+    expect(bad, isEmpty, reason: bad.join(', '));
+    for (final a in allowedSharedFeatureImports) {
+      final still = [...dartFiles('lib/core'), ...dartFiles('lib/shared')]
+          .where((f) => f.path.endsWith(a))
+          .any((f) => badImports(f, "import 'package:quickgui/features"));
+      expect(
+        still,
+        isTrue,
+        reason:
+            '$a is pinned but no longer imports features — '
+            'remove the exception',
+      );
+    }
+    expect(
+      allowedSharedFeatureImports.length,
+      lessThanOrEqualTo(3),
+      reason: 'shared→feature exceptions may only shrink, never grow',
+    );
   });
 
   test('presentation never imports the backend implementation', () {
@@ -175,6 +238,24 @@ void main() {
         bad.add('${f.path}:$line');
       }
     }
+    expect(bad, isEmpty, reason: bad.join(', '));
+  });
+
+  /// The host-spawn boundary builds an argv LIST (`runHost`) — every
+  /// arg reaches `flatpak-spawn` verbatim, including metacharacters.
+  /// The retired `hostWrap()` instead interpolated a whole command
+  /// into `flatpak-spawn --host $cmd`, which a shell re-parses: a
+  /// crafted VM name/path could inject extra host commands. Ban the
+  /// pattern so it cannot resurface (QG-090: dead public API removed).
+  test('no shell-interpolated flatpak-spawn command strings', () {
+    final bad = dartFiles('lib')
+        .where(
+          (f) => RegExp(
+            r'''flatpak-spawn\s+--host\s+\$|flatpak-spawn\s+--host\s+"|'flatpak-spawn --host''',
+          ).hasMatch(f.readAsStringSync()),
+        )
+        .map((f) => f.path)
+        .toList();
     expect(bad, isEmpty, reason: bad.join(', '));
   });
 }

@@ -60,5 +60,9 @@ void main() {
       isFalse,
     );
     expect(parseMinisignPubkey(''), isNull);
+    // A corrupt .pub line that is not valid base64 must degrade to
+    // null — the documented contract — not leak a FormatException.
+    expect(parseMinisignPubkey('not-base64!!!'), isNull);
+    expect(parseMinisignPubkey('untrusted comment: x\n%%%'), isNull);
   });
 }

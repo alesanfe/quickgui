@@ -38,7 +38,13 @@ class LibraryPool {
 List<String> parseLibraryDirPref(String? raw) {
   if (raw == null || raw.isEmpty) return const [];
   try {
-    return (jsonDecode(raw) as List).cast<String>();
+    final decoded = jsonDecode(raw);
+    // Materialise eagerly: List.cast is lazy and would throw on first
+    // iteration — outside this try, inside the pool scan.
+    if (decoded is! List || decoded.any((e) => e is! String)) {
+      return const [];
+    }
+    return decoded.cast<String>();
   } on Object {
     return const [];
   }

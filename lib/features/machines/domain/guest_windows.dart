@@ -17,23 +17,57 @@ List<Map<String, String>> _csvRows(String stdout) {
       if (l.trim().isNotEmpty && !l.trimLeft().startsWith('#TYPE')) l.trim(),
   ];
   if (lines.length < 2) return const [];
-  List<String> cells(String line) => [
-    for (final m in RegExp('"([^"]*)"|([^,]+)').allMatches(line))
-      (m.group(1) ?? m.group(2) ?? '').trim(),
-  ];
+  // Char scanner, not a regex: `""` is the escaped quote, `,,` an
+  // empty field — dropping either shifts every later column.
+  List<String> cells(String line) {
+    final out = <String>[];
+    final buf = StringBuffer();
+    var inQuotes = false;
+    for (var i = 0; i < line.length; i++) {
+      final c = line[i];
+      if (inQuotes) {
+        if (c == '"') {
+          if (i + 1 < line.length && line[i + 1] == '"') {
+            buf.write('"');
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          buf.write(c);
+        }
+      } else if (c == '"') {
+        inQuotes = true;
+      } else if (c == ',') {
+        out.add(buf.toString().trim());
+        buf.clear();
+      } else {
+        buf.write(c);
+      }
+    }
+    out.add(buf.toString().trim());
+    return out;
+  }
+
   final header = cells(lines.first);
   return [
     for (final l in lines.skip(1))
-      {
-        for (final (i, h) in header.indexed)
-          if (i < cells(l).length) h: cells(l)[i],
+      switch (cells(l)) {
+        final c => {
+          for (final (i, h) in header.indexed)
+            if (i < c.length) h: c[i],
+        },
       },
   ];
 }
 
 int? _int(String? s) => s == null ? null : int.tryParse(s.trim());
-int? _double(String? s) =>
-    s == null ? null : double.tryParse(s.trim())?.round();
+int? _double(String? s) {
+  if (s == null) return null;
+  // tryParse('1e400') yields Infinity — and Infinity.round() throws.
+  final v = double.tryParse(s.trim());
+  return v != null && v.isFinite ? v.round() : null;
+}
 
 /// `Win32_OperatingSystem TotalVisibleMemorySize,FreePhysicalMemory`
 /// (KB) → byte counts keyed like the Linux report.

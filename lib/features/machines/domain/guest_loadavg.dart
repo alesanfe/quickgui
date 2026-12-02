@@ -7,7 +7,9 @@ Map<String, String>? parseLoadavg(String stdout) {
   final loads = [for (final s in p.take(3)) double.tryParse(s)];
   if (loads.any((v) => v == null)) return null;
   final procs = p[3].split('/');
-  if (procs.length != 2 || int.tryParse(procs[0]) == null) {
+  if (procs.length != 2 ||
+      int.tryParse(procs[0]) == null ||
+      int.tryParse(procs[1]) == null) {
     return null;
   }
   return {

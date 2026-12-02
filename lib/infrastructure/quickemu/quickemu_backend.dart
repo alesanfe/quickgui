@@ -117,10 +117,9 @@ class QuickemuBackend
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.conf'))
-        .map(
-          (f) =>
-              f.path.split(Platform.pathSeparator).last.replaceAll('.conf', ''),
-        )
+        // Strip only the trailing suffix — replaceAll would also eat
+        // '.conf' occurrences inside the name itself.
+        .map((f) => p.basenameWithoutExtension(f.path))
         .toList();
   }
 

@@ -22,7 +22,9 @@ int? rfbKeysymFor(KeyEvent event) {
   if (special != null) return special;
   final character = event.character;
   if (character == null || character.isEmpty) return null;
-  return _unicodeToKeysym(character.codeUnitAt(0));
+  // runes.first, not codeUnitAt(0): a non-BMP character is a surrogate
+  // pair and the first code unit alone is not a valid code point.
+  return _unicodeToKeysym(character.runes.first);
 }
 
 /// Converts a Unicode code point to a keysym. Latin-1 (≤ U+00FF) maps
@@ -36,6 +38,28 @@ int _unicodeToKeysym(int codePoint) {
   }
   if (codePoint <= 0xff) return codePoint;
   return 0x01000000 | codePoint;
+}
+
+/// ASCII punctuation that needs Shift held on a US layout — mirrors the
+/// set the console "type text" path used to test per character.
+const _shiftedAsciiTyped = r'!@#$%^&*()_+{}|:"<>?~';
+
+/// Maps a typed Unicode code point to the `(keysym, needsShift)` pair
+/// the console type-text path sends — distinct from [rfbKeysymFor],
+/// which maps hardware key events. Non-BMP code points become UCS
+/// keysyms (0x01000000|cp); C0 controls other than `\n` and `\t` map to
+/// nothing and are skipped by the caller.
+(int, bool)? rfbTypedKeysym(int cp) {
+  if (cp == 0x0a) return (Keysyms.enter, false);
+  if (cp == 0x09) return (Keysyms.tab, false);
+  if (cp >= 0x20 && cp <= 0x7e) {
+    final shift =
+        (cp >= 0x41 && cp <= 0x5a) ||
+        _shiftedAsciiTyped.contains(String.fromCharCode(cp));
+    return (cp, shift);
+  }
+  if (cp > 0x7e) return (cp <= 0xff ? cp : 0x01000000 | cp, false);
+  return null;
 }
 
 /// Non-printable keys — layout-independent USB positions, mapped to the
@@ -86,6 +110,18 @@ final Map<LogicalKeyboardKey, int> _specialKeysyms = {
   LogicalKeyboardKey.f10: Keysyms.f1 + 9,
   LogicalKeyboardKey.f11: Keysyms.f1 + 10,
   LogicalKeyboardKey.f12: Keysyms.f1 + 11,
+  LogicalKeyboardKey.f13: Keysyms.f1 + 12,
+  LogicalKeyboardKey.f14: Keysyms.f1 + 13,
+  LogicalKeyboardKey.f15: Keysyms.f1 + 14,
+  LogicalKeyboardKey.f16: Keysyms.f1 + 15,
+  LogicalKeyboardKey.f17: Keysyms.f1 + 16,
+  LogicalKeyboardKey.f18: Keysyms.f1 + 17,
+  LogicalKeyboardKey.f19: Keysyms.f1 + 18,
+  LogicalKeyboardKey.f20: Keysyms.f1 + 19,
+  LogicalKeyboardKey.f21: Keysyms.f1 + 20,
+  LogicalKeyboardKey.f22: Keysyms.f1 + 21,
+  LogicalKeyboardKey.f23: Keysyms.f1 + 22,
+  LogicalKeyboardKey.f24: Keysyms.f1 + 23,
   // Numeric keypad operators (digits/decimal come through
   // [KeyEvent.character] on most platforms, but explicit mappings keep
   // NumLock-off paths correct).

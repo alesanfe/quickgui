@@ -90,7 +90,13 @@ class HttpApiTransport implements ApiTransport {
         req.write(body);
       }
       final res = await req.close().timeout(const Duration(seconds: 15));
-      final text = await res.transform(utf8.decoder).join();
+      // Bound the body read too — headers arriving says nothing about
+      // a peer that stalls mid-body; the unix transport applies the
+      // same idle bound to its whole read.
+      final text = await res
+          .timeout(const Duration(seconds: 15))
+          .transform(utf8.decoder)
+          .join();
       return ApiResponse(res.statusCode, text);
     } finally {
       client.close();
@@ -117,6 +123,10 @@ class UnixSocketApiTransport implements ApiTransport {
       0,
       timeout: const Duration(seconds: 5),
     );
+    // done completes with the socket's stored write error if the
+    // daemon drops mid-request; consume it so it cannot escape the
+    // zone as an unhandled async error.
+    unawaited(socket.done.catchError((Object _) {}));
     try {
       final buf = StringBuffer()
         ..write('$method $path HTTP/1.1\r\n')
@@ -139,7 +149,11 @@ class UnixSocketApiTransport implements ApiTransport {
           .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk));
       return parseHttpResponse(utf8.decode(raw));
     } finally {
-      await socket.close();
+      // A reset socket rethrows its stored error on close — releasing
+      // it must not mask the response error that matters.
+      try {
+        await socket.close();
+      } catch (_) {}
     }
   }
 }
@@ -175,7 +189,9 @@ String _decodeChunked(String raw) {
     rest = rest.substring(nl + 2);
     if (rest.length < size) break;
     out.write(rest.substring(0, size));
-    rest = rest.substring(size + 2); // trailing CRLF
+    // A truncated body can end exactly at the chunk data — no trailing
+    // CRLF to skip. Treat that as end of stream instead of RangeError.
+    rest = rest.length >= size + 2 ? rest.substring(size + 2) : '';
   }
   return out.toString();
 }
@@ -224,14 +240,38 @@ class ApiEndpointDiscovery {
     s = s
         .replaceFirst(RegExp('^https?://'), '')
         .replaceAll(RegExp(r'/.*$'), '');
-    if (s.isEmpty) return null;
+    // 'user@host' parses as URI userinfo — the Bearer token would be
+    // sent to a host the user never typed. Refuse it entirely.
+    if (s.isEmpty || s.contains('@')) return null;
+    // A bare IPv6 literal carries several colons — splitting at the
+    // last one would carve a bogus port out of the address ('::1' →
+    // host=':' port=1). Unbracketed '::1:8080' is all address, never
+    // host:port (RFC 3986 requires brackets for v6+port anyway); the
+    // brackets are also what the http:// URL builder needs. A valid
+    // literal has '::' compression or exactly 8 groups (7 colons).
+    if (!s.startsWith('[') &&
+        RegExp(r'^[0-9a-fA-F:.%]+$').hasMatch(s) &&
+        (s.contains('::') || ':'.allMatches(s).length == 7)) {
+      return HttpApiTransport('[$s]', defaultPort);
+    }
     final i = s.lastIndexOf(':');
     if (i >= 0) {
       final port = int.tryParse(s.substring(i + 1));
       final host = s.substring(0, i);
-      if (port != null && port > 0 && port <= 65535 && host.isNotEmpty) {
+      // A ':' inside the host is only legal bracketed ('[::1]:8080')
+      // — unbracketed it means the split carved an IPv6 literal.
+      final hostOk =
+          host.isNotEmpty &&
+          (!host.contains(':') || (host.startsWith('[') && host.endsWith(']')));
+      if (port != null && port > 0 && port <= 65535 && hostOk) {
         return HttpApiTransport(host, port);
       }
+      // Failed host:port — ':' can never appear in a bare hostname,
+      // so 'host:abc' / ':8080' / 'host:' are malformed settings.
+      // Returning null skips the doomed probe and uses local sockets;
+      // a bracketed IPv6 literal without a port ('[::1]') stays a
+      // valid bare host via the fallthrough below.
+      if (!(s.startsWith('[') && s.endsWith(']'))) return null;
     }
     return HttpApiTransport(s, defaultPort);
   }
@@ -316,7 +356,18 @@ class QuickemuApiClient {
         detail: 'Service requires an access token',
       );
     }
-    final data = _envelopeData(res);
+    // _envelopeData throws typed AppFailures for 403 and errors[]
+    // bodies — a probe must never leak one: the discovery loop would
+    // die instead of reporting the service as unusable.
+    final Map<String, dynamic>? data;
+    try {
+      data = _envelopeData(res);
+    } on AppFailure {
+      return const ApiProbe(
+        status: ApiServiceStatus.incompatible,
+        detail: 'Service answered with an unexpected format',
+      );
+    }
     if (data == null || data['ok'] != true) {
       return const ApiProbe(
         status: ApiServiceStatus.incompatible,
@@ -374,9 +425,9 @@ class QuickemuApiClient {
   /// VM names feed server-side globs and path joins — the daemon
   /// rejects traversal, and the client refuses to even send it.
   String _checkedVm(String vm) {
-    if (vm.isEmpty ||
-        vm.contains('..') ||
-        RegExp(r'[/\\?*\[\]]').hasMatch(vm)) {
+    if (!RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(vm) ||
+        vm.startsWith('.') ||
+        vm.contains('..')) {
       throw const AppFailure(
         AppFailureKind.validation,
         'INVALID_VM_NAME',
@@ -436,7 +487,13 @@ class QuickemuApiClient {
     }
     final errors = json['errors'];
     if (errors is List && errors.isNotEmpty) {
-      final code = '${(errors.first as Map?)?['code'] ?? 'API_ERROR'}';
+      // Entries are expected to be {"code": ...} objects, but a
+      // malformed daemon may send anything — a cast here would leak
+      // a raw TypeError past the typed AppFailure path.
+      final first = errors.first;
+      final code = first is Map
+          ? '${first['code'] ?? 'API_ERROR'}'
+          : 'API_ERROR';
       throw AppFailure(
         code == 'INVALID_ARGUMENT'
             ? AppFailureKind.validation

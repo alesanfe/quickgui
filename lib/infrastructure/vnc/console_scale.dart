@@ -111,6 +111,21 @@ Offset? consolePointToFb({
   double devicePixelRatio = 1.0,
   Offset scrollOffset = Offset.zero,
 }) {
+  if (mode == ConsoleScaleMode.stretch) {
+    // Stretch is non-uniform — a single scale factor cannot express
+    // it, so each axis maps against its own ratio. The dst rect is
+    // the whole viewport, so no letterbox margin can swallow a point.
+    final fw = fbSize.width <= 0 ? 1.0 : fbSize.width;
+    final fh = fbSize.height <= 0 ? 1.0 : fbSize.height;
+    final vw = viewport.width <= 0 ? 1.0 : viewport.width;
+    final vh = viewport.height <= 0 ? 1.0 : viewport.height;
+    final x = (point.dx * fw / vw).round();
+    final y = (point.dy * fh / vh).round();
+    if (x < 0 || y < 0 || x >= fbSize.width || y >= fbSize.height) {
+      return null;
+    }
+    return Offset(x.toDouble(), y.toDouble());
+  }
   final t = consoleTransform(
     fbSize: fbSize,
     viewport: viewport,

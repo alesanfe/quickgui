@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
+import 'package:quickgui/infrastructure/process/process_fingerprint.dart';
 
 /// LIFE-03: auto-pause idle VMs. Each manager tick hands the running
 /// set to `tick`; a VM whose QEMU process burns under the per-minute
@@ -30,18 +31,56 @@ class VmIdleWatcher extends Notifier<Map<String, VmIdleSample>> {
     for (final vm in running.keys) {
       var rec = next[vm] ?? const VmIdleSample();
       var pid = rec.pid;
-      if (pid == 0) {
-        pid =
-            (await ref.read(backendProvider).inspectVirtualMachine(vm)).pid ??
-            0;
+      var fp = ProcessFingerprint.read(pid);
+      // Trust the cached pid while its fingerprint validates; a record
+      // without one yet (fresh resolve, or pre-QG-006 samples) trusts a
+      // readable pid once and captures the fingerprint below.
+      final trusted =
+          fp != null &&
+          (rec.startTime == 0 ||
+              (fp.startTime == rec.startTime && fp.exe == rec.exe));
+      if (!trusted) {
+        // Never seen, dead, or a recycled pid — a QEMU restart between
+        // ticks swaps the process under the same name; keeping the
+        // stale pid here would leave the watcher permanently blind to
+        // the new process (or worse, measure a foreign one).
+        // `running[vm]` carries the pool-resolved conf path — inspect
+        // needs its stem so pooled VMs resolve outside the primary dir.
+        // A backend failure for one VM must not abort the whole tick —
+        // it is treated as unmeasurable, same as a dead pid.
+        try {
+          pid =
+              (await ref
+                      .read(backendProvider)
+                      .inspectVirtualMachine(
+                        p.withoutExtension(running[vm] ?? '$vm.conf'),
+                      ))
+                  .pid ??
+              0;
+        } catch (_) {
+          pid = 0;
+        }
+        fp = ProcessFingerprint.read(pid);
       }
-      final j = pid > 0 ? _jiffies(pid) : null;
-      if (j == null) {
-        rec = VmIdleSample(pid: pid); // can't measure — reset the streak
+      final j = fp?.cpuJiffies;
+      if (fp == null || j == null) {
+        // Can't measure — reset the streak AND the pid.
+        rec = const VmIdleSample();
       } else if (rec.jiffies > 0 && j - rec.jiffies < _idleJiffiesPerMin) {
-        rec = VmIdleSample(pid: pid, jiffies: j, idleMin: rec.idleMin + 1);
+        rec = VmIdleSample(
+          pid: pid,
+          jiffies: j,
+          idleMin: rec.idleMin + 1,
+          startTime: fp.startTime,
+          exe: fp.exe,
+        );
       } else {
-        rec = VmIdleSample(pid: pid, jiffies: j);
+        rec = VmIdleSample(
+          pid: pid,
+          jiffies: j,
+          startTime: fp.startTime,
+          exe: fp.exe,
+        );
       }
       next[vm] = rec;
       if (rec.idleMin >= idleMinutes) {
@@ -59,23 +98,24 @@ class VmIdleWatcher extends Notifier<Map<String, VmIdleSample>> {
     }
     state = next;
   }
-
-  int? _jiffies(int pid) {
-    try {
-      final s = File('/proc/$pid/stat').readAsStringSync();
-      final f = s.substring(s.lastIndexOf(')') + 2).split(' ');
-      return int.parse(f[11]) + int.parse(f[12]);
-    } catch (_) {
-      return null;
-    }
-  }
 }
 
 class VmIdleSample {
-  const VmIdleSample({this.pid = 0, this.jiffies = 0, this.idleMin = 0});
+  const VmIdleSample({
+    this.pid = 0,
+    this.jiffies = 0,
+    this.idleMin = 0,
+    this.startTime = 0,
+    this.exe = '',
+  });
   final int pid;
   final int jiffies;
   final int idleMin;
+
+  /// QG-006: the pid's captured identity — kernel start time plus exe
+  /// name — so a recycled pid never validates as "the same process".
+  final int startTime;
+  final String exe;
 }
 
 final vmIdleWatcherProvider =

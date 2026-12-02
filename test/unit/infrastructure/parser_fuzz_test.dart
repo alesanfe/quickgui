@@ -152,6 +152,20 @@ void main() {
       }
     });
 
+    test('csv catalogue keeps column positions on quoted commas', () {
+      // A display name containing a comma must arrive quoted — a naive
+      // split(',') shifts every later column and mis-identifies the OS.
+      const csv =
+          'Display Name,OS,Release,Option,Downloader\n'
+          '"ReactOS, Community",reactos,latest,,curl\n'
+          'plain,plainos,1.0,opt,wget\n'
+          '"say ""hi""",quoted,2.0,,axel\n';
+      final rows = parseOsCatalogueCsv(csv);
+      expect(rows[0], ['ReactOS, Community', 'reactos', 'latest', '', 'curl']);
+      expect(rows[1], ['plain', 'plainos', '1.0', 'opt', 'wget']);
+      expect(rows[2], ['say "hi"', 'quoted', '2.0', '', 'axel']);
+    });
+
     test('envelope extension types never throw on wrong-typed values', () {
       // A corrupt ops-journal line or half-written stats payload must
       // degrade to null/empty at getter time — TypeError here crashes
@@ -405,5 +419,70 @@ void main() {
         );
       }
     });
+  });
+
+  test('parseVariantsJson survives a malformed tags field', () {
+    // One variant carrying a non-List `tags` must not nuke the whole
+    // availability matrix — the cast threw inside the comprehension
+    // and the outer catch returned null for every entry.
+    final json = jsonEncode({
+      'ok': true,
+      'data': {
+        'variants': [
+          {
+            'os': 'ubuntu',
+            'release': '24.04',
+            'edition': '',
+            'arch': 'amd64',
+            'available': true,
+            'tags': 'oops-not-a-list',
+          },
+          {
+            'os': 'debian',
+            'release': '12',
+            'edition': '',
+            'arch': 'arm64',
+            'available': false,
+            'reason': 'no image',
+            'tags': ['netinst'],
+          },
+        ],
+      },
+    });
+    final variants = parseVariantsJson(json);
+    expect(variants, isNotNull);
+    expect(variants, hasLength(2));
+    expect(variants!.first.os, 'ubuntu');
+    expect(variants.last.arch, 'arm64');
+    expect(variants.last.tags, ['netinst']);
+  });
+
+  test('parseOsCatalogueJson skips a non-Map row instead of nulling all', () {
+    // A stray scalar element in the catalogue array threw on
+    // `e['Display Name']` and the outer catch returned null — losing
+    // every OS row because of one bad entry.
+    final rows = parseOsCatalogueJson(
+      jsonEncode([
+        {
+          'Display Name': 'Ubuntu 24.04',
+          'OS': 'ubuntu',
+          'Release': '24.04',
+          'Option': '',
+          'Downloader': 'quickget',
+        },
+        'corrupt-scalar-row',
+        {
+          'Display Name': 'Debian 12',
+          'OS': 'debian',
+          'Release': '12',
+          'Option': '',
+          'Downloader': 'quickget',
+        },
+      ]),
+    );
+    expect(rows, isNotNull);
+    expect(rows, hasLength(2));
+    expect(rows!.first[0], 'Ubuntu 24.04');
+    expect(rows.last[1], 'debian');
   });
 }

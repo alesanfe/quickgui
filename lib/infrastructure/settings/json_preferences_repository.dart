@@ -45,4 +45,12 @@ class JsonFilePreferencesRepository implements PreferencesRepository {
     prefs['flutter.$key'] = value;
     await _write(prefs);
   }
+
+  @override
+  Future<void> remove(String key) async {
+    final prefs = await _read();
+    if (!prefs.containsKey('flutter.$key')) return;
+    prefs.remove('flutter.$key');
+    await _write(prefs);
+  }
 }

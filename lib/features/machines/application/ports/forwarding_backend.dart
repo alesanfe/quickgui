@@ -138,8 +138,8 @@ abstract class ForwardingVirtualizationBackend
   @override
   Future<ProcResult> verifyImage(String isoPath) => inner.verifyImage(isoPath);
   @override
-  Future<ProcResult> killVmProcess(String vmName) =>
-      inner.killVmProcess(vmName);
+  Future<ProcResult> killVmProcess(String vmName, {String? confPath}) =>
+      inner.killVmProcess(vmName, confPath: confPath);
   @override
   Future<ProcResult> openVmFolder(String vmName) => inner.openVmFolder(vmName);
   @override

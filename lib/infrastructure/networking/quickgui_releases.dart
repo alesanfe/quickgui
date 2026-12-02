@@ -44,9 +44,10 @@ ReleaseCheck _error(String kind, [String? detail]) => (
 /// is in flight.
 Future<ReleaseCheck> fetchLatestQuickguiRelease({
   bool includePrerelease = false,
+  Duration bodyTimeout = const Duration(seconds: 15),
 }) async {
+  final client = HttpClient();
   try {
-    final client = HttpClient();
     final req = await client
         .getUrl(
           Uri.parse(
@@ -66,7 +67,10 @@ Future<ReleaseCheck> fetchLatestQuickguiRelease({
         'HTTP ${res.statusCode} — api.github.com',
       );
     }
-    final body = await res.transform(utf8.decoder).join();
+    // The header timeouts above do not cover the body — a peer that
+    // sends headers then stalls must not pend the update check
+    // forever (same contract as the API client and update downloads).
+    final body = await res.transform(utf8.decoder).join().timeout(bodyTimeout);
     return includePrerelease
         ? parseReleaseListJson(body)
         : parseReleaseJson(body);
@@ -78,6 +82,10 @@ Future<ReleaseCheck> fetchLatestQuickguiRelease({
     return _error('connection', e.message);
   } catch (_) {
     return _error('unknown');
+  } finally {
+    // Every return above (success, non-200, error kind) must release
+    // the client — it owns keep-alive sockets.
+    client.close();
   }
 }
 

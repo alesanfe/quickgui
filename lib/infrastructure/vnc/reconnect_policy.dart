@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 /// Exponential-backoff schedule for RFB reconnection attempts.
 ///
 /// Kept separate from the console page so the cadence is unit-testable
@@ -27,8 +25,14 @@ class ReconnectPolicy {
   /// Delay before attempt [attempt] (0-based): 1s, 2s, 4s, …, capped.
   Duration delayFor(int attempt) {
     if (attempt < 0) return Duration.zero;
-    final ms = base.inMilliseconds * math.pow(2, attempt);
-    return Duration(milliseconds: math.min(ms.toInt(), cap.inMilliseconds));
+    // Double per attempt with early saturation — math.pow(2, n) on
+    // int args wraps mod 2^64 (2^100 → 0), so the exponent must never
+    // reach the power function for large attempts.
+    var ms = base.inMilliseconds;
+    for (var i = 0; i < attempt && ms < cap.inMilliseconds; i++) {
+      ms *= 2;
+    }
+    return ms >= cap.inMilliseconds ? cap : Duration(milliseconds: ms);
   }
 
   /// Whether another attempt may be scheduled after [attemptsDone].

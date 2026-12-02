@@ -11,7 +11,7 @@ mixin _BackendDataOps {
     return items is List
         ? [
             for (final i in items)
-              TrashEntry(Map<String, dynamic>.from(i as Map)),
+              if (i is Map) TrashEntry(Map<String, dynamic>.from(i)),
           ]
         : const [];
   }
@@ -35,7 +35,7 @@ mixin _BackendDataOps {
     return events is List
         ? [
             for (final e in events)
-              JournalEvent(Map<String, dynamic>.from(e as Map)),
+              if (e is Map) JournalEvent(Map<String, dynamic>.from(e)),
           ]
         : const [];
   }
@@ -50,7 +50,7 @@ mixin _BackendDataOps {
     return items is List
         ? [
             for (final i in items)
-              BackupEntry(Map<String, dynamic>.from(i as Map)),
+              if (i is Map) BackupEntry(Map<String, dynamic>.from(i)),
           ]
         : const [];
   }
@@ -96,7 +96,7 @@ mixin _BackendDataOps {
     return items is List
         ? [
             for (final i in items)
-              SnapshotEntry(Map<String, dynamic>.from(i as Map)),
+              if (i is Map) SnapshotEntry(Map<String, dynamic>.from(i)),
           ]
         : const [];
   }

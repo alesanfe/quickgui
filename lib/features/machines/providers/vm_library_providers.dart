@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/core/constants/preference_keys.dart';
@@ -9,6 +11,7 @@ import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
 import 'package:quickgui/features/machines/domain/library_pool.dart';
+import 'package:quickgui/features/machines/domain/vom_probe.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
@@ -138,10 +141,17 @@ final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
   ];
   final confs = <(String, File)>[]; // (pool root, conf file)
   for (final pool in pools) {
-    await for (final entry in Directory(pool.path).list(followLinks: false)) {
-      if (entry is File && entry.path.endsWith('.conf')) {
-        confs.add((pool.path, entry));
+    // libraryPoolsProvider resolves once — a pool deleted afterwards
+    // stays in the list until prefs change. Its machines simply drop
+    // out of the library; an unlistable dir must not sink the scan.
+    try {
+      await for (final entry in Directory(pool.path).list(followLinks: false)) {
+        if (entry is File && entry.path.endsWith('.conf')) {
+          confs.add((pool.path, entry));
+        }
       }
+    } on FileSystemException {
+      // Pool removed or unreadable since the pool list resolved.
     }
   }
 
@@ -181,13 +191,23 @@ final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
     );
   }
 
+  // One uninspectable VM (backend spawn failure, torn pid file) must
+  // not reject the whole batch — a single bad entry hides every VM.
+  Future<LibraryMachine?> inspectSafely((String, File) e) async {
+    try {
+      return await inspect(e);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // Each machine costs a backend spawn — run them concurrently but
   // bound the fan-out so a large library can't fork-bomb the host.
   final machines = <LibraryMachine>[];
   for (var i = 0; i < confs.length; i += 8) {
     final end = i + 8 > confs.length ? confs.length : i + 8;
     machines.addAll(
-      (await Future.wait(confs.sublist(i, end).map(inspect))).nonNulls,
+      (await Future.wait(confs.sublist(i, end).map(inspectSafely))).nonNulls,
     );
   }
   machines.sort((a, b) => a.name.compareTo(b.name));
@@ -217,6 +237,36 @@ final vmLastUsedProvider = FutureProvider.family<DateTime?, String>((
   return newest;
 });
 
+/// Boot-probe verdict for a VM directory — `<vmDir>/.vom-probe.json`,
+/// written by `quickget-vm vom-probe`. Null means "no test on record";
+/// a corrupt file degrades the same way rather than surfacing an
+/// error, since the report is evidence, not configuration. Refreshes
+/// with the library poll like [vmLastUsedProvider].
+// ignore: specify_nonobvious_property_types
+final vmProbeReportProvider = FutureProvider.family<VomProbeReport?, String>((
+  ref,
+  vmDir,
+) async {
+  ref.watch(vmLibraryProvider);
+  final file = File(p.join(vmDir, '.vom-probe.json'));
+  if (!file.existsSync()) return null;
+  try {
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map<String, dynamic>) return null;
+    return vomProbeReportFromMap(decoded);
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Actual disk usage of a qcow2 (`qemu-img info --output=json`), memoized
+/// per resolved path — a `FutureBuilder` holding the call inline would
+/// respawn qemu-img on every parent rebuild.
+// ignore: specify_nonobvious_property_types
+final diskUsageProvider = FutureProvider.family<int?, String>((ref, path) {
+  return ref.watch(hostProbeProvider).diskImageUsageBytes(path);
+});
+
 final hostFreeSpaceProvider = FutureProvider<int?>((ref) async {
   final probe = ref.watch(hostProbeProvider);
   return await probe.freeSpaceBytes(await probe.workingDirectory());
@@ -226,7 +276,7 @@ final hostFreeSpaceProvider = FutureProvider<int?>((ref) async {
 /// surfaces it so the figure is not mistaken for live data.
 final hostFreeSpaceCheckedAtProvider = Provider<DateTime?>((ref) {
   final free = ref.watch(hostFreeSpaceProvider);
-  return free.hasValue ? DateTime.now() : null;
+  return free.hasValue ? clock.now() : null;
 });
 
 /// Guest network addresses via QGA for the VM at `confPath` (QG-050) —
@@ -251,6 +301,33 @@ final guestIpProvider = FutureProvider.family<GuestIpInfo, String>((
   }
 });
 
+/// Pool dir holding [vm]'s runtime dir — prefers the pool where the
+/// event journal actually exists (a VM moved between pools leaves the
+/// freshest journal with the live entry), then any pool containing
+/// `<pool>/<vm>/`, then the primary pool, then the first pool, then
+/// the working dir. Resolving via [libraryPoolsProvider] keeps this
+/// off the heavy [vmLibraryProvider] scan — a journal path lookup must
+/// not spawn backend inspections.
+String poolDirForVm(
+  List<LibraryPool> pools,
+  String vm,
+  String fallbackWorkingDir,
+) {
+  String? dirMatch;
+  for (final pool in pools) {
+    final vmDir = p.join(pool.path, vm);
+    if (File(p.join(vmDir, '$vm.events.jsonl')).existsSync()) {
+      return pool.path;
+    }
+    dirMatch ??= Directory(vmDir).existsSync() ? pool.path : null;
+  }
+  if (dirMatch != null) return dirMatch;
+  for (final pool in pools) {
+    if (pool.primary) return pool.path;
+  }
+  return pools.isEmpty ? fallbackWorkingDir : pools.first.path;
+}
+
 /// Issue events (crashes, failed ops) in the last 24 h for the
 /// health card (QG-041) — one-shot read, no journal tail.
 // ignore: specify_nonobvious_property_types
@@ -258,12 +335,11 @@ final vmRecentIssuesProvider = FutureProvider.family<int, String>((
   ref,
   vm,
 ) async {
-  final probe = ref.watch(hostProbeProvider);
-  final directory = await probe.workingDirectory();
-  final root = directory.isEmpty
-      ? ref.watch(workingDirectoryProvider)
-      : directory;
-  return await VmEventLog(p.join(root, vm, '$vm.events.jsonl'))
+  // STO-04: the journal lives under `<pool>/<vm>/`, not necessarily
+  // the primary working dir.
+  final pools = await ref.watch(libraryPoolsProvider.future);
+  final pool = poolDirForVm(pools, vm, ref.watch(workingDirectoryProvider));
+  return await VmEventLog(p.join(pool, vm, '$vm.events.jsonl'))
       .recentIssueCount(const Duration(hours: 24));
 });
 
@@ -276,12 +352,12 @@ final vmEventJournalProvider = StreamProvider.family<VmEvent, String>((
   ref,
   vm,
 ) async* {
-  final probe = ref.watch(hostProbeProvider);
-  final directory = await probe.workingDirectory();
-  final root = directory.isEmpty
-      ? ref.watch(workingDirectoryProvider)
-      : directory;
-  final log = VmEventLog(p.join(root, vm, '$vm.events.jsonl'));
+  // STO-04: read (not watch) the pool list once — this provider
+  // invalidates vmLibraryProvider on state-changing events, and a
+  // watched pool dep would restart the stream and replay the journal.
+  final pools = await ref.read(libraryPoolsProvider.future);
+  final pool = poolDirForVm(pools, vm, ref.read(workingDirectoryProvider));
+  final log = VmEventLog(p.join(pool, vm, '$vm.events.jsonl'));
   await for (final event in log.watch()) {
     if (event is VmEventGap || event.changesState) {
       ref.invalidate(vmLibraryProvider);

@@ -224,7 +224,11 @@ void main() {
       expect(compareVersions('5.1.0', '4.9.8'), greaterThan(0));
       expect(compareVersions('4.9.8', '5.0'), lessThan(0));
       expect(compareVersions('5.1.0', '5.1.0'), 0);
-      expect(compareVersions('5.1', '5.1.0'), lessThan(0));
+      // Missing trailing components are zeros: 5.1 == 5.1.0 — flagging
+      // it below minimum would fabricate a skew warning.
+      expect(compareVersions('5.1', '5.1.0'), 0);
+      expect(compareVersions('5.1.0', '5.1'), 0);
+      expect(compareVersions('5.1.1', '5.1'), greaterThan(0));
       expect(compareVersions('10.0', '9.9'), greaterThan(0));
     });
   });

@@ -55,6 +55,17 @@ void main() {
       expect(await repo.get('l'), ['a', 'b']);
       expect(await repo.get('missing'), isNull);
     });
+
+    test('set(key, null) clears the stored value', () async {
+      // Parity with JsonFilePreferencesRepository, where a null write
+      // makes get() return null. A no-op here would leave the stale
+      // value readable — the two stores would disagree.
+      SharedPreferences.setMockInitialValues({});
+      final repo = SharedPreferencesRepository();
+      await repo.set('k', 'old');
+      await repo.set('k', null);
+      expect(await repo.get('k'), isNull);
+    });
   });
 
   group('fetchLatestQuickguiRelease', () {
@@ -99,6 +110,35 @@ void main() {
       expect(r.errorKind, 'service');
     });
 
+    test('closes the http client on success', () async {
+      _FakeHttpClient? made;
+      await HttpOverrides.runZoned(
+        fetchLatestQuickguiRelease,
+        createHttpClient: (_) =>
+            made = _FakeHttpClient('{"tag_name": "1.2.3"}'),
+      );
+      expect(made!.closed, isTrue);
+    });
+
+    test('closes the http client on a non-200 status', () async {
+      _FakeHttpClient? made;
+      await HttpOverrides.runZoned(
+        fetchLatestQuickguiRelease,
+        createHttpClient: (_) =>
+            made = _FakeHttpClient('denied', statusCode: 403),
+      );
+      expect(made!.closed, isTrue);
+    });
+
+    test('closes the http client when the request throws', () async {
+      _FailingHttpClient? made;
+      await HttpOverrides.runZoned(
+        fetchLatestQuickguiRelease,
+        createHttpClient: (_) => made = _FailingHttpClient(),
+      );
+      expect(made!.closed, isTrue);
+    });
+
     test('flags a "connection" error when the request fails', () async {
       final r = await HttpOverrides.runZoned(
         fetchLatestQuickguiRelease,
@@ -107,35 +147,67 @@ void main() {
       expect(r.version, isEmpty);
       expect(r.errorKind, 'connection');
     });
+
+    test('a stalled body times out instead of hanging', () async {
+      // Headers arrive (200), one chunk lands, then the peer goes
+      // silent — the body join must be bounded like the header wait
+      // or the update check pends forever.
+      final pending = StreamController<List<int>>();
+      addTearDown(pending.close);
+      pending.add(utf8.encode('{"tag_name":'));
+      final r = await HttpOverrides.runZoned(
+        () => fetchLatestQuickguiRelease(
+          bodyTimeout: const Duration(milliseconds: 200),
+        ),
+        createHttpClient: (_) => _FakeHttpClient.stream(pending.stream),
+      );
+      expect(r.errorKind, 'timeout');
+    });
   });
 }
 
 class _FakeHttpClient extends Fake implements HttpClient {
-  _FakeHttpClient(this._body, {this.statusCode = 200});
+  _FakeHttpClient(this._body, {this.statusCode = 200}) : _stream = null;
+  _FakeHttpClient.stream(Stream<List<int>> stream)
+    : _body = '',
+      statusCode = 200,
+      _stream = stream;
   final String _body;
+  final Stream<List<int>>? _stream;
   final int statusCode;
+  bool closed = false;
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async =>
-      _FakeRequest(_body, statusCode);
+      _FakeRequest(_body, statusCode, stream: _stream);
+
+  @override
+  void close({bool force = false}) => closed = true;
 }
 
 class _FailingHttpClient extends Fake implements HttpClient {
+  bool closed = false;
+
   @override
   Future<HttpClientRequest> getUrl(Uri url) =>
       throw const SocketException('offline');
+
+  @override
+  void close({bool force = false}) => closed = true;
 }
 
 class _FakeRequest extends Fake implements HttpClientRequest {
-  _FakeRequest(this._body, this._statusCode);
+  _FakeRequest(this._body, this._statusCode, {this._stream});
   final String _body;
   final int _statusCode;
+  final Stream<List<int>>? _stream;
 
   @override
   final HttpHeaders headers = _FakeHeaders();
 
   @override
-  Future<HttpClientResponse> close() async => _FakeResponse(_body, _statusCode);
+  Future<HttpClientResponse> close() async =>
+      _FakeResponse(_body, _statusCode, stream: _stream);
 }
 
 class _FakeHeaders extends Fake implements HttpHeaders {
@@ -144,10 +216,10 @@ class _FakeHeaders extends Fake implements HttpHeaders {
 }
 
 class _FakeResponse extends Fake implements HttpClientResponse {
-  _FakeResponse(this._body, this._statusCode);
-  final String _body;
+  _FakeResponse(String body, this._statusCode, {Stream<List<int>>? stream})
+    : _stream = stream ?? Stream.value(utf8.encode(body));
   final int _statusCode;
-  late final Stream<List<int>> _stream = Stream.value(utf8.encode(_body));
+  late final Stream<List<int>> _stream;
 
   @override
   int get statusCode => _statusCode;

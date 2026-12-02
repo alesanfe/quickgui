@@ -11,16 +11,20 @@ Future<ProcessResult> runHost(
   List<String> args, {
   String? workingDirectory,
 }) {
+  final sandboxed = HostPlatform.isFlatpak;
   final argv = hostArgv(
     exe,
     args,
     workingDirectory: workingDirectory,
-    sandboxed: HostPlatform.isFlatpak,
+    sandboxed: sandboxed,
   );
   return Process.run(
     argv.first,
     argv.sublist(1),
-    workingDirectory: workingDirectory,
+    workingDirectory: launcherWorkingDirectory(
+      workingDirectory,
+      sandboxed: sandboxed,
+    ),
   );
 }
 
@@ -44,16 +48,25 @@ List<String> hostArgv(
   ];
 }
 
-/// Prefix a shell command so it runs on the host when sandboxed.
-String hostWrap(String command) =>
-    hostWrapFor(command, sandboxed: HostPlatform.isFlatpak);
-
-/// Pure variant of [hostWrap] — injects the sandbox decision for tests.
-String hostWrapFor(String command, {required bool sandboxed}) =>
-    sandboxed ? 'flatpak-spawn --host $command' : command;
+/// cwd for the *launcher* process itself. Under Flatpak the target's
+/// cwd rides `--directory` to the host side of the spawn; the
+/// launcher (flatpak-spawn) must keep its own cwd — [workingDirectory]
+/// may be a host-only path invisible inside the sandbox
+/// (`--filesystem=home` only), which would make the spawn throw
+/// before flatpak-spawn even runs.
+String? launcherWorkingDirectory(
+  String? workingDirectory, {
+  required bool sandboxed,
+}) => sandboxed ? null : workingDirectory;
 
 /// True if [binary] is found on PATH.
 Future<bool> commandAvailable(String binary) async {
-  final result = await runHost('which', [binary]);
-  return result.exitCode == 0;
+  try {
+    final result = await runHost('which', [binary]);
+    return result.exitCode == 0;
+  } catch (_) {
+    // A spawn failure is "not available" — callers probe with this
+    // (several unawaited), so a ProcessException must not escape.
+    return false;
+  }
 }

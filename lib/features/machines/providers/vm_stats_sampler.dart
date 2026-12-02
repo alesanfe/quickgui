@@ -3,10 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path;
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
+import 'package:quickgui/infrastructure/process/process_fingerprint.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/window_visibility_provider.dart';
 
@@ -77,21 +81,88 @@ class VmSample {
   }
 }
 
-/// Jiffies consumed by [pid] (utime+stime, fields 14–15 of /proc stat).
-/// The comm field may contain spaces/parens — split after the last ')'.
-int? _procJiffies(int pid) {
-  try {
-    final s = File('/proc/$pid/stat').readAsStringSync();
-    final fields = s.substring(s.lastIndexOf(')') + 2).split(' ');
-    // After ')' we are at field 3 (state); utime=14→index 11, stime=15→12.
-    return int.parse(fields[11]) + int.parse(fields[12]);
-  } catch (_) {
-    return null;
+/// Rotates [histFile] once it exceeds ~1 MB, keeping only the newest
+/// tail — at most 2000 lines AND ~512 KB of payload, so the history
+/// stays bounded even when individual samples are huge (a >1 MB file
+/// with fewer than 2000 lines must not hit `skip(negative)`).
+/// Best-effort — callers wrap in try/catch because history must never
+/// break sampling.
+void rotateSampleHistory(File histFile) {
+  if (histFile.lengthSync() <= 1024 * 1024) return;
+  final lines = histFile.readAsLinesSync();
+  final kept = <String>[];
+  var size = 0;
+  for (var i = lines.length - 1; i >= 0; i--) {
+    final cost = lines[i].length + 1;
+    if (kept.isNotEmpty && (size + cost > 512 * 1024 || kept.length >= 2000)) {
+      break;
+    }
+    kept.add(lines[i]);
+    size += cost;
   }
+  histFile.writeAsStringSync('${kept.reversed.join('\n')}\n');
+}
+
+/// Decodes the append-only JSONL metrics history, skipping corrupt
+/// lines (a truncated write leaves a torn tail record — one bad line
+/// must not forfeit the rest of the history).
+List<VmSample> decodeSampleHistory(Iterable<String> lines) {
+  final out = <VmSample>[];
+  for (final l in lines) {
+    try {
+      final s = VmSample.fromJson(jsonDecode(l));
+      if (s != null) out.add(s);
+    } catch (_) {
+      // Skip the corrupt line — keep the rest of the history.
+    }
+  }
+  return out;
 }
 
 /// Clock ticks per second — 100 (USER_HZ) on every supported Linux.
 const _ticksPerSec = 100;
+
+/// The live QEMU process behind the cached `(pid, fp)` pair — or a
+/// freshly resolved one when the fingerprint no longer validates.
+/// `inspect` only ever returns the pid while the VM is up, but a
+/// stop+start between two sample rounds replaces the process under
+/// the same VM name, and a recycled pid can host an unrelated process:
+/// the fingerprint (start time + exe) is the identity oracle. Returns
+/// pid 0/null when the backend can't name one — CPU% simply reports
+/// null that round.
+Future<(int, ProcessFingerprint?)> _liveProcess(
+  VirtualizationBackend backend,
+  String vmName,
+  int pid,
+  ProcessFingerprint? fp,
+) async {
+  if (pid != 0) {
+    // /proc is the only liveness oracle — off Linux it never answers,
+    // so a nonzero cached pid stays trusted and inspect isn't re-spawned
+    // every round for a signal that cannot exist there.
+    if (!Platform.isLinux) return (pid, null);
+    final now = ProcessFingerprint.read(pid);
+    // An unfingerprinted-but-readable pid is still trusted (first
+    // sight after a resolve); a fingerprinted one must match.
+    if (now != null && (fp == null || fp.sameIdentityAs(now))) {
+      return (pid, now);
+    }
+  }
+  try {
+    final np = (await backend.inspectVirtualMachine(vmName)).pid ?? 0;
+    return (np, np > 0 ? ProcessFingerprint.read(np) : null);
+  } catch (_) {
+    return (0, null);
+  }
+}
+
+/// Counter deltas are monotonic per QEMU process — a negative delta
+/// means the VM restarted and the totals reset; report unknown rather
+/// than a negative rate.
+double? _bps(num cur, num prev, double dt) {
+  final d = cur - prev;
+  return d < 0 ? null : d / dt;
+}
 
 /// Rolling history of [VmStats] samples — last 120 points, polled at
 /// the UI refresh interval while watched. Disk counters are
@@ -115,24 +186,45 @@ final vmStatsSamplerProvider = StreamProvider.autoDispose
       try {
         if (histFile.existsSync()) {
           final lines = histFile.readAsLinesSync();
-          for (final l in lines.skip(
-            lines.length > 120 ? lines.length - 120 : 0,
-          )) {
-            try {
-              final s = VmSample.fromJson(jsonDecode(l));
-              if (s != null) samples.add(s);
-            } catch (_) {
-              // Skip the corrupt line — keep the rest of the history.
-            }
-          }
+          samples.addAll(
+            decodeSampleHistory(
+              lines.skip(lines.length > 120 ? lines.length - 120 : 0),
+            ),
+          );
         }
       } catch (_) {
         /* corrupt history — start fresh */
       }
       VmStats? prev;
       var prevAt = DateTime.now();
+      // Cancellable delay — a pending Future.delayed timer would
+      // outlive the provider on dispose (tests assert none survive).
+      Timer? pendingTimer;
+      ref.onDispose(() => pendingTimer?.cancel());
+      Future<void> wait(Duration d) {
+        final done = Completer<void>();
+        pendingTimer = Timer(d, done.complete);
+        return done.future;
+      }
+
+      // One sampling period: the configured cadence, then park while
+      // the window is hidden (nobody can see the chart).
+      Future<void> waitTurn() async {
+        final secs =
+            await ref
+                .read(preferencesRepositoryProvider)
+                .getAs<int>(prefRefreshIntervalSeconds) ??
+            5;
+        final delay = Duration(seconds: secs.clamp(2, 60));
+        await wait(delay);
+        while (ref.mounted && ref.read(windowHiddenProvider)) {
+          await wait(delay);
+        }
+      }
+
       // Resolve the QEMU pid once — CPU% needs /proc/<pid>/stat.
       var pid = 0;
+      ProcessFingerprint? fp;
       var prevJiffies = 0;
       // STO-10: automatic reconnect — while any disk reports a failed
       // io-status, retry blockdev-reopen on the first detection, then
@@ -146,24 +238,58 @@ final vmStatsSamplerProvider = StreamProvider.autoDispose
         // autoDispose: a sample round that outlives the listener must
         // not read a disposed ref (stats call and reconnect alike).
         if (!ref.mounted) return;
-        final stats = await ref.read(backendProvider).vmStats(conf);
-        final now = DateTime.now();
-        if (stats == null) {
-          if (samples.isNotEmpty) yield List.unmodifiable(samples);
-          return; // VM stopped — stream ends, callers show last-known
+        VmStats? stats;
+        var probeFailed = false;
+        try {
+          stats = await ref
+              .read(backendProvider)
+              .vmStats(path.withoutExtension(conf));
+        } catch (_) {
+          // Transient backend failure (QMP hiccup, spawn error) —
+          // not "VM stopped": skip the round and retry next tick
+          // instead of killing the stream.
+          probeFailed = true;
         }
+        if (!ref.mounted) return;
+        if (stats == null) {
+          if (!probeFailed) {
+            if (samples.isNotEmpty) yield List.unmodifiable(samples);
+            return; // VM stopped — stream ends, callers show last-known
+          }
+          await waitTurn();
+          continue;
+        }
+        final now = DateTime.now();
         final dt = now.difference(prevAt).inMilliseconds / 1000.0;
         final t = stats.blockTotals;
         final n = stats.netdevTotals;
         final p = prev?.blockTotals;
         final pn = prev?.netdevTotals;
-        if (pid == 0) {
-          if (!ref.mounted) return;
-          pid =
-              (await ref.read(backendProvider).inspectVirtualMachine(vm)).pid ??
-              0;
+        // A QEMU restart between rounds swaps the process under the
+        // same VM name — re-resolve when the fingerprint goes stale.
+        if (!ref.mounted) return;
+        final backend = ref.read(backendProvider);
+        // `conf` carries the full path — the name-keyed calls append
+        // `.conf` themselves, so hand them the pool-resolved stem.
+        final (resolved, rfp) = await _liveProcess(
+          backend,
+          path.withoutExtension(conf),
+          pid,
+          fp,
+        );
+        // The jiffies baseline belongs to the previous process
+        // incarnation: a recycled pid keeps the number but not the
+        // fingerprint identity (start time + exe), so pid equality
+        // alone is not proof the process is the same.
+        if (resolved != pid ||
+            (rfp != null && !(fp?.sameIdentityAs(rfp) ?? false))) {
+          // The jiffies baseline belongs to the dead process — a delta
+          // against the new one's counters would be garbage.
+          prevJiffies = 0;
         }
-        final jiffies = pid > 0 ? _procJiffies(pid) : null;
+        pid = resolved;
+        fp = rfp;
+        final jiffies = fp?.cpuJiffies;
         final cpuPct = jiffies != null && prevJiffies > 0 && dt > 0
             ? ((jiffies - prevJiffies) / (dt * _ticksPerSec)) * 100
             : null;
@@ -175,17 +301,17 @@ final vmStatsSamplerProvider = StreamProvider.autoDispose
             cpuCount: stats.cpuCount,
             diskReadBps: p == null || dt <= 0
                 ? null
-                : (t.rdBytes - p.rdBytes) / dt,
+                : _bps(t.rdBytes, p.rdBytes, dt),
             diskWriteBps: p == null || dt <= 0
                 ? null
-                : (t.wrBytes - p.wrBytes) / dt,
+                : _bps(t.wrBytes, p.wrBytes, dt),
             cpuPercent: cpuPct,
             netRxBps: pn == null || dt <= 0
                 ? null
-                : (n.rxBytes - pn.rxBytes) / dt,
+                : _bps(n.rxBytes, pn.rxBytes, dt),
             netTxBps: pn == null || dt <= 0
                 ? null
-                : (n.txBytes - pn.txBytes) / dt,
+                : _bps(n.txBytes, pn.txBytes, dt),
             blockIoErrors: stats.blockIoErrors,
           ),
         );
@@ -194,8 +320,18 @@ final vmStatsSamplerProvider = StreamProvider.autoDispose
           reconnectDelay = const Duration(seconds: 30);
         } else if (nextReconnect == null || !now.isBefore(nextReconnect)) {
           if (!ref.mounted) return;
-          final r = await ref.read(backendProvider).reconnectDisks(vm);
-          if (r.exitCode == 0) {
+          var exitCode = -1;
+          try {
+            exitCode =
+                (await ref
+                        .read(backendProvider)
+                        .reconnectDisks(path.withoutExtension(conf)))
+                    .exitCode;
+          } catch (_) {
+            // Transport/spawn failure — same handling as a failed
+            // reopen: back off, never kill the sampler.
+          }
+          if (exitCode == 0) {
             // Grace: io-status flips only when the guest retries I/O —
             // a successful reopen still reporting failed would
             // otherwise trigger a reopen every sample interval.
@@ -216,13 +352,7 @@ final vmStatsSamplerProvider = StreamProvider.autoDispose
             mode: FileMode.append,
           );
           // Cheap rotation: rewrite only the tail when over the cap.
-          final lc = histFile.lengthSync();
-          if (lc > 1024 * 1024) {
-            final lines = histFile.readAsLinesSync();
-            histFile.writeAsStringSync(
-              '${lines.skip(lines.length - 2000).join('\n')}\n',
-            );
-          }
+          rotateSampleHistory(histFile);
         } catch (_) {
           /* history is best-effort */
         }
@@ -230,19 +360,196 @@ final vmStatsSamplerProvider = StreamProvider.autoDispose
         prev = stats;
         prevAt = now;
         yield List.unmodifiable(samples);
-        final secs =
-            await ref
-                .read(preferencesRepositoryProvider)
-                .getAs<int>(prefRefreshIntervalSeconds) ??
-            5;
-        final delay = Duration(seconds: secs.clamp(2, 60));
-        await Future<void>.delayed(delay);
         // QA-05: window hidden — nobody can see the chart, so skip the
         // QMP round-trip entirely and keep the same cadence. Metrics
         // history simply has a gap for the hidden stretch; a remote
         // disk failure that persists is still flagged on restore.
-        while (ref.mounted && ref.read(windowHiddenProvider)) {
-          await Future<void>.delayed(delay);
-        }
+        await waitTurn();
       }
     });
+
+/// One aggregate tick of the fleet monitor: the summed [VmSample]
+/// across every running VM that reported, plus how many did — a VM
+/// whose stats call failed is excluded rather than zeroed so the
+/// "N machines" caption stays honest.
+class FleetTick {
+  const FleetTick({required this.sample, required this.vms});
+  final VmSample sample;
+  final int vms;
+}
+
+/// Live fleet-wide metrics for the dashboard host-activity card:
+/// polls `vmStats` for every running VM on the UI refresh cadence
+/// (floored at 10 s — the fan-out is one backend spawn per VM per
+/// tick, heavier than the single-VM sampler) and yields summed
+/// samples. In-memory only: the per-VM sampler owns JSONL
+/// persistence, and a second writer would interleave duplicate
+/// lines whenever both run at once. autoDispose ⇒ sampling stops
+/// when the dashboard unmounts.
+// ignore: specify_nonobvious_property_types
+final fleetStatsProvider = StreamProvider.autoDispose<List<FleetTick>>((
+  ref,
+) async* {
+  final backend = ref.read(backendProvider);
+  final pids = <String, int>{};
+  final fps = <String, ProcessFingerprint?>{};
+  final jiffies = <String, int>{};
+  final prev = <String, VmStats>{};
+  final ticks = <FleetTick>[];
+  DateTime? prevAt;
+  // Cancellable delay: a plain Future.delayed would leave a pending
+  // timer behind on dispose (widget tests assert none survive).
+  Timer? pendingTimer;
+  ref.onDispose(() => pendingTimer?.cancel());
+  Future<void> wait(Duration d) {
+    final done = Completer<void>();
+    pendingTimer = Timer(d, done.complete);
+    return done.future;
+  }
+
+  for (;;) {
+    if (!ref.mounted) return;
+    List<LibraryMachine> machines;
+    try {
+      machines = await ref.read(vmLibraryProvider.future);
+    } catch (_) {
+      machines = const [];
+    }
+    final running = machines.where((m) => m.state == 'running').toList();
+    final now = DateTime.now();
+    final dt = prevAt == null
+        ? 0.0
+        : now.difference(prevAt).inMilliseconds / 1000.0;
+    prevAt = now;
+    var cpu = 0.0;
+    var mem = 0;
+    var rd = 0.0;
+    var wr = 0.0;
+    var rx = 0.0;
+    var tx = 0.0;
+    var reported = 0;
+    // First tick has no per-VM baseline — rates/cpu stay null rather
+    // than reporting a fake 0 across the fleet.
+    var cpuSeen = false;
+    var diskSeen = false;
+    var netSeen = false;
+    final ioerrs = <String>[];
+    // Each vmStats is a backend spawn — chunk the fan-out like the
+    // library scan does so a big fleet can't fork-bomb the host.
+    for (var i = 0; i < running.length; i += 4) {
+      final end = i + 4 > running.length ? running.length : i + 4;
+      await Future.wait(
+        running.sublist(i, end).map((m) async {
+          VmStats? stats;
+          try {
+            stats = await backend.vmStats(path.withoutExtension(m.confPath));
+          } catch (_) {
+            stats = null;
+          }
+          if (stats == null) {
+            prev.remove(m.confPath);
+            return;
+          }
+          reported++;
+          // Bookkeeping keys are confPath, not name: pool dirs are
+          // independent, so two pools can hold a same-named .conf —
+          // name-keyed baselines would difference one VM's counters
+          // against the other's.
+          final p = prev[m.confPath];
+          final t = stats.blockTotals;
+          final n = stats.netdevTotals;
+          final pt = p?.blockTotals;
+          final pn = p?.netdevTotals;
+          if (pt != null && dt > 0) {
+            // QEMU counters are monotonic per process — a negative
+            // delta means the VM restarted and the totals reset;
+            // that tick has no measurable rate, so skip it rather
+            // than report <0 B/s.
+            final dr = t.rdBytes - pt.rdBytes;
+            final dw = t.wrBytes - pt.wrBytes;
+            if (dr >= 0 && dw >= 0) {
+              rd += dr / dt;
+              wr += dw / dt;
+              diskSeen = true;
+            }
+          }
+          if (pn != null && dt > 0) {
+            final drx = n.rxBytes - pn.rxBytes;
+            final dtx = n.txBytes - pn.txBytes;
+            if (drx >= 0 && dtx >= 0) {
+              rx += drx / dt;
+              tx += dtx / dt;
+              netSeen = true;
+            }
+          }
+          mem += stats.balloonBytes?.toInt() ?? 0;
+          // A QEMU restart between ticks swaps the process under the
+          // same VM name — re-resolve when the fingerprint goes stale.
+          final (pid, fp) = await _liveProcess(
+            backend,
+            path.withoutExtension(m.confPath),
+            pids[m.confPath] ?? 0,
+            fps[m.confPath],
+          );
+          // Same rule as the per-VM sampler: a recycled pid keeps the
+          // number but not the fingerprint identity — pid equality
+          // alone must not keep the dead process's jiffies baseline.
+          if (pid != pids[m.confPath] ||
+              (fp != null && !(fps[m.confPath]?.sameIdentityAs(fp) ?? false))) {
+            // The jiffies baseline belongs to the dead process — a
+            // delta against the new one's counters would be garbage.
+            jiffies.remove(m.confPath);
+          }
+          pids[m.confPath] = pid;
+          fps[m.confPath] = fp;
+          final j = fp?.cpuJiffies;
+          final pj = jiffies[m.confPath];
+          if (j != null && pj != null && pj > 0 && dt > 0) {
+            cpu += ((j - pj) / (dt * _ticksPerSec)) * 100;
+            cpuSeen = true;
+          }
+          if (j != null) jiffies[m.confPath] = j;
+          ioerrs.addAll(stats.blockIoErrors.map((e) => '${m.name}:$e'));
+          prev[m.confPath] = stats;
+        }),
+      );
+    }
+    // Drop bookkeeping for machines that stopped since the last tick —
+    // a restarted VM re-resolves its pid on the next pass.
+    final live = running.map((m) => m.confPath).toSet();
+    pids.removeWhere((k, _) => !live.contains(k));
+    fps.removeWhere((k, _) => !live.contains(k));
+    jiffies.removeWhere((k, _) => !live.contains(k));
+    prev.removeWhere((k, _) => !live.contains(k));
+    if (reported > 0) {
+      ticks.add(
+        FleetTick(
+          sample: VmSample(
+            at: now,
+            balloonBytes: mem,
+            cpuPercent: cpuSeen ? cpu : null,
+            diskReadBps: diskSeen ? rd : null,
+            diskWriteBps: diskSeen ? wr : null,
+            netRxBps: netSeen ? rx : null,
+            netTxBps: netSeen ? tx : null,
+            blockIoErrors: ioerrs,
+          ),
+          vms: reported,
+        ),
+      );
+      if (ticks.length > 120) ticks.removeAt(0);
+      yield List<FleetTick>.unmodifiable(ticks);
+    }
+    if (!ref.mounted) return;
+    final secs =
+        await ref
+            .read(preferencesRepositoryProvider)
+            .getAs<int>(prefRefreshIntervalSeconds) ??
+        5;
+    final delay = Duration(seconds: secs.clamp(10, 60));
+    await wait(delay);
+    while (ref.mounted && ref.read(windowHiddenProvider)) {
+      await wait(delay);
+    }
+  }
+});

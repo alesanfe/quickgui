@@ -25,14 +25,29 @@ mixin _BackendLaunchOps {
   Future<ProcResult> verifyImage(String isoPath) =>
       _proc(_process.chunkcheck(isoPath));
 
-  Future<ProcResult> killVmProcess(String vmName) {
+  Future<ProcResult> killVmProcess(String vmName, {String? confPath}) {
     // Kill by pid from <vm>/<vm>.pid — `killall <name>` matches by process
-    // name and can hit unrelated processes.
-    final pidFile = File(
-      p.join(_wd?.call() ?? Directory.current.path, vmName, '$vmName.pid'),
-    );
+    // name and can hit unrelated processes. The pidfile lives next to the
+    // conf, which may sit in an extra library pool (STO-04).
+    final wd = _wd?.call() ?? Directory.current.path;
+    final confDir = confPath == null ? null : p.dirname(confPath);
+    final vmDir = confDir == null || confDir == '.'
+        ? p.join(wd, vmName)
+        : p.isAbsolute(confDir)
+        ? p.join(confDir, vmName)
+        : p.join(wd, confDir, vmName);
+    final pidFile = File(p.join(vmDir, '$vmName.pid'));
     if (pidFile.existsSync()) {
-      final pid = _safePid(pidFile.readAsStringSync().trim());
+      // existsSync passes for an unreadable file (chmod 000) —
+      // readAsStringSync throws PathAccessException. Same contract as
+      // a malformed pidfile: no pid reaches kill argv, fall through
+      // to the name-based recovery instead of propagating.
+      int? pid;
+      try {
+        pid = _safePid(pidFile.readAsStringSync().trim());
+      } on FileSystemException {
+        pid = null;
+      }
       if (pid != null) {
         if (!_pidLooksLikeVm(pid, vmName)) {
           return Future.value(
@@ -61,10 +76,13 @@ mixin _BackendLaunchOps {
     String viewer = 'spicy',
     bool fullscreen = false,
   }) {
+    // .ports files are external content and may carry padding —
+    // int.tryParse tolerates whitespace AND '+'/'-' signs, so a raw
+    // parse would leak ' 5930 ' or '+5930' into the spice:// URI.
+    final port = spicePort.trim();
     if (!{'spicy', 'remote-viewer'}.contains(viewer) ||
-        int.tryParse(spicePort) == null ||
-        int.parse(spicePort) < 1 ||
-        int.parse(spicePort) > 65535) {
+        !_validPort(port) ||
+        int.parse(port) < 1) {
       return Future.value(
         const ProcResult(2, '', 'Invalid viewer or SPICE port'),
       );
@@ -73,7 +91,7 @@ mixin _BackendLaunchOps {
         ? _proc(
             _runner.run(viewer, [
               if (fullscreen) '--full-screen',
-              'spice://127.0.0.1:$spicePort',
+              'spice://127.0.0.1:$port',
             ]),
           )
         : _proc(
@@ -81,7 +99,7 @@ mixin _BackendLaunchOps {
               '-h',
               '127.0.0.1',
               '-p',
-              spicePort,
+              port,
               if (fullscreen) '--full-screen',
             ]),
           );
@@ -109,6 +127,12 @@ mixin _BackendLaunchOps {
     // IP literals and hostnames only, no shell metacharacters.
     // identityFile/askpassScript are filesystem paths — they are
     // single-quoted for the `sh -c` join below.
+    // The emulator name lands raw in the `sh -c` string — confine it
+    // to the charset the host probe can produce (names and plain
+    // paths) so a caller can't smuggle shell syntax through it.
+    if (!RegExp(r'^[a-zA-Z0-9_./-]+$').hasMatch(terminalEmulator)) {
+      return Future.value(const ProcResult(1, '', 'invalid terminal emulator'));
+    }
     final safeUser = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$').hasMatch(user)
         ? user
         : '';
@@ -131,9 +155,7 @@ mixin _BackendLaunchOps {
     // Strip the extension as x-terminal-emulator may point to a .wrapper
     switch (p.basenameWithoutExtension(terminalEmulator)) {
       case 'osascript':
-        sshArgs = [
-          '-e \'tell app "Terminal" to do script "${sshArgs.join(' ')}"\'',
-        ];
+        sshArgs = _osascriptDoScript(sshArgs.join(' '));
       case 'gnome-terminal':
       case 'mate-terminal':
         sshArgs.insert(0, '--');
@@ -250,15 +272,22 @@ mixin _BackendLaunchOps {
       return Future.value(const ProcResult(1, '', 'invalid conf path'));
     }
     final verb = tool == 'sftp' ? ['sftp'] : <String>['--$tool'];
-    final args = <String>['quickemu', ...verb, '--vm', confPath];
+    // Space and backslash are the only regex-admitted characters that
+    // are not shell-safe unquoted — the rest of the pattern's charset
+    // ([a-zA-Z0-9_./:-]) survives `sh -c` word-splitting untouched.
+    final confArg = RegExp(r'[ \\]').hasMatch(confPath)
+        ? _shQ(confPath)
+        : confPath;
+    var args = <String>['quickemu', ...verb, '--vm', confArg];
     switch (p.basenameWithoutExtension(terminalEmulator)) {
       case 'gnome-terminal':
       case 'mate-terminal':
         args.insert(0, '--');
       case 'kitty':
       case 'foot':
-      case 'osascript':
         break;
+      case 'osascript':
+        args = _osascriptDoScript(args.join(' '));
       case 'wezterm':
         args.insert(0, 'start');
       default:
@@ -335,6 +364,25 @@ bool _validHost(String host) =>
 /// Single-quote a value for the `sh -c` string in connectSsh — the
 /// only escape needed is `'` itself (`'\''` close-quote/escape/reopen).
 String _shQ(String v) => "'${v.replaceAll("'", r"'\''")}'";
+
+/// argv that opens [command] inside a new Terminal window via
+/// `osascript -e`. The payload is escaped twice — once for the
+/// AppleScript string literal, once for the surrounding
+/// double-quoted `sh -c` argument — so quoted paths with spaces or
+/// `"` survive both layers. (Single quotes inside the payload are
+/// literal in a double-quoted sh word, which is exactly why the
+/// arg uses `"` and not `'`.)
+List<String> _osascriptDoScript(String command) {
+  final script =
+      'tell app "Terminal" to do script '
+      '"${command.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+  final arg = script
+      .replaceAll(r'\', r'\\')
+      .replaceAll('"', r'\"')
+      .replaceAll(r'$', r'\$')
+      .replaceAll('`', r'\`');
+  return ['-e "$arg"'];
+}
 
 /// Interactive verbs a spawned terminal can host — interactive
 /// tools exit with inherited stdio, so non-terminal invocation

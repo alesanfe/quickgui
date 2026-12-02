@@ -32,10 +32,19 @@ class VmConfigFileStore implements VmConfigStore {
   /// keep working when no baseDir is injected (tests, CLI contexts).
   final String Function()? baseDir;
 
+  /// A migrated VM exposes `<name>.toml` to backend callers, but this
+  /// store only understands `key="value"` `.conf` syntax — every
+  /// operation targets the `.conf` sibling, which migration never
+  /// deletes (it is the edit surface writers re-migrate from).
+  static String _asConf(String path) => path.endsWith('.toml')
+      ? '${path.substring(0, path.length - '.toml'.length)}.conf'
+      : path;
+
   String _abs(String confPath) {
-    if (p.isAbsolute(confPath)) return confPath;
+    final c = _asConf(confPath);
+    if (p.isAbsolute(c)) return c;
     final base = baseDir?.call();
-    return (base == null || base.isEmpty) ? confPath : p.join(base, confPath);
+    return (base == null || base.isEmpty) ? c : p.join(base, c);
   }
 
   static const _maxBackups = 3;
@@ -76,7 +85,9 @@ class VmConfigFileStore implements VmConfigStore {
     };
     for (final line in _lossyLines(file)) {
       for (final pattern in patterns.entries) {
-        if (found[pattern.key] != null) continue;
+        // Conf semantics are last-wins (the file is `source`d by
+        // bash): a duplicated key's LAST line is the effective value,
+        // so later matches overwrite earlier ones.
         final m = pattern.value.firstMatch(line);
         if (m != null) found[pattern.key] = decodeVmValue(m.group(1)!);
       }
@@ -93,7 +104,7 @@ class VmConfigFileStore implements VmConfigStore {
   /// record it before editing and compare it at save time to detect an
   /// external modification instead of silently overwriting it.
   static String fingerprint(String confPath) {
-    final file = File(confPath);
+    final file = File(_asConf(confPath));
     if (!file.existsSync()) return 'missing';
     return fingerprintOf(_decodeLossy(file.readAsBytesSync()));
   }
@@ -142,13 +153,15 @@ class VmConfigFileStore implements VmConfigStore {
   /// Atomically replaces [confPath] with [content] (async facade over the
   /// synchronous pipeline — confs are small so sync IO is appropriate and
   /// keeps the save path usable inside `testWidgets` fake-async zones).
-  static Future<void> writeAtomic(String confPath, String content) async =>
-      _mutate(confPath, () => unawaitedWrite(confPath, content));
+  static Future<void> writeAtomic(String confPath, String content) async {
+    final c = _asConf(confPath);
+    return _mutate(c, () => unawaitedWrite(c, content));
+  }
 
   /// Existing backups for [confPath], newest first — `.bak`, then
   /// `.bak.1` … `.bak.N` after rotation.
   static List<File> listBackups(String confPath) {
-    final file = _resolve(File(confPath));
+    final file = _resolve(File(_asConf(confPath)));
     final backups = <File>[];
     for (var i = 0; i < _maxBackups; i++) {
       final f = File(i == 0 ? '${file.path}.bak' : '${file.path}.bak.$i');
@@ -159,11 +172,15 @@ class VmConfigFileStore implements VmConfigStore {
 
   /// Restores [backupPath] onto [confPath] atomically. The current
   /// content is backed up first (normal rotation), so the restore can
-  /// itself be undone from the fresh `.bak`.
-  static void restoreBackup(String confPath, String backupPath) =>
-      _mutate(confPath, () {
-        unawaitedWrite(confPath, File(backupPath).readAsStringSync());
-      });
+  /// itself be undone from the fresh `.bak`. Byte-faithful: backups
+  /// are opaque copies and confs may legitimately hold non-UTF-8
+  /// bytes, so the payload must not round-trip through a String.
+  static void restoreBackup(String confPath, String backupPath) {
+    final c = _asConf(confPath);
+    _mutate(c, () {
+      unawaitedWriteBytes(c, File(backupPath).readAsBytesSync());
+    });
+  }
 
   /// Serializes read-modify-write mutations across processes (the app
   /// vs quickgui-cli): an exclusive flock on the sibling `<conf>.lock`
@@ -180,13 +197,16 @@ class VmConfigFileStore implements VmConfigStore {
     // bounded deadline — conf writes are sub-millisecond, so 5s is
     // far beyond real contention; a timeout or a filesystem without
     // locking degrades to the previous unserialized behaviour.
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    // Stopwatch (monotonic), not a wall-clock deadline — a clock jump
+    // (NTP sync, suspend/resume) mid-retry would otherwise spin the
+    // loop for the whole skew instead of the intended 5s bound.
+    final sw = Stopwatch()..start();
     while (!locked) {
       try {
         raf.lockSync();
         locked = true;
       } on FileSystemException {
-        if (DateTime.now().isAfter(deadline)) break;
+        if (sw.elapsed > const Duration(seconds: 5)) break;
         sleep(const Duration(milliseconds: 10));
       }
     }
@@ -207,7 +227,10 @@ class VmConfigFileStore implements VmConfigStore {
         final safe = _sanitize(value);
         String? old;
         var replaced = false;
-        for (var i = 0; i < lines.length; i++) {
+        // Last-wins: rewrite the LAST occurrence — the line bash
+        // `source` actually honours. Earlier duplicates stay as
+        // shadowed lines (same policy as ConfDocument.applyEdits).
+        for (var i = lines.length - 1; i >= 0; i--) {
           if (re.hasMatch(lines[i])) {
             old = decodeVmValue(re.firstMatch(lines[i])!.group(1)!);
             lines[i] = '$key="$safe"';
@@ -216,7 +239,7 @@ class VmConfigFileStore implements VmConfigStore {
           }
         }
         if (!replaced) lines.add('$key="$safe"');
-        unawaitedWrite(confPath, '${lines.join('\n')}\n');
+        unawaitedWrite(_abs(confPath), '${lines.join('\n')}\n');
         _audit(file.path, [(key, old, value)]);
       });
 
@@ -228,25 +251,27 @@ class VmConfigFileStore implements VmConfigStore {
       final lines = file.existsSync() ? file.readAsLinesSync() : <String>[];
       final remaining = Map<String, String>.of(entries);
       final changes = <(String, String?, String)>[];
+      // Last-wins: only the LAST occurrence of a duplicated key is
+      // effective — rewrite that line; earlier duplicates stay as
+      // shadowed lines (ConfDocument.applyEdits policy).
+      final lineRe = RegExp(r'^([a-zA-Z_][\w-]*)\s*=\s*"(.*)"');
+      final lastOf = <String, int>{};
       for (var i = 0; i < lines.length; i++) {
-        final m = RegExp(r'^([a-zA-Z_][\w-]*)\s*=\s*"(.*)"')
-            .firstMatch(lines[i]);
-        final key = m?.group(1);
-        if (key != null && remaining.containsKey(key)) {
-          final next = remaining.remove(key)!;
-          changes.add((
-            key,
-            m?.group(2) != null ? decodeVmValue(m!.group(2)!) : null,
-            next,
-          ));
-          lines[i] = '$key="${_sanitize(next)}"';
-        }
+        final key = lineRe.firstMatch(lines[i])?.group(1);
+        if (key != null && remaining.containsKey(key)) lastOf[key] = i;
+      }
+      for (final e in lastOf.entries) {
+        final i = e.value;
+        final m = lineRe.firstMatch(lines[i])!;
+        final next = remaining.remove(e.key)!;
+        changes.add((e.key, decodeVmValue(m.group(2)!), next));
+        lines[i] = '${e.key}="${_sanitize(next)}"';
       }
       for (final e in remaining.entries) {
         changes.add((e.key, null, e.value));
         lines.add('${e.key}="${_sanitize(e.value)}"');
       }
-      unawaitedWrite(confPath, '${lines.join('\n')}\n');
+      unawaitedWrite(_abs(confPath), '${lines.join('\n')}\n');
       _audit(file.path, changes);
     });
   }
@@ -261,13 +286,15 @@ class VmConfigFileStore implements VmConfigStore {
     for (final line in file.readAsLinesSync()) {
       final m = re.firstMatch(line);
       if (m != null) {
-        old ??= decodeVmValue(m.group(1)!);
+        // Every occurrence is dropped; the audit records the last —
+        // the effective value bash `source` would have used.
+        old = decodeVmValue(m.group(1)!);
       } else {
         kept.add(line);
       }
     }
     if (old == null) return; // absent key — nothing to commit
-    unawaitedWrite(confPath, '${kept.join('\n')}\n');
+    unawaitedWrite(_abs(confPath), '${kept.join('\n')}\n');
     _audit(file.path, [(key, old, '(deleted)')]);
   });
 
@@ -301,7 +328,7 @@ class VmConfigFileStore implements VmConfigStore {
 
   /// Audit entries for [confPath], oldest first — empty when none.
   static List<String> auditLines(String confPath) {
-    final log = File('$confPath.audit.log');
+    final log = File('${_asConf(confPath)}.audit.log');
     return log.existsSync() ? log.readAsLinesSync() : const [];
   }
 
@@ -313,25 +340,57 @@ class VmConfigFileStore implements VmConfigStore {
     final tmp = File('${file.path}.quickgui-tmp');
     try {
       tmp.writeAsStringSync(content, flush: true);
-      if (tmp.readAsStringSync() != content) {
-        throw VmConfigWriteException(
-          file.path,
-          'staged content failed verification',
-        );
-      }
-      if (file.existsSync()) {
-        _rotateBackups(file.path);
-        file.copySync('${file.path}.bak');
-      }
-      // The rename is atomic: a verified temp can only land complete.
-      tmp.renameSync(file.path);
+      // String round-trip verification: a lone surrogate encodes to
+      // U+FFFD and must fail loudly here rather than persist mojibake.
+      _commitStaged(file, tmp, () => tmp.readAsStringSync() == content);
     } finally {
-      if (tmp.existsSync()) {
-        try {
-          tmp.deleteSync();
-        } on FileSystemException {
-          // Orphan handled on the next write.
+      _cleanupTmp(tmp);
+    }
+  }
+
+  /// Byte-faithful variant of [unawaitedWrite] — used by backup
+  /// restore, where the payload is an opaque byte copy that must not
+  /// pass through a UTF-8 decode/encode round-trip.
+  static void unawaitedWriteBytes(String confPath, List<int> bytes) {
+    final file = _resolve(File(confPath));
+    final tmp = File('${file.path}.quickgui-tmp');
+    try {
+      tmp.writeAsBytesSync(bytes, flush: true);
+      _commitStaged(file, tmp, () {
+        final staged = tmp.readAsBytesSync();
+        if (staged.length != bytes.length) return false;
+        for (var i = 0; i < staged.length; i++) {
+          if (staged[i] != bytes[i]) return false;
         }
+        return true;
+      });
+    } finally {
+      _cleanupTmp(tmp);
+    }
+  }
+
+  /// Backup rotation + atomic rename once the staged temp verifies.
+  static void _commitStaged(File file, File tmp, bool Function() verified) {
+    if (!verified()) {
+      throw VmConfigWriteException(
+        file.path,
+        'staged content failed verification',
+      );
+    }
+    if (file.existsSync()) {
+      _rotateBackups(file.path);
+      file.copySync('${file.path}.bak');
+    }
+    // The rename is atomic: a verified temp can only land complete.
+    tmp.renameSync(file.path);
+  }
+
+  static void _cleanupTmp(File tmp) {
+    if (tmp.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } on FileSystemException {
+        // Orphan handled on the next write.
       }
     }
   }
@@ -353,7 +412,9 @@ class VmConfigFileStore implements VmConfigStore {
     for (var i = 0; i < lines.length; i++) {
       final t = lines[i].trim();
       if (t.isEmpty || t.startsWith('#')) continue;
-      if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*\s*=').hasMatch(t)) {
+      // Bash assignments allow no whitespace around `=`: `ram = "8G"`
+      // is a command invocation (`ram: command not found`), not a key.
+      if (!RegExp('^[A-Za-z_][A-Za-z0-9_]*=').hasMatch(t)) {
         bad.add(i + 1);
       }
     }

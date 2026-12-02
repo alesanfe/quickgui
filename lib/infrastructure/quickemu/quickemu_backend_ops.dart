@@ -17,7 +17,7 @@ mixin _BackendOps {
     return ops is List
         ? [
             for (final o in ops)
-              OperationEntry(Map<String, dynamic>.from(o as Map)),
+              if (o is Map) OperationEntry(Map<String, dynamic>.from(o)),
           ]
         : const [];
   }
@@ -50,22 +50,31 @@ mixin _BackendOps {
     } on ProcessException {
       return;
     }
-    yield* proc.stdout
-        .transform(const Utf8Decoder())
-        .transform(const LineSplitter())
-        .where((l) => l.trim().isNotEmpty)
-        .where((l) => l.trimLeft().startsWith('{'))
-        .map((l) {
-          try {
-            return Map<String, dynamic>.from(
-              jsonDecode(l) as Map<dynamic, dynamic>,
-            );
-          } on FormatException {
-            return <String, dynamic>{};
-          }
-        })
-        .where((m) => m.isNotEmpty)
-        .map(OperationEntry.new);
+    // stderr is not part of the op stream — drain it so a warning
+    // storm cannot fill the pipe and stall the watch.
+    proc.stderr.listen((_) {}, onError: (_) {});
+    try {
+      yield* proc.stdout
+          .transform(const Utf8Decoder())
+          .transform(const LineSplitter())
+          .where((l) => l.trim().isNotEmpty)
+          .where((l) => l.trimLeft().startsWith('{'))
+          .map((l) {
+            try {
+              return Map<String, dynamic>.from(
+                jsonDecode(l) as Map<dynamic, dynamic>,
+              );
+            } on FormatException {
+              return <String, dynamic>{};
+            }
+          })
+          .where((m) => m.isNotEmpty)
+          .map(OperationEntry.new);
+    } finally {
+      // --op-watch is long-running: a cancelled subscription must not
+      // leave the quickemu process orphaned on the host.
+      proc.kill();
+    }
   }
 
   /// Sends an HMP command to the VM monitor socket (`--monitor-cmd`)

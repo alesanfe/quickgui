@@ -23,6 +23,23 @@ void main() {
     expect(rows[2].mount, '/mnt/data disk');
   });
 
+  test('network mounts parse; pseudo filesystems still drop', () {
+    // NFS/Ceph/sshfs sources don't start with '/' — the old guard
+    // silently dropped real remote storage from the disk report.
+    final rows = parseDfKT(
+      'Filesystem              Type     1K-blocks    Used Available Use% Mounted on\n'
+      'server:/export          nfs4      1048576  524288    524288  50% /mnt/nfs\n'
+      '192.168.1.10:6789:/vol  cephfs   2097152 1048576   1048576  50% /mnt/ceph\n'
+      'user@host:/share        fuse.ssh  524288   1024    523264   1% /mnt/ssh\n'
+      'selinuxfs               selinuxfs        0       0         0    - /sys/fs/selinux\n'
+      'sunrpc                  rpc_pipefs       0       0         0    - /run/rpc_pipefs\n',
+    );
+    expect(rows, isNotNull);
+    expect(rows!.map((r) => r.mount), ['/mnt/nfs', '/mnt/ceph', '/mnt/ssh']);
+    expect(rows[0].fstype, 'nfs4');
+    expect(rows[0].total, 1048576 * 1024);
+  });
+
   test('non-df output returns null', () {
     expect(parseDfKT(''), isNull);
     expect(parseDfKT('df: command not found'), isNull);

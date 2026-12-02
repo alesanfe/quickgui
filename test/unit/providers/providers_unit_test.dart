@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+import 'package:quickgui/features/machines/domain/vm_grouping.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
@@ -65,6 +68,20 @@ void main() {
       expect(ctrl.tagsFor('vm1'), isEmpty);
     });
 
+    test('allVmTagsProvider reflects tags added after first read', () async {
+      final c = container();
+      addTearDown(c.dispose);
+      final ctrl = c.read(vmTagsProvider.notifier);
+      // First read caches the provider's value — it must still
+      // rebuild when the underlying tag map changes, or the tag
+      // editor's completion suggestions go stale for the session.
+      expect(c.read(allVmTagsProvider), isEmpty);
+      await ctrl.addTag('vm1', 'prod');
+      expect(c.read(allVmTagsProvider), contains('prod'));
+      await ctrl.addTag('vm2', 'dev');
+      expect(c.read(allVmTagsProvider), containsAll(['dev', 'prod']));
+    });
+
     test('loads persisted JSON and survives corruption', () async {
       prefs.store[prefVmTags] = '{"a":["x","y"],"b":42}';
       final c = container();
@@ -78,6 +95,69 @@ void main() {
       addTearDown(c2.dispose);
       await pumpEventQueue();
       expect(c2.read(vmTagsProvider), isEmpty);
+    });
+
+    test('concurrent adds on one VM lose no tag', () async {
+      // addTag reads `current` before its setTags await resolves —
+      // two overlapping mutations snapshot the same base and the
+      // second write drops the first tag.
+      final c = container();
+      addTearDown(c.dispose);
+      final ctrl = c.read(vmTagsProvider.notifier);
+      await Future.wait([
+        ctrl.addTag('vm1', 'alpha'),
+        ctrl.addTag('vm1', 'beta'),
+      ]);
+      expect(ctrl.tagsFor('vm1'), containsAll(['alpha', 'beta']));
+    });
+  });
+
+  group('VmCollectionsController', () {
+    test('rejects names that cannot round-trip through tag encoding', () async {
+      final c = container();
+      addTearDown(c.dispose);
+      final tags = c.read(vmTagsProvider.notifier);
+      final cols = c.read(vmCollectionsProvider.notifier);
+      // `_ops:x` is ignored by isCollectionTag (underscore prefix) and
+      // `a:b:x` parses its path as `a` — neither can hold members.
+      await cols.declare('_ops');
+      await cols.declare('a:b');
+      await cols.declare('good');
+      expect(c.read(vmCollectionsProvider), {'good'});
+      // A caller bypassing declare must not write membership tags the
+      // renderer cannot honour either.
+      await tags.moveToCollection('vm1', '_ops');
+      await tags.moveToCollection('vm2', 'a:b');
+      expect(tags.tagsFor('vm1'), isNot(contains('_ops:vm1')));
+      expect(tags.tagsFor('vm2'), isNot(contains('a:b:vm2')));
+      expect(vmCollection(tags.tagsFor('vm2')), isNull);
+    });
+
+    test(
+      'rename to an invalid path leaves tags and declared set intact',
+      () async {
+        prefs.store[prefVmTags] = '{"vm1":["web:vm1"]}';
+        prefs.store[prefVmCollections] = '["web"]';
+        final c = container();
+        addTearDown(c.dispose);
+        final tags = c.read(vmTagsProvider.notifier);
+        await tags.renameCollection('web', 'x:y');
+        expect(tags.tagsFor('vm1'), ['web:vm1']);
+        // The collections controller loads lazily — instantiate and
+        // flush before asserting its state.
+        c.read(vmCollectionsProvider);
+        await pumpEventQueue();
+        expect(c.read(vmCollectionsProvider), {'web'});
+      },
+    );
+
+    test('load drops declared names that cannot be tag paths', () async {
+      prefs.store[prefVmCollections] = '["_ops","a:b","good","a//b"]';
+      final c = container();
+      addTearDown(c.dispose);
+      c.read(vmCollectionsProvider);
+      await pumpEventQueue();
+      expect(c.read(vmCollectionsProvider), {'good'});
     });
   });
 
@@ -99,7 +179,7 @@ void main() {
       final s = c2.read(uiPreferencesProvider);
       expect(s.refreshIntervalSeconds, 9);
       expect(s.preferredViewer, 'remote-viewer');
-      expect(s.notifyOnComplete, isFalse);
+      expect(s.notifyOnDownloadEnd, isFalse);
       expect(s.confirmRiskyActions, isFalse);
       expect(s.advancedConfig, isTrue);
     });
@@ -111,7 +191,7 @@ void main() {
       await pumpEventQueue(); // let async _load settle before writing
       await ctrl.setRefreshIntervalSeconds(30);
       await ctrl.setPreferredViewer('spicy');
-      await ctrl.setNotifyOnComplete(false);
+      await ctrl.setNotifyOnDownloadEnd(false);
       await ctrl.setConfirmRiskyActions(false);
       await ctrl.setAdvancedConfig(true);
       final s = c.read(uiPreferencesProvider);
@@ -176,6 +256,52 @@ void main() {
       final c = container();
       addTearDown(c.dispose);
       expect(await c.read(vmLibraryProvider.future), isEmpty);
+    });
+
+    test(
+      'a pool deleted mid-session drops out, not sinks the library',
+      () async {
+        File('${dir.path}/a.conf').writeAsStringSync('guest_os="linux"\n');
+        final pool2 = Directory.systemTemp.createTempSync('qg-pool2-');
+        addTearDown(() {
+          if (pool2.existsSync()) pool2.deleteSync(recursive: true);
+        });
+        File('${pool2.path}/b.conf').writeAsStringSync('guest_os="linux"\n');
+        prefs.store[prefExtraLibraryDirs] = jsonEncode([pool2.path]);
+        backend.states = {
+          p.join(dir.path, 'a'): {'name': 'a', 'state': 'stopped'},
+          p.join(pool2.path, 'b'): {'name': 'b', 'state': 'stopped'},
+        };
+        final c = container();
+        addTearDown(c.dispose);
+        var vms = await c.read(vmLibraryProvider.future);
+        expect(vms.map((v) => v.name), ['a', 'b']);
+
+        // Removed externally after libraryPoolsProvider resolved — the
+        // next scan must skip the dead dir, not error the whole library.
+        pool2.deleteSync(recursive: true);
+        c.invalidate(vmLibraryProvider);
+        vms = await c
+            .read(vmLibraryProvider.future)
+            .timeout(const Duration(seconds: 5));
+        expect(vms.map((v) => v.name), ['a']);
+      },
+    );
+
+    test('one uninspectable VM does not sink the whole library', () async {
+      // inspect() runs in a Future.wait batch — a single throwing
+      // inspection (backend spawn failure, torn pid file) must not
+      // reject the whole list, else every VM disappears.
+      File('${dir.path}/a.conf').writeAsStringSync('guest_os="linux"\n');
+      File('${dir.path}/bad.conf').writeAsStringSync('guest_os="linux"\n');
+      backend = _FlakyInspectBackend(p.join(dir.path, 'bad'));
+      backend.states = {
+        p.join(dir.path, 'a'): {'name': 'a', 'state': 'stopped'},
+      };
+      final c = container();
+      addTearDown(c.dispose);
+      final vms = await c.read(vmLibraryProvider.future);
+      expect(vms.map((v) => v.name), ['a']);
     });
 
     test('hostFreeSpaceProvider delegates to the probe', () async {
@@ -249,4 +375,17 @@ void main() {
       expect('$f', 'AppFailure(PORT_BUSY): port taken');
     });
   });
+}
+
+/// Delegates every backend call except inspectVirtualMachine, which
+/// throws for [failOn] — simulates a spawn failure scoped to one VM.
+class _FlakyInspectBackend extends FakeVirtualizationBackend {
+  _FlakyInspectBackend(this.failOn);
+  final String failOn;
+
+  @override
+  Future<VmInspection> inspectVirtualMachine(String vm) {
+    if (vm == failOn) throw StateError('inspect blew up');
+    return super.inspectVirtualMachine(vm);
+  }
 }

@@ -3,8 +3,11 @@
 
 /// Maps a typed character to a QEMU `sendkey` name — parity with the
 /// `--type` loop in the Go CLI (letters/digits literal, shifted
-/// punctuation named, uppercase via `shift-`).
-String keyName(String ch) {
+/// punctuation named, uppercase via `shift-`). Returns null for
+/// unmapped characters: Go's SendkeyName yields "" and actType skips
+/// the char — falling back to 'spc' would type a phantom space into
+/// the guest for 'á', 'ñ', '€', emoji…
+String? keyName(String ch) {
   const named = {
     ' ': 'spc',
     '!': 'shift-1',
@@ -42,8 +45,8 @@ String keyName(String ch) {
     '\n': 'ret',
     '\t': 'tab',
   };
-  if (named.containsKey(ch)) return named[ch]!;
+  if (named.containsKey(ch)) return named[ch];
   if (RegExp(r'^[a-z0-9]$').hasMatch(ch)) return ch;
   if (RegExp(r'^[A-Z]$').hasMatch(ch)) return 'shift-${ch.toLowerCase()}';
-  return 'spc';
+  return null;
 }

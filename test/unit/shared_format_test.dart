@@ -1,7 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/shared/forms/mac_field.dart';
 import 'package:quickgui/shared/forms/size_field.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
+import 'package:quickgui/shared/widgets/sparkline.dart';
 
 /// Pure-format units that had no direct coverage: byte formatting,
 /// the size amount+unit split and the MAC pattern.
@@ -50,6 +52,26 @@ void main() {
       expect(MacField.macPattern.hasMatch('52-54-00-12-34-56'), isFalse);
       expect(MacField.macPattern.hasMatch('gg:54:00:12:34:56'), isFalse);
       expect(MacField.macPattern.hasMatch(''), isFalse);
+    });
+  });
+
+  group('sparklinePoints', () {
+    const size = Size(100, 20);
+
+    test('a single sample never produces a NaN coordinate', () {
+      // values.length == 1 → x denominator (length-1) is 0 — the point
+      // must anchor at x=0 instead of dividing by it.
+      final points = sparklinePoints([5], 10, size);
+      expect(points, hasLength(1));
+      expect(points.single.dx.isFinite, isTrue);
+      expect(points.single.dy.isFinite, isTrue);
+    });
+
+    test('empty and multi-sample lists stay finite', () {
+      expect(sparklinePoints([], 10, size), isEmpty);
+      for (final p in sparklinePoints([0, 5, 10], 10, size)) {
+        expect(p.dx.isFinite && p.dy.isFinite, isTrue);
+      }
     });
   });
 }

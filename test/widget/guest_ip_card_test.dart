@@ -144,4 +144,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Address copied'), findsOneWidget);
   });
+
+  testWidgets('an unreadable .ports file cannot crash the view', (
+    tester,
+  ) async {
+    // _readPorts stats the file in initState and inside setState —
+    // existsSync passes for a chmod-000 file but readAsLinesSync throws
+    // PathAccessException, taking the whole details view down.
+    final ports = File(p.join(dir.path, 'vm1', 'vm1.ports'));
+    Process.runSync('chmod', ['000', ports.path]);
+    await open(tester);
+    expect(tester.takeException(), isNull);
+    // The port tiles degrade to absent — the rest of the view lives.
+    expect(find.text('Connect / reconnect'), findsOneWidget);
+  });
+
+  testWidgets('a failing clipboard plugin cannot propagate through copy', (
+    tester,
+  ) async {
+    // Every caller fires copyTextToClipboard unawaited — a rejecting
+    // platform channel must not escape the zone as an async error.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            throw PlatformException(code: 'clip', message: 'no clipboard');
+          }
+          return null;
+        });
+    backend.guestIp = {
+      'ipv4': ['10.0.2.15'],
+    };
+    await open(tester);
+    final copy = find.byIcon(Icons.copy).first;
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    // No snackbar on failure — but nothing reached the zone either.
+    expect(tester.takeException(), isNull);
+  });
 }

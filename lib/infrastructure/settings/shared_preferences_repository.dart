@@ -10,10 +10,23 @@ class SharedPreferencesRepository implements PreferencesRepository {
   @override
   Future<void> set(String key, Object? value) async {
     final p = await SharedPreferences.getInstance();
+    // null has no SharedPreferences slot — removing keeps parity with
+    // JsonFilePreferencesRepository, where a null write reads back as
+    // null instead of resurrecting the previous value.
+    if (value == null) {
+      await p.remove(key);
+      return;
+    }
     if (value is String) await p.setString(key, value);
     if (value is int) await p.setInt(key, value);
     if (value is bool) await p.setBool(key, value);
     if (value is double) await p.setDouble(key, value);
     if (value is List<String>) await p.setStringList(key, value);
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    final p = await SharedPreferences.getInstance();
+    await p.remove(key);
   }
 }

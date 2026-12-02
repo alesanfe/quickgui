@@ -99,35 +99,39 @@ typedef ReleaseChecksums = ({Map<String, String> sums, bool signed});
 /// unverifiable signature discards that manifest's entries rather than
 /// trusting tampered sums.
 Future<ReleaseChecksums> fetchReleaseChecksums(
-  List<ReleaseAsset> assets,
-) async {
+  List<ReleaseAsset> assets, {
+  Duration idleTimeout = const Duration(seconds: 15),
+}) async {
   final sums = <String, String>{};
   var anySigned = false;
   for (final asset in assets) {
     if (!asset.name.toUpperCase().startsWith('SHA256SUMS')) continue;
+    final client = HttpClient();
     try {
-      final client = HttpClient();
       final req = await client
           .getUrl(Uri.parse(asset.url))
           .timeout(const Duration(seconds: 15));
       req.headers.add('User-Agent', 'quickgui');
       final res = await req.close().timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) {
-        client.close();
         continue;
       }
-      final bodyBytes = await res.fold<List<int>>(
-        <int>[],
-        (acc, chunk) => acc..addAll(chunk),
-      );
-      client.close();
+      // Idle bound on the body too — headers arriving says nothing
+      // about a peer that stalls mid-manifest; without it the update
+      // check hangs forever.
+      final bodyBytes = await res
+          .timeout(idleTimeout)
+          .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk));
       // Signature sibling `<name>.minisig` — when present the manifest
       // must verify or its sums are discarded entirely.
       final sigAsset = assets
           .where((a) => a.name == '${asset.name}.minisig')
           .firstOrNull;
       if (sigAsset != null) {
-        final sigText = await _fetchText(sigAsset.url);
+        final sigText = await _fetchText(
+          sigAsset.url,
+          idleTimeout: idleTimeout,
+        );
         final key = parseMinisignPubkey(
           'untrusted comment:\n$releaseSigningPubkey',
         );
@@ -152,29 +156,32 @@ Future<ReleaseChecksums> fetchReleaseChecksums(
       }
     } catch (_) {
       // A failed manifest fetch degrades to size+magic, never blocks.
+    } finally {
+      // Every path above — early continue, throw into catch — must
+      // still release the client for this manifest iteration.
+      client.close();
     }
   }
   return (sums: sums, signed: anySigned);
 }
 
 /// Fetches a small text asset; null on any failure.
-Future<String?> _fetchText(String url) async {
+Future<String?> _fetchText(String url, {required Duration idleTimeout}) async {
+  final client = HttpClient();
   try {
-    final client = HttpClient();
     final req = await client
         .getUrl(Uri.parse(url))
         .timeout(const Duration(seconds: 15));
     req.headers.add('User-Agent', 'quickgui');
     final res = await req.close().timeout(const Duration(seconds: 15));
     if (res.statusCode != 200) {
-      client.close();
       return null;
     }
-    final text = await utf8.decodeStream(res);
-    client.close();
-    return text;
+    return await utf8.decodeStream(res.timeout(idleTimeout));
   } catch (_) {
     return null;
+  } finally {
+    client.close();
   }
 }
 
@@ -191,11 +198,12 @@ Future<String?> downloadReleaseAsset(
   String destPath,
   InstallChannel channel, {
   String? expectedSha256,
+  Duration idleTimeout = const Duration(seconds: 30),
   void Function(int received, int total)? onProgress,
 }) async {
   final partial = File('$destPath.part');
+  final client = HttpClient();
   try {
-    final client = HttpClient();
     final req = await client
         .getUrl(Uri.parse(asset.url))
         .timeout(const Duration(seconds: 15));
@@ -206,12 +214,17 @@ Future<String?> downloadReleaseAsset(
     }
     final sink = partial.openWrite();
     var received = 0;
-    await for (final chunk in res) {
-      sink.add(chunk);
-      received += chunk.length;
-      onProgress?.call(received, asset.size);
+    try {
+      await for (final chunk in res.timeout(idleTimeout)) {
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, asset.size);
+      }
+    } finally {
+      // A mid-stream error must not leave the sink (or its buffered
+      // bytes) hanging on an unclosed file handle.
+      await sink.close();
     }
-    await sink.close();
     client.close();
     if (asset.size > 0 && received != asset.size) {
       return 'mismatch';
@@ -223,6 +236,10 @@ Future<String?> downloadReleaseAsset(
     }
     final magic = _expectedMagic(channel, asset.name);
     if (magic.isNotEmpty) {
+      // A body shorter than the signature (0 bytes when the manifest
+      // gave no size) is a content mismatch — reading an empty range
+      // would otherwise emit nothing and .first would throw.
+      if (await partial.length() < magic.length) return 'mismatch';
       final head = await partial.openRead(0, magic.length).first;
       if (head.length < magic.length) return 'mismatch';
       for (var i = 0; i < magic.length; i++) {
@@ -242,6 +259,10 @@ Future<String?> downloadReleaseAsset(
   } catch (_) {
     return 'io';
   } finally {
+    // Every early return above (http/mismatch/io) must still release
+    // the client — close() is idempotent so the happy path is covered
+    // too.
+    client.close();
     // Any early return above leaves the .part file — delete it so a
     // failed download never masquerades as a finished one.
     if (partial.existsSync()) {

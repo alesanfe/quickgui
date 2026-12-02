@@ -5,6 +5,7 @@ import 'package:quickgui/core/telemetry/legacy_policy.dart';
 import 'package:quickgui/core/telemetry/legacy_telemetry.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
+import 'package:quickgui/features/machines/application/structured_action.dart';
 
 /// Runs [command]/[arguments] through the structured `--format json`
 /// contract ([VirtualizationBackend.runVmJson]) and returns a synthetic
@@ -21,7 +22,7 @@ Future<ProcResult> runVmActionOrLegacy(
 ) async {
   final sw = Stopwatch()..start();
   try {
-    await backend.runVmJson(command, arguments);
+    final reply = await backend.runVmJson(command, arguments);
     AppLog.event(
       AppLog.backendContract,
       Level.FINE,
@@ -31,7 +32,10 @@ Future<ProcResult> runVmActionOrLegacy(
       exitCode: 0,
       legacy: false,
     );
-    return const ProcResult(0, '', '');
+    // Project the envelope payload like runVmAction does — callers
+    // that display ProcResult output (monitor replies, import logs)
+    // must not see an empty body on the structured path.
+    return ProcResult(0, actionOutput(reply.data), '');
   } on AppFailure catch (e) {
     if (!isBackendEnvelopeMissing(e) || !LegacyPolicy.mayFallback(command)) {
       AppLog.event(

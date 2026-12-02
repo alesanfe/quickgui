@@ -258,4 +258,46 @@ void main() {
     expect(p.homeDirectory, Platform.environment['HOME'] ?? '');
     expect(p.appVersion, isNotEmpty);
   });
+
+  test('isSshAlive does not hang on a silent port', () async {
+    // A listener that accepts TCP but never sends a banner (a stale
+    // forward or any non-SSH service) must resolve to false, not hang
+    // the caller's future forever.
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((_) {}); // accept, never respond
+
+    final p = probe({});
+    final sw = Stopwatch()..start();
+    expect(await p.isSshAlive(server.port), isFalse);
+    expect(sw.elapsed, lessThan(const Duration(seconds: 8)));
+  }, timeout: const Timeout(Duration(seconds: 15)));
+
+  test('isSshAlive is false on a closed port', () async {
+    // Bind and release to get a guaranteed-free port.
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = server.port;
+    await server.close();
+    expect(await probe({}).isSshAlive(port), isFalse);
+  });
+
+  test('isSshAlive matches a banner split across TCP chunks', () async {
+    // TCP segmentation can land anywhere — 'SSH' straddling two
+    // packets must still count. Per-chunk matching misses it and the
+    // port reports dead while the guest is perfectly reachable.
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((sock) async {
+      // Split INSIDE the 'SSH-' protocol id, and use a banner whose
+      // software string has no 'SSH' substring of its own — per-chunk
+      // matching must fail on both halves.
+      sock.add('S'.codeUnits);
+      await sock.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      sock.add('SH-2.0-dropbear_2024.85\r\n'.codeUnits);
+      await sock.flush();
+    });
+
+    expect(await probe({}).isSshAlive(server.port), isTrue);
+  }, timeout: const Timeout(Duration(seconds: 15)));
 }

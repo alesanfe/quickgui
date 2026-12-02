@@ -168,9 +168,18 @@ class ConfDocument {
   /// entry lines are rewritten in place (last occurrence wins), new
   /// keys are appended at the end, and every other line — comments,
   /// blanks, unknown or unparsed syntax — is preserved untouched.
-  ConfDocument applyEdits(Map<String, String> edits) {
+  /// A `null` value deletes the key: every entry line carrying it is
+  /// dropped while surrounding comments and blanks are preserved.
+  ConfDocument applyEdits(Map<String, String?> edits) {
     if (edits.isEmpty) return this;
-    final remaining = Map<String, String>.of(edits);
+    final deletions = <String>{
+      for (final e in edits.entries)
+        if (e.value == null) e.key,
+    };
+    final remaining = <String, String>{
+      for (final e in edits.entries)
+        if (e.value != null) e.key: e.value!,
+    };
     // Identify the last entry line of each edited key.
     final lastOf = <String, int>{};
     for (var i = 0; i < lines.length; i++) {
@@ -180,8 +189,12 @@ class ConfDocument {
     final newLines = <ConfLine>[];
     for (var i = 0; i < lines.length; i++) {
       final l = lines[i];
-      if (l.kind == ConfLineKind.entry && l.key != null && lastOf[l.key] == i) {
-        final v = edits[l.key]!;
+      final k = l.key;
+      if (l.kind == ConfLineKind.entry && k != null && deletions.contains(k)) {
+        continue;
+      }
+      if (l.kind == ConfLineKind.entry && k != null && lastOf[k] == i) {
+        final v = remaining[k]!;
         final stored = decodeVmValue(encodeVmValue(v));
         newLines.add(
           ConfLine(
@@ -272,14 +285,16 @@ String mergeConfDocuments(
   final doc = ConfDocument.parse(disk);
   final d = doc.toMap();
   final keys = <String>{...o.keys, ...l.keys, ...d.keys};
-  final edits = <String, String>{};
+  final edits = <String, String?>{};
   for (final k in keys) {
     final pick = switch (classifyConfKey(o[k], l[k], d[k])) {
       ConfMergePick.conflict =>
         choices[k] == true ? ConfMergePick.local : ConfMergePick.disk,
       final p => p,
     };
-    if (pick == ConfMergePick.local && d[k] != l[k]) edits[k] = l[k]!;
+    // A null local value is a deletion the user made — propagate it
+    // through applyEdits instead of crashing on `l[k]!`.
+    if (pick == ConfMergePick.local && d[k] != l[k]) edits[k] = l[k];
   }
   return doc.applyEdits(edits).serialize();
 }
@@ -316,6 +331,8 @@ _Decoded? _decodeValue(String raw) {
     if (c == r'\') {
       if (i + 1 >= raw.length) return null; // dangling escape
       final n = raw[i + 1];
+      // Bash's double-quote escape set: ", \, $, ` — anything else
+      // keeps its backslash verbatim (`\n` stays two chars).
       b.write((n == '"' || n == r'\' || n == r'$' || n == '`') ? n : '$c$n');
       i += 2;
       continue;

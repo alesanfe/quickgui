@@ -47,8 +47,13 @@ List<GuestFsUsage>? parseDfKT(String stdout) {
   final rows = <GuestFsUsage>[];
   for (final line in stdout.split('\n')) {
     final p = line.trim().split(RegExp(r'\s+'));
-    // df -kT: Filesystem Type 1K-blocks Used Available Use% Mounted on
-    if (p.length < 7 || !p[0].startsWith('/')) continue;
+    // df -kT: Filesystem Type 1K-blocks Used Available Use% Mounted on.
+    // Local devices start with '/' and remote mounts carry a ':' in the
+    // source (server:/export, host:6789:/vol, user@host:/share); pseudo
+    // filesystems match neither and the header fails the numeric parse.
+    if (p.length < 7 || !(p[0].startsWith('/') || p[0].contains(':'))) {
+      continue;
+    }
     final kb = [for (final s in p.sublist(2, 5)) int.tryParse(s)];
     if (kb.any((v) => v == null)) continue;
     if (skipTypes.contains(p[1])) continue;

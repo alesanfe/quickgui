@@ -157,6 +157,37 @@ void main() {
       final probe = await c.probe();
       expect(probe.status, ApiServiceStatus.incompatible);
     });
+
+    test(
+      'error envelope on health maps to a probe status, not a throw',
+      () async {
+        // A daemon that answers /v1/health with 403 + errors[] (or any
+        // typed rejection) must still produce an ApiProbe — probe() is
+        // the discovery path and a throw would kill the whole
+        // transport-candidate loop in apiServiceProvider.
+        final foreign = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => foreign.close(force: true));
+        foreign.listen((req) {
+          req.response
+            ..statusCode = 403
+            ..headers.contentType = ContentType.json
+            ..write(
+              jsonEncode({
+                'errors': [
+                  {'code': 'WRITE_DISABLED'},
+                ],
+              }),
+            )
+            ..close();
+        });
+        final c = QuickemuApiClient(
+          HttpApiTransport('127.0.0.1', foreign.port),
+        );
+        final probe = await c.probe();
+        expect(probe.status, ApiServiceStatus.incompatible);
+        expect(probe.usable, isFalse);
+      },
+    );
   });
 
   group('typed calls (QG-020)', () {
@@ -204,7 +235,23 @@ void main() {
     });
 
     test('traversal-shaped VM names are refused client-side', () {
-      for (final bad in ['../etc', 'a/b', 'v*', 'x[0]', r'..\win']) {
+      for (final bad in [
+        '../etc',
+        'a/b',
+        'v*',
+        'x[0]',
+        r'..\win',
+        // '#' truncates the URI path at the fragment, '%' percent-
+        // decodes server-side, ' ' spaces the request line, '.' and
+        // dot-prefixed names are implicit traversal — all reachable
+        // via a stray .conf filename picked up by the dir scan.
+        'x#y',
+        'a%20b',
+        'a b',
+        '.',
+        '.hidden',
+        '..foo',
+      ]) {
         expect(
           () => client.vmState(bad),
           throwsA(
@@ -250,6 +297,56 @@ void main() {
         c.vms(),
         throwsA(
           isA<AppFailure>().having((f) => f.code, 'code', 'API_NOT_FOUND'),
+        ),
+      );
+    });
+
+    test('a stalled response body times out instead of hanging', () async {
+      // Headers arrive but the body never does — the body read must be
+      // bounded like the unix transport's, not pend forever. The outer
+      // timeout only converts an unexpected hang into a test failure;
+      // the fixed code answers with API_TIMEOUT well before it.
+      final stall = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => stall.close(force: true));
+      stall.listen((req) async {
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..headers.contentLength = 128;
+        // HttpResponse defers headers until the first body write —
+        // one byte commits them, then the promised body never comes.
+        req.response.write('x');
+        await req.response.flush();
+      });
+      final c = QuickemuApiClient(HttpApiTransport('127.0.0.1', stall.port));
+      await expectLater(
+        c.vms().timeout(const Duration(seconds: 30)),
+        throwsA(isA<AppFailure>().having((f) => f.code, 'code', 'API_TIMEOUT')),
+      );
+    });
+
+    test('non-object error entries still surface a typed failure', () async {
+      // A daemon bug could emit {"errors": ["boom"]} — strings, not
+      // objects. The envelope unwrapper must not let a CastError
+      // escape the typed AppFailure path.
+      final weird = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => weird.close(force: true));
+      weird.listen((req) {
+        req.response
+          ..statusCode = 400
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'errors': ['plain-string-error'],
+            }),
+          )
+          ..close();
+      });
+      final c = QuickemuApiClient(HttpApiTransport('127.0.0.1', weird.port));
+      expect(
+        c.vms(),
+        throwsA(
+          isA<AppFailure>().having((f) => f.code, 'code', 'API_API_ERROR'),
         ),
       );
     });
@@ -312,6 +409,17 @@ void main() {
       expect(res.body, 'Wikipedia');
     });
 
+    test('parseHttpResponse tolerates a body ending at the chunk data', () {
+      // Truncated peer: last chunk has no trailing CRLF. Decoding must
+      // stop cleanly instead of throwing RangeError on substring.
+      final res = parseHttpResponse(
+        'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+        '4\r\nWiki',
+      );
+      expect(res.statusCode, 200);
+      expect(res.body, 'Wiki');
+    });
+
     test('socket permissions: 0600 clean, looser flagged (QG-021)', () {
       // Hex equivalents: 0600=0x180, 0660=0x1B0, 0644=0x1A4, 0400=0x100.
       expect(SocketSecurity.issues(0x180), isEmpty);
@@ -345,6 +453,77 @@ void main() {
       );
       expect(candidates[4], isA<HttpApiTransport>());
       expect((candidates[4] as HttpApiTransport).port, 8490);
+    });
+
+    test('remote endpoint with userinfo is refused', () {
+      // 'user@evil' would parse as URI userinfo — the daemon Bearer
+      // token would be sent to a host the user never typed.
+      final d = ApiEndpointDiscovery();
+      expect(
+        d
+            .candidates(remote: 'user@evil.com:8490')
+            .whereType<HttpApiTransport>()
+            .where((t) => t.host == 'evil.com'),
+        isEmpty,
+      );
+      for (final raw in ['user@h', 'a@b:1', 'http://u@h/p']) {
+        expect(
+          ApiEndpointDiscovery.parseRemoteEndpoint(raw),
+          isNull,
+          reason: raw,
+        );
+      }
+      // Same whitelist still accepts the legitimate forms.
+      expect(
+        ApiEndpointDiscovery.parseRemoteEndpoint('10.0.0.2:8500'),
+        isA<HttpApiTransport>()
+            .having((t) => t.host, 'host', '10.0.0.2')
+            .having((t) => t.port, 'port', 8500),
+      );
+    });
+
+    test('parseRemoteEndpoint handles IPv6 literals', () {
+      // Bare '::1' must not split at the last colon — that yields
+      // host=':' port=1, a transport that can never connect. The
+      // literal needs brackets for the http:// URL builder anyway.
+      expect(
+        ApiEndpointDiscovery.parseRemoteEndpoint('::1'),
+        isA<HttpApiTransport>()
+            .having((t) => t.host, 'host', '[::1]')
+            .having((t) => t.port, 'port', 8490),
+      );
+      expect(
+        ApiEndpointDiscovery.parseRemoteEndpoint('2001:db8::1'),
+        isA<HttpApiTransport>()
+            .having((t) => t.host, 'host', '[2001:db8::1]')
+            .having((t) => t.port, 'port', 8490),
+      );
+      // Bracketed forms keep working: with and without a port.
+      expect(
+        ApiEndpointDiscovery.parseRemoteEndpoint('[::1]:9999'),
+        isA<HttpApiTransport>()
+            .having((t) => t.host, 'host', '[::1]')
+            .having((t) => t.port, 'port', 9999),
+      );
+      expect(
+        ApiEndpointDiscovery.parseRemoteEndpoint('[::1]'),
+        isA<HttpApiTransport>()
+            .having((t) => t.host, 'host', '[::1]')
+            .having((t) => t.port, 'port', 8490),
+      );
+    });
+
+    test('parseRemoteEndpoint rejects malformed host:port', () {
+      // A ':' can never appear in a bare hostname — 'host:abc',
+      // ':8080' and 'host:' are malformed settings, not hostnames.
+      // Returning null skips the doomed probe and uses local sockets.
+      for (final raw in ['host:abc', ':8080', 'host:', 'a:b:c']) {
+        expect(
+          ApiEndpointDiscovery.parseRemoteEndpoint(raw),
+          isNull,
+          reason: raw,
+        );
+      }
     });
   });
 }

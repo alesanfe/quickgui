@@ -27,7 +27,6 @@ void main() {
         'clone',
         'delete-vm',
         'delete-disk',
-        'delete-plan',
         'disk-resize',
         'snapshot-create',
         'snapshot-apply',
@@ -45,6 +44,7 @@ void main() {
         'list-vms',
         'status',
         'vm-status',
+        'delete-plan',
         'snapshot-export',
         'snapshot-desc',
         'snapshot-policy',
@@ -88,6 +88,25 @@ void main() {
       // The legacy path must not be attempted for contract-only verbs.
       expect(fake.legacyCalls, isEmpty);
       expect(LegacyTelemetry.count, 0);
+    });
+
+    test('structured success projects the data payload into stdout', () async {
+      // Callers that display ProcResult output (monitor replies, import
+      // logs) must see the envelope's payload — an empty synthetic
+      // result would render a blank dialog on the structured path.
+      final fake = FakeVirtualizationBackend()
+        ..jsonResponses['monitor-cmd'] = {
+          'ok': true,
+          'data': {'reply': 'QEMU 8.2.1 monitor — info status'},
+        };
+      final r = await runVmActionOrLegacy(fake, 'monitor-cmd', [
+        '--vm',
+        'v.conf',
+        'info status',
+      ]);
+      expect(r.exitCode, 0);
+      expect(r.stdout, contains('info status'));
+      expect(fake.legacyCalls, isEmpty);
     });
   });
 }

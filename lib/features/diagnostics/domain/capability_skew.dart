@@ -67,10 +67,15 @@ int compareVersions(String a, String b) {
   ];
   final pa = parts(a);
   final pb = parts(b);
-  for (var i = 0; i < pa.length && i < pb.length; i++) {
-    if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+  // Missing trailing components are zeros — 5.1 == 5.1.0, so a shorter
+  // version must not read as "below" a longer equal one.
+  final n = pa.length > pb.length ? pa.length : pb.length;
+  for (var i = 0; i < n; i++) {
+    final x = i < pa.length ? pa[i] : 0;
+    final y = i < pb.length ? pb[i] : 0;
+    if (x != y) return x.compareTo(y);
   }
-  return pa.length.compareTo(pb.length);
+  return 0;
 }
 
 /// Executables the manifest can delegate to that are real host tools.

@@ -2,81 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// One entry from the backend's per-VM event journal
-/// (`<vm>.events.jsonl`, written by quickemu via `qeEvent`).
-class VmEvent {
-  const VmEvent({
-    required this.seq,
-    required this.type,
-    required this.vm,
-    this.pid,
-    this.ts,
-    this.data = const {},
-  });
+import 'package:clock/clock.dart';
+import 'package:quickgui/features/machines/domain/vm_event.dart';
 
-  /// Monotonic sequence — used as the resume cursor (QG-023).
-  final int seq;
-  final String type;
-  final String vm;
-  final int? pid;
-  final DateTime? ts;
-  final Map<String, dynamic> data;
-
-  /// Lifecycle events that change the library-visible VM state.
-  static const stateChanging = {
-    'vm.started',
-    'vm.stopped',
-    'vm.paused',
-    'vm.resumed',
-    'vm.crashed',
-    'vm.deleted',
-  };
-
-  bool get changesState => stateChanging.contains(type);
-
-  static VmEvent? tryParse(String line) {
-    if (!line.contains('"seq"')) return null;
-    try {
-      final json = jsonDecode(line);
-      if (json is! Map<String, dynamic>) return null;
-      final seq = json['seq'];
-      if (seq is! int) return null;
-      final data = json['data'];
-      return VmEvent(
-        seq: seq,
-        type: '${json['event'] ?? ''}',
-        vm: '${json['vm'] ?? ''}',
-        pid: json['pid'] is int ? json['pid'] as int : null,
-        ts: DateTime.tryParse('${json['ts'] ?? ''}'),
-        data: data is Map<String, dynamic> ? data : const {},
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-}
-
-/// Emitted when the journal was truncated or rotated under us and the
-/// cursor can no longer prove continuity — consumers should do a full
-/// state resync instead of trusting the cursor (QG-023).
-class VmEventGap implements VmEvent {
-  const VmEventGap(this.reason);
-  final String reason;
-  @override
-  int get seq => -1;
-  @override
-  String get type => 'vm.log-gap';
-  @override
-  String get vm => '';
-  @override
-  int? get pid => null;
-  @override
-  DateTime? get ts => null;
-  @override
-  Map<String, dynamic> get data => const {};
-  @override
-  bool get changesState => true;
-}
+export 'package:quickgui/features/machines/domain/vm_event.dart'
+    show VmEvent, VmEventGap;
 
 /// Reads and tails a VM event journal directly — no backend process
 /// spawn per poll (QG-022). Existing lines are replayed once (those
@@ -117,32 +47,37 @@ class VmEventLog {
           final chunk = await raf.read(len - offset);
           offset = len;
           // Only whole lines: a partial tail line is re-read once its
-          // newline lands.
-          final text = utf8.decode(chunk, allowMalformed: true);
-          final lastNl = text.lastIndexOf('\n');
+          // newline lands. Scan BYTES, not the decoded string: 0x0A
+          // never occurs inside a multibyte sequence, and
+          // allowMalformed's U+FFFD re-encodes to a different length —
+          // a string-based cursor would drift on invalid bytes and
+          // the next drain would start mid-line, losing events.
+          final lastNl = chunk.lastIndexOf(0x0a);
           if (lastNl < 0) {
             offset = len - chunk.length;
           } else {
-            // Byte-accurate cursor: count utf8 bytes per consumed line
-            // so the unterminated tail is re-read next drain.
-            var consumed = 0;
-            final complete = text.substring(0, lastNl).split('\n');
-            for (final line in complete) {
-              consumed += utf8.encode(line).length + 1;
-            }
-            offset = len - chunk.length + consumed;
-            for (final line in complete) {
-              final e = VmEvent.tryParse(line);
-              if (e == null || e.seq <= lastSeq) continue;
-              // Gaps only matter on the live tail — a journal that
-              // already contains holes replays them silently.
-              if (replayed && e.seq > lastSeq + 1) {
-                controller.add(
-                  VmEventGap('missed seqs ${lastSeq + 1}..${e.seq - 1}'),
+            offset = len - chunk.length + lastNl + 1;
+            final region = chunk.sublist(0, lastNl);
+            var pos = 0;
+            for (var i = 0; i <= region.length; i++) {
+              if (i == region.length || region[i] == 0x0a) {
+                final line = utf8.decode(
+                  region.sublist(pos, i),
+                  allowMalformed: true,
                 );
+                pos = i + 1;
+                final e = VmEvent.tryParse(line);
+                if (e == null || e.seq <= lastSeq) continue;
+                // Gaps only matter on the live tail — a journal that
+                // already contains holes replays them silently.
+                if (replayed && e.seq > lastSeq + 1) {
+                  controller.add(
+                    VmEventGap('missed seqs ${lastSeq + 1}..${e.seq - 1}'),
+                  );
+                }
+                lastSeq = e.seq;
+                controller.add(e);
               }
-              lastSeq = e.seq;
-              controller.add(e);
             }
           }
         } finally {
@@ -225,7 +160,7 @@ class VmEventLog {
   }
 
   int _countIssuesInText(String text, Duration window, DateTime? now) {
-    final cutoff = (now ?? DateTime.now()).subtract(window);
+    final cutoff = (now ?? clock.now()).subtract(window);
     var count = 0;
     for (final line in text.split('\n')) {
       final e = VmEvent.tryParse(line);

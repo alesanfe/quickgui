@@ -40,6 +40,11 @@ class FileSecretStore {
 
   File get _keyFile => File(p.join(_vaultDir, 'vault.key'));
 
+  /// Serializes first-time key creation: two concurrent stores on a
+  /// fresh vault must not each generate a different vault.key — the
+  /// loser's blobs would be sealed under a key that no longer exists.
+  Future<void>? _keyInit;
+
   String _blobPath(List<String> attrs) => p.join(
     _vaultDir,
     '${sha256.convert(utf8.encode(attrs.join('\x00')))}.enc',
@@ -58,9 +63,16 @@ class FileSecretStore {
     }
   }
 
-  Future<void> _ensureKey() async {
+  Future<void> _ensureKey() {
+    if (_keyFile.existsSync()) return Future<void>.value();
+    return _keyInit ??= _createKey().whenComplete(() => _keyInit = null);
+  }
+
+  Future<void> _createKey() async {
+    // Re-check inside the lock: a concurrent caller may have won the
+    // race while this one was queued — adopt its key, never rotate.
+    if (_keyFile.existsSync()) return;
     final key = _keyFile;
-    if (key.existsSync()) return;
     final bytes = List<int>.generate(32, (_) => Random.secure().nextInt(256));
     await key.writeAsString(
       bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
@@ -93,6 +105,9 @@ class FileSecretStore {
     } on FileSystemException {
       return false;
     } on ProcessException {
+      return false;
+    } on SocketException {
+      // Broken pipe — the child died before reading stdin.
       return false;
     }
   }

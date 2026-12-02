@@ -124,6 +124,29 @@ void main() {
       expect(s.cpuPercent, isNull);
       expect(s.blockIoErrors, isEmpty);
     });
+
+    test('decodeSampleHistory skips torn lines, keeps the rest', () {
+      // A crashed/partial write leaves a truncated tail record; the
+      // export path used to throw on the whole file.
+      final good = jsonEncode(
+        VmSample(at: DateTime.utc(2026, 3, 4), cpuPercent: 10).toJson(),
+      );
+      final good2 = jsonEncode(
+        VmSample(at: DateTime.utc(2026, 3, 5), cpuPercent: 20).toJson(),
+      );
+      final records = decodeSampleHistory([
+        good,
+        '{"at": "2026-03-04T12:00:00Z", "cpu%":', // torn tail line
+        'not json at all',
+        '42', // decodes, but not a sample map
+        '{"no": "at"}', // map, but not a valid sample
+        good2,
+        '', // trailing empty line
+      ]);
+      expect(records, hasLength(2));
+      expect(records[0].cpuPercent, 10);
+      expect(records[1].cpuPercent, 20);
+    });
   });
 
   group('GuestSchedule (GUEST-04)', () {

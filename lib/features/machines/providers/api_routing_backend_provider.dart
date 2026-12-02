@@ -177,10 +177,19 @@ class ApiRoutingBackend implements VirtualizationBackend {
     // after an API transport failure cannot double-execute anything
     // destructive, so the fallback is safe here.
     return _preferApi(
-      () async => VmJsonReply(<String, dynamic>{
-        'ok': true,
-        'data': await _api.vmCommand(vm, verb),
-      }),
+      () async {
+        final data = await _api.vmCommand(vm, verb);
+        // The daemon answers HTTP 200 even when the command failed —
+        // the verdict rides in data.error as a string ('<nil>' on
+        // success, fmt.Sprint(err) otherwise). Treating that as ok
+        // would claim a stop/kill that never happened; throwing
+        // routes to the authoritative CLI path instead.
+        final err = '${data['error'] ?? ''}';
+        if (err.isNotEmpty && err != '<nil>') {
+          throw StateError('vm-cmd $verb failed: $err');
+        }
+        return VmJsonReply(<String, dynamic>{'ok': true, 'data': data});
+      },
       () => _cli.runVmJson(
         command,
         arguments,
@@ -265,7 +274,8 @@ class ApiRoutingBackend implements VirtualizationBackend {
   @override
   Future<ProcResult> verifyImage(String isoPath) => _cli.verifyImage(isoPath);
   @override
-  Future<ProcResult> killVmProcess(String vmName) => _cli.killVmProcess(vmName);
+  Future<ProcResult> killVmProcess(String vmName, {String? confPath}) =>
+      _cli.killVmProcess(vmName, confPath: confPath);
   @override
   Future<ProcResult> openVmFolder(String vmName) => _cli.openVmFolder(vmName);
   @override
