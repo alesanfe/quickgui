@@ -6,6 +6,7 @@ import 'package:quickgui/features/catalog/application/load_catalog.dart';
 import 'package:quickgui/features/catalog/domain/catalog_metadata.dart';
 import 'package:quickgui/features/catalog/presentation/catalog_labels.dart';
 import 'package:quickgui/features/catalog/presentation/catalog_filters.dart';
+import 'package:quickgui/features/catalog/presentation/catalog_metadata_dialog.dart';
 import 'package:quickgui/features/catalog/presentation/os_icon.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/catalog/domain/operating_system.dart';
@@ -14,6 +15,8 @@ import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
+import 'package:quickgui/shared/components/molecules/autocomplete_search_bar.dart';
+import 'package:quickgui/shared/components/molecules/dense_menu_item.dart';
 
 class OperatingSystemSelection extends ConsumerStatefulWidget {
   const OperatingSystemSelection({super.key});
@@ -94,37 +97,11 @@ class _OperatingSystemSelectionState
         title: Text(context.t('Select operating system')),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(kToolbarHeight),
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Container(
-              decoration: BoxDecoration(color: Theme.of(context).canvasColor),
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Material(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      const Icon(Icons.search),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          focusNode: focusNode,
-                          controller: _search,
-                          decoration: InputDecoration.collapsed(
-                            hintText: context.t('Search operating system'),
-                          ),
-                          onChanged: (value) {
-                            setState(() {
-                              term = value;
-                            });
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          child: AutocompleteSearchBar(
+            hint: context.t('Search operating system'),
+            focusNode: focusNode,
+            controller: _search,
+            onChanged: (value) => setState(() => term = value),
           ),
         ),
       ),
@@ -306,41 +283,33 @@ class _OperatingSystemSelectionState
                 ),
                 // Iconed entries scan faster than four
                 // bare text lines (VISTA-035).
-                PopupMenuItem(
+                denseMenuItem(
+                  context,
                   value: 'show',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.info_outline, size: 20),
-                    title: Text(context.t('Show release info')),
-                  ),
+                  icon: Icons.info_outline,
+                  label: context.t('Show release info'),
+                  iconSize: 20,
                 ),
-                PopupMenuItem(
+                denseMenuItem(
+                  context,
                   value: 'homepage',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.public, size: 20),
-                    title: Text(context.t('Open homepage')),
-                  ),
+                  icon: Icons.public,
+                  label: context.t('Open homepage'),
+                  iconSize: 20,
                 ),
-                PopupMenuItem(
+                denseMenuItem(
+                  context,
                   value: 'url',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.link, size: 20),
-                    title: Text(context.t('Show download URLs')),
-                  ),
+                  icon: Icons.link,
+                  label: context.t('Show download URLs'),
+                  iconSize: 20,
                 ),
-                PopupMenuItem(
+                denseMenuItem(
+                  context,
                   value: 'update',
-                  child: ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.fact_check_outlined, size: 20),
-                    title: Text(context.t('Check for updates')),
-                  ),
+                  icon: Icons.fact_check_outlined,
+                  label: context.t('Check for updates'),
+                  iconSize: 20,
                 ),
               ],
             ),
@@ -372,31 +341,19 @@ class _OperatingSystemSelectionState
 
   Widget _errorState(BuildContext context) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.cloud_off,
-            size: 48,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            context.t(
-              'Could not load the OS catalogue. Check that quickget is installed and try again.',
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () => setState(() {
-              _retry++;
-              _retryCatalogue = null;
-            }),
-            icon: const Icon(Icons.refresh),
-            label: Text(context.t('Retry')),
-          ),
-        ],
+      child: EmptyState(
+        icon: Icons.cloud_off,
+        iconColor: Theme.of(context).colorScheme.error,
+        title: context.t('Could not load the OS catalogue'),
+        message: context.t('Check that quickget is installed and try again.'),
+        action: FilledButton.icon(
+          onPressed: () => setState(() {
+            _retry++;
+            _retryCatalogue = null;
+          }),
+          icon: const Icon(Icons.refresh),
+          label: Text(context.t('Retry')),
+        ),
       ),
     );
   }

@@ -63,8 +63,57 @@ void main() {
     },
   );
 
+  test(
+    'edition detail chunk lands on Option.detail; malformed chunk is null',
+    () async {
+      final backend = FakeVirtualizationBackend()
+        ..catalog = [
+          [
+            'OS Museum',
+            'vom',
+            'latest',
+            'gnuppix',
+            'curl',
+            '{"schemaVersion":1}',
+            '{"name":"Gnuppix (Hurd/L4)","version":"2005-03-01"}',
+          ],
+          ['OS Museum', 'vom', 'latest', 'plain', 'curl'],
+          [
+            'OS Museum',
+            'vom',
+            'latest',
+            'badjson',
+            'curl',
+            '{"schemaVersion":1}',
+            '{not json',
+          ],
+        ];
+      final result = await loadOperatingSystems(backend);
+      final options = result.single.versions.single.options;
+      expect(options[0].detail?['name'], 'Gnuppix (Hurd/L4)');
+      expect(options[0].detail?['version'], '2005-03-01');
+      expect(options[1].detail, isNull);
+      expect(options[2].detail, isNull);
+    },
+  );
+
   test('empty catalogue produces no phantom operating systems', () async {
     expect(await loadOperatingSystems(FakeVirtualizationBackend()), isEmpty);
+  });
+
+  test('malformed short rows are skipped, not fatal', () async {
+    // A truncated CSV line (or an unbalanced quote collapsing fields)
+    // yields fewer than the 4 columns the row layout requires.
+    // Indexing chunks[3..4] blindly would RangeError and take the
+    // whole catalogue down with it.
+    final backend = FakeVirtualizationBackend()
+      ..catalog = [
+        ['Ubuntu', 'ubuntu', '24.04', 'desktop', 'curl'],
+        ['broken', 'row'],
+        ['Debian', 'debian', '12', 'netinst', 'curl'],
+      ];
+    final result = await loadOperatingSystems(backend);
+    expect(result.map((os) => os.code), ['ubuntu', 'debian']);
   });
 
   group('Version.declaresLts', () {
@@ -208,6 +257,27 @@ void main() {
       expect(osFamilyFor('ubuntu'), OsFamily.linux);
       expect(osFamilyFor('debian-cloud'), OsFamily.linux);
       expect(osFamilyFor('templeos'), OsFamily.freestanding);
+    });
+
+    test('catalogued linux/android codes are not dumped into other', () {
+      // Regression: these real catalogue codes were missing from the
+      // family tables — pureos/ubuntu-touch/slitaz & friends fell
+      // through to OsFamily.other (wrong family tag, icon and search),
+      // and galliumos sat in the linux list despite being Android.
+      for (final code in [
+        'artixlinux',
+        'opensuse-aeon',
+        'pureos',
+        'slitaz',
+        'ubuntu-touch',
+        'sailfish-x86',
+        'webos-ose',
+      ]) {
+        expect(osFamilyFor(code), OsFamily.linux, reason: code);
+      }
+      for (final code in ['lineageos', 'phoenix-os', 'galliumos']) {
+        expect(osFamilyFor(code), OsFamily.android, reason: code);
+      }
     });
   });
 }

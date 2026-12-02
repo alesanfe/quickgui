@@ -305,6 +305,30 @@ void main() {
     expect(parseOsCatalogueJson(jsonEncode(raw))!.single.length, 5);
   });
 
+  test('parser carries the Detail object as a seventh row chunk', () {
+    final raw = [
+      {
+        'Display Name': 'OS Museum',
+        'OS': 'vom',
+        'Release': 'latest',
+        'Option': 'gnuppix',
+        'Downloader': 'curl',
+        'Metadata': {'schemaVersion': 1},
+        'Detail': {
+          'name': 'Gnuppix (Hurd/L4)',
+          'version': '2005-03-01',
+          'boot_script': 'qemu_cd',
+          'size': 1619778,
+        },
+      },
+    ];
+    final row = parseOsCatalogueJson(jsonEncode(raw))!.single;
+    expect(row.length, 7);
+    final detail = jsonDecode(row[6]) as Map<String, Object?>;
+    expect(detail['name'], 'Gnuppix (Hurd/L4)');
+    expect(detail['boot_script'], 'qemu_cd');
+  });
+
   test(
     'verification requires dated full context and cannot leak across artifacts',
     () {
@@ -409,4 +433,42 @@ void main() {
       );
     },
   );
+
+  test('test guestArchitecture aliases match the canonical artifact arch', () {
+    // The artifact's `architecture` is canonicalized at ingest
+    // ('amd64' → 'x86_64'); a test record written with the GO-style
+    // spelling must still scope — otherwise verified tags silently
+    // never surface for alias architectures.
+    final artifact = catalogArtifactFromRow(
+      '1',
+      'server',
+      data: {
+        'architecture': 'x86_64',
+        'tests': [
+          {
+            'quickemuVersion': '5.0',
+            'qemuVersion': '10.0',
+            'hostArchitecture': 'amd64',
+            'guestArchitecture': 'amd64',
+            'firmware': 'OVMF',
+            'acceleration': 'kvm',
+            'testedAt': '2026-11-18T10:00:00Z',
+            'result': 'pass',
+            'verifiedTags': ['kvm-tested'],
+            'evidence': {'source': 'test run', 'kind': 'test'},
+          },
+        ],
+      },
+    );
+    final meta = CatalogSystemMetadata(
+      family: OsFamily.linux,
+      artifacts: [artifact],
+    );
+    final tags = meta.tagsFor(
+      release: '1',
+      edition: 'server',
+      architecture: 'x86_64',
+    );
+    expect(tags, contains('kvm-tested'));
+  });
 }

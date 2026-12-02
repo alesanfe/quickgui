@@ -38,6 +38,10 @@ Future<List<OperatingSystem>> loadOperatingSystems(
   Version? currentVersion;
 
   for (final chunks in rows) {
+    // A truncated CSV line (or an unbalanced quote collapsing fields)
+    // can yield fewer than the 4 columns the row layout requires —
+    // skip it rather than RangeError the whole catalogue load.
+    if (chunks.length < 4) continue;
     Tuple5<String, String, String, String, String> supportedVersion;
     final chunksTyped = chunks.cast<String>();
     if (chunksTyped.length == 4) // Legacy version of quickget
@@ -73,7 +77,11 @@ Future<List<OperatingSystem>> loadOperatingSystems(
       currentOperatingSystem!.versions.add(currentVersion);
     }
     currentVersion!.options.add(
-      Option(supportedVersion.item4, supportedVersion.item5),
+      Option(
+        supportedVersion.item4,
+        supportedVersion.item5,
+        detail: _optionDetail(chunks),
+      ),
     );
     final metadata = currentOperatingSystem!.metadata;
     if (!metadata.artifacts.any(
@@ -98,6 +106,20 @@ Future<List<OperatingSystem>> loadOperatingSystems(
 
   await _mergeOsInfo(backend, output);
   return output;
+}
+
+/// Decodes the optional 7th row chunk — the `Detail` object
+/// `quickget --list-json` emits for editions with curator metadata
+/// (OS Museum machines). Returns null for legacy/CSV rows and for
+/// malformed payloads; detail is display-only so a bad chunk must
+/// never break catalogue loading.
+Map<String, Object?>? _optionDetail(List<String> chunks) {
+  if (chunks.length < 7) return null;
+  try {
+    final decoded = jsonDecode(chunks[6]);
+    if (decoded is Map) return Map<String, Object?>.from(decoded);
+  } catch (_) {}
+  return null;
 }
 
 /// Enriches catalogue entries with the one-line descriptions that

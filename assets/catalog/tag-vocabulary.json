@@ -1219,7 +1219,14 @@
       "installation-unsupported",
       "manual-installation-required",
       "installation-known-issues",
-      "installation-broken"
+      "installation-broken",
+      "emulator-qemu",
+      "emulator-86box",
+      "emulator-pcem",
+      "emulator-bochs",
+      "emulator-pce",
+      "emulator-mame",
+      "emulator-other"
     ],
     "status": [
       "active",
@@ -2467,7 +2474,14 @@
       "installation-unsupported",
       "installation-known-issues",
       "installation-broken",
-      "zip"
+      "zip",
+      "emulator-qemu",
+      "emulator-86box",
+      "emulator-pcem",
+      "emulator-bochs",
+      "emulator-pce",
+      "emulator-mame",
+      "emulator-other"
     ],
     "releaseModel": [
       "fixed-release",

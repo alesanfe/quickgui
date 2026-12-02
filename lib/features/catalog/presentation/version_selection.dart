@@ -14,6 +14,7 @@ import 'package:quickgui/features/catalog/presentation/option_selection.dart';
 import 'package:quickgui/features/catalog/presentation/selection_chrome.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
+import 'package:quickgui/shared/components/molecules/autocomplete_search_bar.dart';
 
 class VersionSelection extends ConsumerStatefulWidget {
   const VersionSelection({required this.operatingSystem, super.key});
@@ -196,36 +197,10 @@ class _VersionSelectionState extends ConsumerState<VersionSelection> {
 
   /// App-bar search field filtering the version list.
   Widget _searchBar() {
-    return Padding(
-      padding: const EdgeInsets.all(8.0),
-      child: Container(
-        decoration: BoxDecoration(color: Theme.of(context).canvasColor),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Material(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const Icon(Icons.search),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    focusNode: focusNode,
-                    decoration: InputDecoration.collapsed(
-                      hintText: context.t('Search version'),
-                    ),
-                    onChanged: (value) {
-                      setState(() {
-                        term = value;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return AutocompleteSearchBar(
+      hint: context.t('Search version'),
+      focusNode: focusNode,
+      onChanged: (value) => setState(() => term = value),
     );
   }
 

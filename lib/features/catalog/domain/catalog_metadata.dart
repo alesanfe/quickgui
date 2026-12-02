@@ -345,8 +345,14 @@ class CatalogSystemMetadata {
             if (artifact.architecture != null) artifact.architecture!,
             if (artifact.format != null) artifact.format!,
             for (final test in artifact.tests)
+              // guestArchitecture keeps its raw spelling for display;
+              // the scope check canonicalizes so GO-style aliases
+              // ('amd64', 'x86-64', 'aarch64') still match. An
+              // unmappable spelling must NOT match a wildcard
+              // (null) artifact architecture — null == null would
+              // leak the test's tags onto every arch.
               if (test.hasContext &&
-                  test.guestArchitecture == artifact.architecture)
+                  _testMatchesArtifactArch(test, artifact.architecture))
                 ...test.supportedTags,
             for (final claim in artifact.claims)
               if (!_executionTags.contains(claim.tag) &&
@@ -385,6 +391,15 @@ class CatalogSystemMetadata {
     }
     return Set.unmodifiable(tags);
   }
+}
+
+/// True when [test]'s guest architecture scopes to [artifactArch]
+/// under canonical ids — alias spellings ('amd64', 'x86-64',
+/// 'aarch64') resolve; unmappable spellings never match, not even a
+/// wildcard (null) artifact architecture.
+bool _testMatchesArtifactArch(CatalogTestResult test, String? artifactArch) {
+  final arch = canonicalArchitectureId(test.guestArchitecture);
+  return arch != null && arch == artifactArch;
 }
 
 class CatalogFilter {

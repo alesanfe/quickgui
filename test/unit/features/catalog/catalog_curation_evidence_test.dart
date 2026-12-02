@@ -86,4 +86,45 @@ void main() {
     expect(dated.isStaleAt(DateTime.utc(2026, 5, 19)), isTrue);
     expect(dated.isStaleAt(DateTime.utc(2027)), isTrue);
   });
+
+  test('every emitted claim resolves to a vocabulary tag id', () {
+    // Regression: the 'antiX' and 'installer-media' group keys emitted
+    // tag ids absent from the vocabulary — isValid dropped them, so
+    // antix lost its self-tag (plus desktop-agnostic/multiple-desktops
+    // membership, whose values spelled the code 'antiX') and
+    // ipxe/netboot/ventoy lost installation-media.
+    for (final code in ['antix', 'ipxe', 'netboot', 'ventoy']) {
+      final meta = curatedCatalogMetadata(code);
+      expect(
+        meta.claims.where((c) => !c.isValid).map((c) => c.tag),
+        isEmpty,
+        reason: '$code emits invalid tag ids',
+      );
+    }
+    expect(
+      curatedCatalogMetadata('antix').tagsFor(),
+      containsAll(['antix', 'desktop-agnostic', 'multiple-desktops']),
+    );
+    for (final code in ['ipxe', 'netboot', 'ventoy']) {
+      expect(
+        curatedCatalogMetadata(code).tagsFor(),
+        contains('installation-media'),
+        reason: code,
+      );
+    }
+  });
+
+  test('renamed quickget codes still receive their curated tags', () {
+    // The curation table spelled several entries with retired quickget
+    // codes ('ubuntu-studio', 'kde-neon', …) — the live codes
+    // ('ubuntustudio', 'kdeneon') silently missed the groups.
+    expect(
+      curatedCatalogMetadata('ubuntustudio').tagsFor(),
+      containsAll(['ubuntu-studio', 'gnome']),
+    );
+    expect(
+      curatedCatalogMetadata('kdeneon').tagsFor(),
+      contains('beginner-friendly'),
+    );
+  });
 }

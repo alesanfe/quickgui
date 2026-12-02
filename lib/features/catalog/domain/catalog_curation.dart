@@ -65,7 +65,7 @@ const _groups = <String, String>{
   'lubuntu': 'lubuntu',
   'ubuntu-mate': 'ubuntu-mate',
   'ubuntu-budgie': 'ubuntu-budgie',
-  'ubuntu-studio': 'ubuntu-studio',
+  'ubuntu-studio': 'ubuntu-studio ubuntustudio',
   'ubuntu-unity': 'ubuntu-unity',
   'ubuntu-cinnamon': 'ubuntu-cinnamon ubuntuce ubuntucinnamon',
   'ubuntu-server': 'ubuntu-server',
@@ -75,7 +75,7 @@ const _groups = <String, String>{
   'zorin-os': 'zorin',
   'linux-mint': 'linuxmint',
   'mx-linux': 'mxlinux',
-  'antiX': 'antix',
+  'antix': 'antix',
   'devuan': 'devuan',
   'knoppix': 'knoppix',
   'kali': 'kali',
@@ -174,7 +174,7 @@ const _groups = <String, String>{
   'antivirus rescue': 'kaspersky-rescue drweb',
   'boot-manager': 'ventoy supergrub2',
   'network-boot': 'ipxe netboot drbl',
-  'installer-media': 'ipxe netboot ventoy',
+  'installation-media': 'ipxe netboot ventoy',
   'nas storage': 'truenas-core truenas-scale openmediavault xigmanas freenas easynas openfiler zimaos',
   'san': 'openfiler',
   'firewall router network-appliance': 'pfsense opnsense openwrt smoothwall t1n1wall m0n0wall ipfire endian koozali clearndr vyos',
@@ -220,7 +220,7 @@ const _groups = <String, String>{
   'regional-distribution': 'cuerdos guadalinex gnulinex linkat lliurex vitalinux canaima hamonikr loc-os maxlinux molinux nova blankon pardus pisilinux jatayuos bosslinux astralinux altlinux openkylin biglinux kurumin',
 
   // ── Desktop environment (system-level default/primary DE) ─────────
-  'gnome': 'ubuntu edubuntu ubuntu-studio zorin feren-os trisquel wattos blackbuntu cyborghawk nodezero predator-os mangaka uwuntu rhino-linux ultimate-edition nova mofolinux mythbuntu openartist guadalinex maxlinux molinux apodio extix nemesis netrunner pureos rebeccablackos robolinux syslinuxos xebian hannahmontana makulu gnomeos aerynos tails whonix kicksecure subgraph parrotsec debian-edu educaandos gnulinex linkat lliurex vitalinux guadalinexedu gecos caelinux biglinux matriux emmabuntus tinkeros vicibox life tuxedo-os',
+  'gnome': 'ubuntu edubuntu ubuntu-studio ubuntustudio zorin feren-os trisquel wattos blackbuntu cyborghawk nodezero predator-os mangaka uwuntu rhino-linux ultimate-edition nova mofolinux mythbuntu openartist guadalinex maxlinux molinux apodio extix nemesis netrunner pureos rebeccablackos robolinux syslinuxos xebian hannahmontana makulu gnomeos aerynos tails whonix kicksecure subgraph parrotsec debian-edu educaandos gnulinex linkat lliurex vitalinux guadalinexedu gecos caelinux biglinux matriux emmabuntus tinkeros vicibox life tuxedo-os',
   'kde-plasma': 'kubuntu kde-neon kdeneon tuxedo-os nitrux kaos aosc kiro neptune kdelinux life',
   'xfce':
       'xubuntu backbox voyager linuxlite peppermint peppermintos kali archman',
@@ -250,11 +250,11 @@ const _groups = <String, String>{
   'kiosk-interface': 'justbrowsing',
   'cli-only': 'alpine tinycore corepure64 fiwix jnode minix memtest86plus dban shredos drweb kaspersky-rescue clonezilla ipxe netboot ventoy supergrub2 daphile sortix cervus 4mlinux minios moros rou2exos lateralus vinix peropesis dietpi armbian vyos bsdrp smartos omnios freedos rescatux',
   'headless': 'ubuntu-core alpine-cloud arch-cloud alma-cloud rocky-cloud centos-stream-cloud debian-cloud fedora-cloud opensuse-cloud ubuntu-cloud fedora-coreos flatcar coreos photonos rancheros kairos taloslinux k3os minikube amazonlinux azurelinux opencloudos openeuler tencentos anolis springdale cirros easyos zentyal clearndr ovirt-node opensuse-microos',
-  'desktop-agnostic': 'nixos guix archlinux gentoo funtoo calculate-linux pentoo crux void slackware salix slackel slint zenwalk porteus slax puppylinux fatdog64 damn-small-linux slitaz peropesis q4os antiX mxlinux devuan deepin zorin fedora centos-stream centos oraclelinux alma rockylinux eurolinux scientific-linux opensuse opensuse-slowroll geckolinux kamarada regataos dragonflybsd freebsd netbsd openbsd ghostbsd nomadbsd midnightbsd hellosystem furybsd hardenedbsd openindiana tribblix systemrescue finnix ploplinux rescatux redo-rescue boot-repair rescuezilla gparted-live caine tsurugi qubes whonix kicksecure subgraph tails parrotsec debian-edu primtux osgeolive vicibox openmamba paldo pisilinux chimeralinux dahliaos dragora easyos aerynos astralinux avlinux adelie academix',
-  'multiple-desktops': 'debian ubuntu-server fedora debian-edu primtux antiX mxlinux devuan caine parrotsec securityonion clearndr nst debian-edu',
+  'desktop-agnostic': 'nixos guix archlinux gentoo funtoo calculate-linux pentoo crux void slackware salix slackel slint zenwalk porteus slax puppylinux fatdog64 damn-small-linux slitaz peropesis q4os antix mxlinux devuan deepin zorin fedora centos-stream centos oraclelinux alma rockylinux eurolinux scientific-linux opensuse opensuse-slowroll geckolinux kamarada regataos dragonflybsd freebsd netbsd openbsd ghostbsd nomadbsd midnightbsd hellosystem furybsd hardenedbsd openindiana tribblix systemrescue finnix ploplinux rescatux redo-rescue boot-repair rescuezilla gparted-live caine tsurugi qubes whonix kicksecure subgraph tails parrotsec debian-edu primtux osgeolive vicibox openmamba paldo pisilinux chimeralinux dahliaos dragora easyos aerynos astralinux avlinux adelie academix',
+  'multiple-desktops': 'debian ubuntu-server fedora debian-edu primtux antix mxlinux devuan caine parrotsec securityonion clearndr nst debian-edu',
 
   // ── Audience ──────────────────────────────────────────────────────
-  'beginner-friendly home-users no-technical-knowledge-required': 'linuxmint zorin elementary bodhi kde-neon tuxedo-os feren-os lxle pinguy voyager linuxlite backbox trisquel wattos deepin peppermint peppermintos',
+  'beginner-friendly home-users no-technical-knowledge-required': 'linuxmint zorin elementary bodhi kde-neon kdeneon tuxedo-os feren-os lxle pinguy voyager linuxlite backbox trisquel wattos deepin peppermint peppermintos',
   'home-users personal-users': 'zimaos umbrelos easynas truenas-scale truenas-core freenas xigmanas openmediavault turnkey turnkeylinux yunohost freedombox grommunio nethserver haos cervus sortix',
   'power-users advanced linux-knowledge-required': 'archlinux gentoo void nixos guix artixlinux slackware alpine crux funtoo calculate-linux t2sde',
   'expert': 'archlinux gentoo void nixos guix artixlinux alpine',
