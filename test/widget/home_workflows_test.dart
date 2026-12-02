@@ -1161,6 +1161,10 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
+      // scrollUntilVisible stops at first paint — the button can still
+      // sit half-clipped at the viewport edge where tap() misses.
+      await tester.ensureVisible(find.text('Check for updates'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Check for updates'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Download update'));
