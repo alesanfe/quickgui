@@ -217,6 +217,21 @@ extension on _ManagerState {
     }
   }
 
+  /// LIFE-03: hands the running set (vm → conf) to the idle watcher;
+  /// the configured threshold comes from preferences (0 = off).
+  Future<void> _tickIdleWatcher() async {
+    try {
+      final mins = await _prefs.getAs<int>(prefIdlePauseMinutes) ?? 0;
+      if (!mounted || mins < 1) return;
+      await ref.read(vmIdleWatcherProvider.notifier).tick({
+        for (final vm in _activeVms.keys) vm: _confOf(vm),
+      }, mins);
+    } catch (_) {
+      // Idle-pause is best-effort — a prefs/watcher failure must not
+      // escape the zone via the unawaited periodic call.
+    }
+  }
+
   /// Single structured editor for every conf surface (QGUI-ALLSET-006):
   /// the sectioned VmSettingsPage is pushed as a full route, with
   /// [section] filtering it to the domain group the menu named.
