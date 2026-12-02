@@ -3,6 +3,47 @@
 All notable changes to this fork are documented here. The project follows
 [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [2.0.0] - 2026-12-02
+
+Stabilization release on the quickemu contract-v1 backend — the pending
+major that collects the full rewrite plus the pre-release audit.
+
+### Highlights
+
+- Layered architecture (`features/` + `core/` + `shared/`) with
+  machine-checked boundaries: no Flutter/`dart:io` in domain, ports
+  between application and infrastructure, process spawns confined to
+  the `runHost` boundary, secrets reachable only through providers.
+- State via Riverpod, models via Freezed; settings migrated to typed
+  preferences with a tri-state theme (system/light/dark).
+- VM manager: multi-select batch operations, snapshots UI, guest file
+  browser, hotplug/monitor cards, VNC console with input forwarding,
+  session recording (GIF) and per-VM monitors.
+- Automation: quickprovision profiles end-to-end — form → TOML → plan →
+  run, with event-vocabulary contract tests against the real binary.
+- Catalog: ~950 OS images with facets, grouping and curated families;
+  downloads via quickget with progress and cancellation.
+- i18n via gettext catalogs (~20 locales), activity journal,
+  notifications and a diagnostics page.
+- Test estate: unit/widget/contract/architecture/capabilities/golden/
+  capture/integration lanes, real-backend contract tests, seeded
+  property tests, skip taxonomy and a documented flakiness policy.
+
+### Fixed
+
+- 58 defects fixed across the audit campaign, including console
+  auto-resize drops, GIF recording corruption on mid-capture
+  resolution changes, `virt-copy-out` argument injection via `--`
+  separator, and raw exception text leaking into snackbars.
+
+### Breaking
+
+- Requires a quickemu build speaking the v1 JSON envelope
+  (`--format json`, `--capabilities`); the legacy shell backend is
+  no longer supported.
+- Stored `darkMode` preference migrates to the tri-state theme
+  preference on first load.
+
 ## [Unreleased]
 
 ### Added

@@ -23,12 +23,14 @@
     <binary>quickgui</binary>
   </provides>
   <releases>
-    <release version="2.0.0" date="2026-11-03">
+    <release version="2.0.0" date="2026-12-02">
       <description>
         <p>Full rewrite for the quickemu contract-v1 backend: layered
         architecture, Riverpod state, multi-select batch VM operations,
         snapshots, host-aware USB/GPU pickers, activity history,
-        diagnostics, and translated UI for 20 locales.</p>
+        diagnostics, and translated UI for 20 locales. Stabilization
+        release: 58 audit fixes, automation/provisioning profiles,
+        VNC console with recording, and enforced architecture gates.</p>
       </description>
     </release>
     <release version="1.2.10" date="2025-05-01"/>
