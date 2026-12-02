@@ -3,7 +3,8 @@
 Layered suites under `test/` — pick the cheapest layer that proves the
 contract you are changing. The cross-repo operational reference
 (commands for every lane, env vars, skip taxonomy, provisioning gate)
-is `../quickemu/docs/guides/testing.md`.
+is `../quickemu/docs/guides/testing.md`. Flaky-test handling is in
+[`flakiness.md`](flakiness.md).
 
 | Suite | Layer | Backend | Cost |
 |---|---|---|---|
