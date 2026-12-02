@@ -7559,8 +7559,6 @@ msgstr "Could not resolve the working directory."
 msgid "Unable to load configuration: {0}"
 msgstr "Unable to load configuration: {0}"
 
-msgid "Dark"
-msgstr "Dark"
 
 msgid "Theme"
 msgstr "Theme"

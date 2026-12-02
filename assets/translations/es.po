@@ -7594,8 +7594,6 @@ msgstr "No se pudo resolver el directorio de trabajo."
 msgid "Unable to load configuration: {0}"
 msgstr "No se pudo cargar la configuración: {0}"
 
-msgid "Dark"
-msgstr ""
 
 msgid "Theme"
 msgstr "Tema"
