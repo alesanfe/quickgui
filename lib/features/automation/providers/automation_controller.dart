@@ -8,16 +8,26 @@ class AutomationController extends Notifier<AutomationUiState> {
   String? _runSlug;
   StreamSubscription<String>? _stdoutSub;
   StreamSubscription<String>? _stderrSub;
-  Timer? _statusTimer;
   Timer? _recheckTimer;
-  int _statusMisses = 0;
-  int _journalTerminalSeen = 0;
-  bool _statusInFlight = false;
 
   _AutomationDiscovery? _discoverySvc;
 
   _AutomationDiscovery get _discovery =>
       _discoverySvc ??= _AutomationDiscovery(ref);
+
+  _RunStatusWatcher? _watcherSvc;
+
+  _RunStatusWatcher get _watcher => _watcherSvc ??= _RunStatusWatcher(
+    ref,
+    log: _log,
+    tick: _tick,
+    finish: _finish,
+    opActive: () {
+      final op = _op;
+      return op != null && !op.isTerminal;
+    },
+    paused: () => pollingPaused,
+  );
 
   /// AUT-STA-004: the page suspends journal polling while the app is
   /// hidden/minimized — the 3 s timer keeps ticking but skips the
@@ -31,7 +41,7 @@ class AutomationController extends Notifier<AutomationUiState> {
     ref.onDispose(() {
       unawaited(_stdoutSub?.cancel());
       unawaited(_stderrSub?.cancel());
-      _statusTimer?.cancel();
+      _watcherSvc?.cancel();
       _recheckTimer?.cancel();
     });
     return const AutomationUiState();
@@ -499,7 +509,7 @@ class AutomationController extends Notifier<AutomationUiState> {
 
   /// Clears the run view back to the profile form.
   void reset() {
-    _statusTimer?.cancel();
+    _watcher.cancel();
     _recheckTimer?.cancel();
     state = const AutomationUiState();
   }
@@ -528,111 +538,9 @@ class AutomationController extends Notifier<AutomationUiState> {
     });
   }
 
-  /// AUT-STA-004/005: adaptive status poll — every 3 s while a run is
-  /// live, the ops journal (engine authority) is queried for the
-  /// run's own opId once `plan.resolved` reveals it. A terminal
-  /// journal verdict that survives two polls while the event stream
-  /// still shows the run alive means the stream lost the ending —
-  /// the journal wins and the run is reconciled to its verdict.
-  void _startStatusPoll(AutomationRun run) {
-    _statusTimer?.cancel();
-    _statusMisses = 0;
-    _journalTerminalSeen = 0;
-    _statusTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!pollingPaused) unawaited(_pollStatus(run));
-    });
-  }
-
   /// AUT-STA-004: manual Refresh — runs one status poll immediately
   /// instead of waiting for the next 3 s tick.
-  Future<void> refreshStatus(AutomationRun run) => _pollStatus(run);
-
-  Future<void> _pollStatus(AutomationRun run) async {
-    if (run.isTerminal || run.opId.isEmpty || run.vmDir.isEmpty) {
-      if (run.isTerminal) {
-        _statusTimer?.cancel();
-      }
-      return;
-    }
-    // AUT-STA-006: single-flight — the 3 s timer and a manual
-    // refresh can overlap a slow status(); a wedged engine must not
-    // pile up quickprovision processes. Only the await below yields,
-    // so guarding that window covers the whole poll.
-    if (_statusInFlight) return;
-    _statusInFlight = true;
-    AutomationOpStatus? st;
-    try {
-      st = await ref
-          .read(automationBackendProvider)
-          .status(run.vmDir, run.opId);
-    } catch (_) {
-      // A throwing transport is the same "status unavailable" as a
-      // null result — the 3 s poll timer runs this unawaited, so a
-      // propagation would escape the zone on every tick.
-      st = null;
-    } finally {
-      _statusInFlight = false;
-    }
-    if (st == null) {
-      // Transport/parse failure is not a run failure — count misses
-      // and surface "status unavailable" once, never mark the run.
-      if (++_statusMisses == 5) {
-        _log('status unavailable — ops journal unreachable');
-      }
-      return;
-    }
-    _statusMisses = 0;
-    run.lastStatusAt = clock.now();
-    // Tick every poll so the "updated …" indicator stays honest —
-    // active runs already rebuild on step.progress traffic.
-    _tick(run);
-    if (run.journalState != st.state) {
-      run.journalState = st.state;
-    }
-    if (!st.isTerminal) {
-      _journalTerminalSeen = 0;
-      return;
-    }
-    if (++_journalTerminalSeen < 2) {
-      return; // outlive the opDone→run.completed gap
-    }
-    _statusTimer?.cancel();
-    if (run.isTerminal) return;
-    // Journal is the recovery source: the stream never delivered a
-    // terminal event, so adopt the journal verdict.
-    switch (st.state) {
-      case 'completed':
-        run.status = AutomationRunStatus.completed;
-        run.progress = 1;
-      case 'cancelled':
-        run.status = AutomationRunStatus.cancelled;
-      case 'failed':
-        run.status = AutomationRunStatus.failed;
-        run.errorCode = run.errorCode.isEmpty
-            ? 'JOURNAL_FAILED'
-            : run.errorCode;
-        run.error = run.error.isEmpty
-            ? 'ops journal reports failed — event stream ended early'
-            : run.error;
-      default:
-        return;
-    }
-    _log('journal verdict ${st.state} — stream had no terminal event');
-    _tick(run);
-    final op = _op;
-    if (op != null && !op.isTerminal) {
-      _finish(
-        run.status == AutomationRunStatus.completed
-            ? const OperationState.succeeded(null)
-            : run.status == AutomationRunStatus.cancelled
-            ? const OperationState.cancelled()
-            : OperationState.failed(
-                code: 'quickprovision.${run.errorCode.toLowerCase()}',
-                message: run.error,
-              ),
-      );
-    }
-  }
+  Future<void> refreshStatus(AutomationRun run) => _watcher.poll(run);
 
   /// The VM's runtime dir (holds `.quickprovision/` and `ops/`): derived
   /// from the emitted conf path — flat layout puts the conf next to
@@ -685,7 +593,7 @@ class AutomationController extends Notifier<AutomationUiState> {
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .listen((line) => _log('! $line'));
-    _startStatusPoll(run);
+    _watcher.start(run);
     unawaited(
       proc.exitCode.then((code) {
         if (!run.isTerminal) {
@@ -751,7 +659,7 @@ class AutomationController extends Notifier<AutomationUiState> {
   }
 
   void _finish(OperationState<Object?> next) {
-    _statusTimer?.cancel();
+    _watcher.cancel();
     final op = _op;
     if (op == null || op.isTerminal) return;
     ref.read(activityProvider.notifier).update(op, next);

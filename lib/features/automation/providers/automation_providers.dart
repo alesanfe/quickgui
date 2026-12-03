@@ -28,6 +28,7 @@ import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 part 'automation_controller.dart';
 part 'automation_controller_discovery.dart';
+part 'automation_controller_watcher.dart';
 part 'automation_controller_env.dart';
 
 /// The automation engine backend (`quickprovision` CLI adapter).
