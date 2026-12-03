@@ -74,3 +74,10 @@ real regressions. This document is the contract for handling them.
 - Half-clipped settings button → `ensureVisible` + `pumpAndSettle`.
 - `/tmp` tmpfs quota under capture load → `QUICKGUI_CAPTURE_DIR`
   relocation, documented in `README.md`.
+- Golden files racing a shared fixture dir → every golden test file
+  owns a DISTINCT sandbox (`/tmp/qg_golden_<surface>`): `flutter test`
+  runs files in parallel isolates and the filesystem is shared, so two
+  files resetting the same path overwrite each other's fixtures
+  mid-render (7 % pixel diffs on otherwise-green goldens).
+  `Directory.current` labels embed the sandbox path in the pixels, so
+  a file's golden is only self-consistent if its path never changes.
