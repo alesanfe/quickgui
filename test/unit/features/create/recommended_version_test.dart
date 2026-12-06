@@ -84,4 +84,15 @@ void main() {
   test('no options resolves to null', () {
     expect(recommendedOptionFor('ubuntu', const []), isNull);
   });
+
+  test('empty versions fail loudly, not via reduce() on an empty pool', () {
+    // Zero-version catalogue entries are real data — in release builds
+    // assert() compiles away and the failure used to surface as an
+    // opaque StateError. The contract is an ArgumentError naming the
+    // argument.
+    expect(
+      () => recommendedVersionFor('ubuntu', const []),
+      throwsArgumentError,
+    );
+  });
 }

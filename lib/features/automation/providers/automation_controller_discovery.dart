@@ -57,16 +57,23 @@ class _AutomationDiscovery {
   /// The last workdir a scan ran against — showHiddenRuns rescans it.
   String lastWorkDir = '';
 
-  /// How long the found-runs card waits between scans. 30 s while
-  /// things change, backing off to 120 s when quiet, ±10 % jitter so
-  /// several windows don't rescan in lockstep.
+  /// Scan interval ladder (seconds): scans that keep finding new or
+  /// changed runs stay at [scanDelayActive]; each quiet scan steps
+  /// down the ladder and holds at [scanDelayIdle]. A deterministic
+  /// ±10 % jitter keeps several windows from rescanning in lockstep.
+  static const scanDelayActive = 30;
+  static const scanDelayBackoff = 60;
+  static const scanDelayIdle = 120;
+  static const _jitterPct = 0.1;
+
+  /// How long the found-runs card waits between scans.
   Duration get scanDelay {
     final secs = switch (_idleScans) {
-      <= 0 => 30,
-      1 => 60,
-      _ => 120,
+      <= 0 => scanDelayActive,
+      1 => scanDelayBackoff,
+      _ => scanDelayIdle,
     };
-    final jitter = secs * 0.1 * (_idleScans.isEven ? 1 : -1);
+    final jitter = secs * _jitterPct * (_idleScans.isEven ? 1 : -1);
     return Duration(seconds: (secs + jitter).round());
   }
 

@@ -15,6 +15,27 @@ class OperatingSystem {
 
   bool matchesFilters(CatalogFilter filter) => matchesCatalogue('', filter);
 
+  /// Locale-stable portion of the matchable text, memoized per tag
+  /// set — name/code/description/scope/raw tag ids never change after
+  /// catalogue load, while the localized labels are appended per call
+  /// so switching locale mid-session never serves a stale blob. Raw
+  /// ids double as the canonical English terms: token queries match
+  /// them in every locale ('general purpose' still hits
+  /// 'general-purpose' via substring matching).
+  final _matchBlobCache = <int, String>{};
+
+  String _matchBlob(String scope, Set<String> tags) =>
+      _matchBlobCache.putIfAbsent(
+        Object.hash(scope, Object.hashAllUnordered(tags)),
+        () => [
+          name,
+          code,
+          description ?? '',
+          scope,
+          ...tags,
+        ].join(' ').toLowerCase(),
+      );
+
   bool matchesCatalogue(
     String query,
     CatalogFilter filter, {
@@ -26,13 +47,10 @@ class OperatingSystem {
         .where((s) => s.isNotEmpty);
     bool matches(Set<String> tags, String scope) {
       if (!filter.matches(tags)) return false;
-      final text = [
-        name,
-        code,
-        description ?? '',
-        scope,
-        for (final id in tags) '$id ${label?.call(id) ?? ''}',
-      ].join(' ').toLowerCase();
+      final labels = [for (final id in tags) label?.call(id) ?? '']
+          .join(' ')
+          .toLowerCase();
+      final text = '${_matchBlob(scope, tags)} $labels';
       return needles.every(text.contains);
     }
 

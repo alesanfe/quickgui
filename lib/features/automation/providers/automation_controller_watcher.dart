@@ -29,6 +29,15 @@ class _RunStatusWatcher {
   final bool Function() _opIsActive;
   final bool Function() _isPaused;
 
+  /// Transport misses tolerated before surfacing "status unavailable"
+  /// once — a flickering engine must not spam the log.
+  static const _missLogThreshold = 5;
+
+  /// Consecutive identical terminal verdicts required before the
+  /// journal wins over a still-live stream — outlives the
+  /// opDone→run.completed gap.
+  static const _terminalConfirmations = 2;
+
   Timer? _timer;
   int _misses = 0;
   int _terminalSeen = 0;
@@ -81,7 +90,7 @@ class _RunStatusWatcher {
     if (st == null) {
       // Transport/parse failure is not a run failure — count misses
       // and surface "status unavailable" once, never mark the run.
-      if (++_misses == 5) {
+      if (++_misses == _missLogThreshold) {
         _logLine('status unavailable — ops journal unreachable');
       }
       return;
@@ -98,7 +107,7 @@ class _RunStatusWatcher {
       _terminalSeen = 0;
       return;
     }
-    if (++_terminalSeen < 2) {
+    if (++_terminalSeen < _terminalConfirmations) {
       return; // outlive the opDone→run.completed gap
     }
     _timer?.cancel();

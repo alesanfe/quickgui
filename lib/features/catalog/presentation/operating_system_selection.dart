@@ -231,9 +231,10 @@ class _OperatingSystemSelectionState
     // a ~950-entry list stays scannable (UX audit: tall rows).
     final meta = [
       if (item.versions.isNotEmpty)
-        item.versions.length == 1
-            ? context.t('1 version')
-            : context.t('{0} versions', args: ['${item.versions.length}']),
+        if (item.versions.length == 1)
+          context.t('1 version')
+        else
+          context.t('{0} versions', args: ['${item.versions.length}']),
       ?item.description,
     ].where((s) => s.isNotEmpty).join(' — ');
     return Card(
