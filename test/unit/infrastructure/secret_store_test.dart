@@ -149,10 +149,20 @@ void main() {
           .listSync()
           .map((e) => e.path.split('/').last)
           .toSet();
-      // vault.key + one blob per distinct attrs set.
+      // vault.key.enc (machine-id-wrapped) + one blob per attrs set —
+      // hosts without a machine-id keep the raw `vault.key` name.
+      final keyName = names.contains('vault.key.enc')
+          ? 'vault.key.enc'
+          : 'vault.key';
       expect(names.length, 3);
-      expect(names, contains('vault.key'));
-      expect(FileStat.statSync('$vault/vault.key').modeString(), 'rw-------');
+      expect(names, contains(keyName));
+      // Migration removes the raw key — plaintext and wrapped key
+      // material never coexist on disk.
+      expect(
+        names.contains('vault.key') && names.contains('vault.key.enc'),
+        isFalse,
+      );
+      expect(FileStat.statSync('$vault/$keyName').modeString(), 'rw-------');
     });
 
     test(
