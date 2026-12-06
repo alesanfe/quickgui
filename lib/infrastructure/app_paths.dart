@@ -26,3 +26,22 @@ String appDataDir({Map<String, String>? env, String? home}) {
   }
   return p.join(base, 'profiles', profile);
 }
+
+/// Application config root: `$XDG_CONFIG_HOME/quickgui` (profile-aware
+/// like [appDataDir]) — a DIFFERENT XDG root than the secrets vault on
+/// purpose: a copied data dir alone cannot yield the vault-wrap secret
+/// stored here (and vice versa).
+String appConfigDir({Map<String, String>? env, String? home}) {
+  final e = env ?? Platform.environment;
+  final xdg =
+      e['XDG_CONFIG_HOME'] ??
+      p.join(home ?? e['HOME'] ?? e['USERPROFILE'] ?? '', '.config');
+  final base = p.join(xdg, 'quickgui');
+  final profile = e['QUICKGUI_PROFILE'];
+  if (profile == null ||
+      profile.isEmpty ||
+      !RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(profile)) {
+    return base;
+  }
+  return p.join(base, 'profiles', profile);
+}

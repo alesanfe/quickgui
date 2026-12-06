@@ -248,6 +248,20 @@ void main() {
       },
     );
 
+    test('cfg tier keeps the wrap secret in a different XDG root', () async {
+      final cfg = '${dir.path}/cfg';
+      final f = FileSecretStore(
+        vaultDir: vault,
+        cfgDir: cfg,
+        machineId: () => null,
+      );
+      expect(await f.storeEntry('l', ['service', 't', 'vm', 'a'], 'x'), isTrue);
+      final wrap = File('$cfg/vault-wrap');
+      expect(wrap.existsSync(), isTrue);
+      expect(FileStat.statSync(wrap.path).modeString(), 'rw-------');
+      expect(await f.lookupEntry(['service', 't', 'vm', 'a']), 'x');
+    });
+
     test('askpass script decrypts via openssl on keyring-less hosts', () async {
       final s = SecretStore(runner: noKeyring, vaultDir: vault);
       final script = await s.sshAskpassScriptFor('vm1');
