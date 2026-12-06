@@ -230,6 +230,24 @@ void main() {
       );
     });
 
+    test(
+      'no machine-id still wraps the key via host-identity cascade',
+      () async {
+        // dmi/mac/host tiers cover hosts without machine-id — raw
+        // vault.key must not appear unless NO identity exists.
+        final f = FileSecretStore(vaultDir: vault, machineId: () => null);
+        expect(
+          await f.storeEntry('l', ['service', 't', 'vm', 'a'], 'x'),
+          isTrue,
+        );
+        if (Directory('/sys/class/net').existsSync() ||
+            File('/sys/class/dmi/id/product_uuid').existsSync()) {
+          expect(File('$vault/vault.key').existsSync(), isFalse);
+        }
+        expect(await f.lookupEntry(['service', 't', 'vm', 'a']), 'x');
+      },
+    );
+
     test('askpass script decrypts via openssl on keyring-less hosts', () async {
       final s = SecretStore(runner: noKeyring, vaultDir: vault);
       final script = await s.sshAskpassScriptFor('vm1');
