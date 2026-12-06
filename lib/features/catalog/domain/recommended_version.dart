@@ -9,7 +9,10 @@ import 'version.dart';
 /// Lion. Falls back to the last entry for non-numeric lists, matching
 /// the chronological convention macOS follows.
 Version recommendedVersionFor(String code, List<Version> versions) {
-  assert(versions.isNotEmpty, 'recommendedVersionFor needs ≥1 version');
+  // assert() is debug-only — a catalogue entry with zero versions
+  // (real data) would otherwise reach `reduce` on an empty pool and
+  // surface as an opaque StateError in release builds.
+  ArgumentError.checkNotNull(versions.isNotEmpty ? versions : null, 'versions');
   final stable = versions.where((v) => !_unstable.hasMatch(v.version));
   final pool = (stable.isEmpty ? versions : stable).toList();
   if (code == 'ubuntu' || code == 'ubuntu-server') {
