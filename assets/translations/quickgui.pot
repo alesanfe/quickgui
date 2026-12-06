@@ -7590,3 +7590,9 @@ msgstr ""
 
 msgid "Not configured"
 msgstr ""
+
+msgid "System diagnostics to attach to bug reports"
+msgstr ""
+
+msgid "View every shortcut the app offers"
+msgstr ""

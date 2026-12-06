@@ -697,6 +697,9 @@ extension on _SettingsPageState {
           ListTile(
             leading: const Icon(Icons.monitor_heart),
             title: Text(context.t('Quickemu report')),
+            subtitle: Text(
+              context.t('System diagnostics to attach to bug reports'),
+            ),
             onTap: _showReport,
           ),
         ),
@@ -705,6 +708,7 @@ extension on _SettingsPageState {
           ListTile(
             leading: const Icon(Icons.keyboard),
             title: Text(context.t('Keyboard shortcuts')),
+            subtitle: Text(context.t('View every shortcut the app offers')),
             onTap: () => ShortcutsDialog.show(context),
           ),
         ),

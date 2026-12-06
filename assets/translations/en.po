@@ -7586,3 +7586,9 @@ msgstr "No activity"
 
 msgid "Not configured"
 msgstr "Not configured"
+
+msgid "System diagnostics to attach to bug reports"
+msgstr "System diagnostics to attach to bug reports"
+
+msgid "View every shortcut the app offers"
+msgstr "View every shortcut the app offers"
