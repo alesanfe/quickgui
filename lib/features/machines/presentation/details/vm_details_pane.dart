@@ -8,7 +8,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
+import 'package:quickgui/features/activity/presentation/activity_page.dart';
+import 'package:quickgui/features/activity/presentation/operation_tile.dart';
+import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/diagnostics/application/ports/host_probe.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/machines/presentation/shared/vom_probe_badge.dart';
@@ -176,8 +180,55 @@ class VmDetailsPane extends StatelessWidget {
           ),
           _VmLastUsed(vmDir ?? name),
           _VmBootProbe(vmDir ?? name),
+          _VmRecentActivity(name),
         ],
       ),
+    );
+  }
+}
+
+/// Per-VM slice of the activity centre — in-flight operations plus the
+/// three newest history entries targeting this machine. Fills the
+/// pane's empty space with information the user otherwise had to leave
+/// the Manager to see; hidden entirely when nothing touched this VM.
+class _VmRecentActivity extends ConsumerWidget {
+  const _VmRecentActivity(this.vmName);
+
+  final String vmName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activity = ref.watch(activityProvider);
+    final running = [
+      for (final op in activity.active)
+        if (op.target == vmName) op,
+    ];
+    final entries = [
+      for (final e in activity.history)
+        if (e.target == vmName) e,
+    ].take(3).toList();
+    if (running.isEmpty && entries.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 32),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.t('Recent activity'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton(
+              onPressed: () => context.go('/activity'),
+              child: Text(context.t('View all')),
+            ),
+          ],
+        ),
+        for (final op in running) OperationTile(op: op),
+        for (final e in entries) HistoryEntryTile(entry: e),
+      ],
     );
   }
 }

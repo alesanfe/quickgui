@@ -7577,3 +7577,9 @@ msgstr "Remote Viewer (remote-viewer)"
 
 msgid "SPICE (spicy)"
 msgstr "SPICE (spicy)"
+
+msgid "More"
+msgstr "More"
+
+msgid "No activity"
+msgstr "No activity"

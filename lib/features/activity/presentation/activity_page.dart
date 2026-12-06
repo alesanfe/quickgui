@@ -428,7 +428,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       child: Center(
         child: EmptyState(
           icon: Icons.history,
-          title: context.t('Activity'),
+          title: context.t('No activity'),
           message: !_filter.isActive
               ? context.t(
                   'No activity yet. Downloads and machine '

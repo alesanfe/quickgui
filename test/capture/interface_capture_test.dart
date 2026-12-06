@@ -3868,26 +3868,38 @@ void main() {
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
-      await t.tap(find.text('Tags').first);
+      await t.tap(find.byTooltip('More'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Edit tags'));
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
     },
     '96_manager_collection': (t) async {
-      await t.tap(find.text('Collection').first);
+      await t.tap(find.byTooltip('More'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('New collection'));
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
     },
     '97_manager_trash': (t) async {
-      await t.tap(find.text('Trash').first);
+      await t.tap(find.byTooltip('More'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Trash'));
       for (var i = 0; i < 8; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
     },
     // Trash dialog's whole-content error branch — listTrash threw.
     '418_trash_error': (t) async {
-      await t.tap(find.text('Trash').first);
+      await t.tap(find.byTooltip('More'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Trash'));
       for (var i = 0; i < 8; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
@@ -5213,7 +5225,10 @@ void main() {
     // Second-level dialogs inside captured parents — the confirm that
     // 'Empty trash' raises inside the Trash dialog.
     '129_trash_empty_confirm': (t) async {
-      await t.tap(find.text('Trash').first);
+      await t.tap(find.byTooltip('More'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Trash'));
       for (var i = 0; i < 8; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
@@ -11581,7 +11596,10 @@ void main() {
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
-      await t.tap(find.text('Tags').first);
+      await t.tap(find.byTooltip('More'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Edit tags'));
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }

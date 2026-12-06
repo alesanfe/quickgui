@@ -189,8 +189,12 @@ class _OperatingSystemSelectionState
         )
         .toList();
     if (bases.contains('ubuntu-based')) bases.remove('debian-based');
+    // A tag whose id echoes the OS's own code only repeats the name
+    // already in the row title ("Ubuntu" under Ubuntu) — drop it;
+    // family tags remain for relatives (Kubuntu still says Ubuntu).
+    bool selfEcho(String id) => id == os.code;
     return [
-      os.metadata.family.tagId,
+      if (!selfEcho(os.metadata.family.tagId)) os.metadata.family.tagId,
       ...os.tags
           .where(
             (id) =>
@@ -199,8 +203,9 @@ class _OperatingSystemSelectionState
                 ) ==
                 true,
           )
+          .where((id) => !selfEcho(id))
           .take(2),
-      ...bases.take(1),
+      ...bases.where((id) => !selfEcho(id)).take(1),
       if (os.tags.contains('popular')) 'popular',
     ].take(5);
   }
@@ -220,13 +225,22 @@ class _OperatingSystemSelectionState
     // back to a deterministic letter avatar for catalogue entries
     // without a bundled SVG (89% of them).
     final icon = OsIcon(code: item.code, icons: icons);
+    // A "0 versions" subtitle reads as a broken catalogue — only show
+    // the count when the backend actually reported versions. Version
+    // count and the `quickget --show` one-liner share a single line so
+    // a ~950-entry list stays scannable (UX audit: tall rows).
+    final meta = [
+      if (item.versions.isNotEmpty)
+        item.versions.length == 1
+            ? context.t('1 version')
+            : context.t('{0} versions', args: ['${item.versions.length}']),
+      ?item.description,
+    ].where((s) => s.isNotEmpty).join(' — ');
     return Card(
       child: ListTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
         title: Text(item.name),
-        // A "0 versions" subtitle reads as a broken
-        // catalogue — only show the count when the
-        // backend actually reported versions. The second line is the
-        // one-liner `quickget --show` reports for the OS.
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -246,18 +260,9 @@ class _OperatingSystemSelectionState
                   ),
               ],
             ),
-            if (item.versions.isNotEmpty)
+            if (meta.isNotEmpty)
               Text(
-                item.versions.length == 1
-                    ? context.t('1 version')
-                    : context.t(
-                        '{0} versions',
-                        args: ['${item.versions.length}'],
-                      ),
-              ),
-            if (item.description != null)
-              Text(
-                item.description!,
+                meta,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,

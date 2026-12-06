@@ -7581,3 +7581,9 @@ msgstr ""
 
 msgid "SPICE (spicy)"
 msgstr ""
+
+msgid "More"
+msgstr ""
+
+msgid "No activity"
+msgstr ""

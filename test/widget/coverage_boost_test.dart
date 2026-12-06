@@ -258,7 +258,9 @@ void main() {
         {'name': 'oldvm', 'deletedAt': '2026-01-01'},
       ];
       await openManager(tester);
-      await tester.tap(find.byTooltip('Trash'));
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trash'));
       await tester.pumpAndSettle();
       expect(find.text('oldvm'), findsWidgets);
       await tester.tap(find.text('Restore'));
@@ -268,7 +270,9 @@ void main() {
 
     testWidgets('trash dialog shows empty state', (tester) async {
       await openManager(tester);
-      await tester.tap(find.byTooltip('Trash'));
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trash'));
       await tester.pumpAndSettle();
       expect(find.textContaining('trash is empty'), findsWidgets);
     });

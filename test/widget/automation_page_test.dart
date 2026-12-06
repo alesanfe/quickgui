@@ -226,8 +226,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Test OS'), findsOneWidget); // chip shows the pick
     expect(find.text('Add custom check'), findsOneWidget);
-    final addChip = t.widget<TextButton>(
-      find.widgetWithText(TextButton, 'Add custom check'),
+    final addChip = t.widget<ActionChip>(
+      find.widgetWithText(ActionChip, 'Add custom check'),
     );
     expect(addChip.onPressed, isNotNull, reason: 'form should be valid');
     // Fire the callback directly — the enabled state is asserted
@@ -305,8 +305,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Test OS'));
     await t.pumpAndSettle();
-    final addChip = t.widget<TextButton>(
-      find.widgetWithText(TextButton, 'Add custom check'),
+    final addChip = t.widget<ActionChip>(
+      find.widgetWithText(ActionChip, 'Add custom check'),
     );
     addChip.onPressed!();
     await t.pump();

@@ -150,44 +150,54 @@ class _CreatePageState extends ConsumerState<CreatePage> {
                   )
                 : null,
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                const Logo(height: 56),
-                _workingDirectoryRow(),
-                const Divider(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Center(
-                    // Bounded width keeps the three-step picker usable
-                    // on wide windows instead of stretching edge to edge.
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(8.0),
-                            child: Text(
-                              context.t(
-                                'Pick an operating system and a version, or import an existing image.',
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              // Vertical centering when the content is shorter than the
+              // viewport — a top-anchored form on a 800px window read
+              // as stranded whitespace (UX audit); scroll still works
+              // when it overflows.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Logo(height: 56),
+                    _workingDirectoryRow(),
+                    const Divider(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Center(
+                        // Bounded width keeps the three-step picker usable
+                        // on wide windows instead of stretching edge to edge.
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 720),
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: Text(
+                                  context.t(
+                                    'Pick an operating system and a version, or import an existing image.',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
                               ),
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
+                              // Persistent dashed target — the drop affordance
+                              // was invisible until a drag was already over
+                              // the page; now it is always advertised.
+                              _dropHint(),
+                              const DownloadControls(),
+                            ],
                           ),
-                          // Persistent dashed target — the drop affordance
-                          // was invisible until a drag was already over
-                          // the page; now it is always advertised.
-                          _dropHint(),
-                          const DownloadControls(),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    _importActions(),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                _importActions(),
-              ],
+              ),
             ),
           ),
         ),
@@ -208,6 +218,7 @@ class _CreatePageState extends ConsumerState<CreatePage> {
           Flexible(
             child: Text(
               "${context.t('Directory where the machines are stored')}:",
+              textAlign: TextAlign.center,
             ),
           ),
           const SizedBox(width: 8),

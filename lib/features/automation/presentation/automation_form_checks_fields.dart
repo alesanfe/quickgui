@@ -147,38 +147,36 @@ extension on _AutomationPageState {
         ),
         // AUT-VER-002: custom [[verify]] entries — name + run +
         // optional expect substring, serialized by toToml like the
-        // presets. Deletable chips keep the list honest.
-        if (_customChecks.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (var i = 0; i < _customChecks.length; i++)
-                  Tooltip(
-                    message: _checkTooltip(context, _customChecks[i]),
-                    child: InputChip(
-                      avatar: _checkIncompatible(_customChecks[i])
-                          ? Icon(
-                              Icons.warning_amber,
-                              size: 16,
-                              color: Theme.of(context).colorScheme.error,
-                            )
-                          : null,
-                      label: Text(_customChecks[i].name),
-                      onDeleted: () =>
-                          setState(() => _customChecks.removeAt(i)),
-                    ),
+        // presets. Deletable chips keep the list honest, and the add
+        // action sits inside the same Wrap so it never detaches from
+        // the collection it mutates.
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (var i = 0; i < _customChecks.length; i++)
+                Tooltip(
+                  message: _checkTooltip(context, _customChecks[i]),
+                  child: InputChip(
+                    avatar: _checkIncompatible(_customChecks[i])
+                        ? Icon(
+                            Icons.warning_amber,
+                            size: 16,
+                            color: Theme.of(context).colorScheme.error,
+                          )
+                        : null,
+                    label: Text(_customChecks[i].name),
+                    onDeleted: () => setState(() => _customChecks.removeAt(i)),
                   ),
-              ],
-            ),
-          ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            icon: const Icon(Icons.add, size: 16),
-            label: Text(context.t('Add custom check')),
-            onPressed: _formValid ? _addCustomCheck : null,
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 16),
+                label: Text(context.t('Add custom check')),
+                onPressed: _formValid ? _addCustomCheck : null,
+              ),
+            ],
           ),
         ),
       ],

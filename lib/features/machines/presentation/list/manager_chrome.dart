@@ -90,18 +90,6 @@ extension on _ManagerState {
         onPressed: () => setState(() => _viewMode = (_viewMode + 1) % 3),
       ),
       ResponsiveAppAction(
-        icon: Icons.label_outline,
-        label: context.t('Tags'),
-        tooltip: context.t('Edit tags'),
-        onPressed: _selectedVm == null ? null : () => _editTags([_selectedVm!]),
-      ),
-      ResponsiveAppAction(
-        icon: Icons.create_new_folder_outlined,
-        label: context.t('Collection'),
-        tooltip: context.t('New collection'),
-        onPressed: () => unawaited(_createCollection()),
-      ),
-      ResponsiveAppAction(
         icon: Icons.refresh,
         label: context.t('Refresh'),
         tooltip: _refreshedAt == null
@@ -112,12 +100,27 @@ extension on _ManagerState {
               ),
         onPressed: _getVms,
       ),
-      ResponsiveAppAction(
-        icon: Icons.delete_outline,
-        label: context.t('Trash'),
-        tooltip: context.t('Trash'),
-        onPressed: _showTrash,
-      ),
+      // Library-management actions live in a labelled overflow menu —
+      // seven equal-weight toolbar buttons scanned as noise (UX
+      // audit), while menu items keep their labels discoverable.
+      if (context.prefersCompactControls)
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert),
+          tooltip: context.t('More'),
+          onSelected: _moreAction,
+          itemBuilder: _moreItems,
+        )
+      else
+        PopupMenuButton<String>(
+          tooltip: context.t('More'),
+          onSelected: _moreAction,
+          itemBuilder: _moreItems,
+          child: TextButton.icon(
+            onPressed: null,
+            icon: const Icon(Icons.more_vert, size: 18),
+            label: Text(context.t('More')),
+          ),
+        ),
       // At narrow widths or large text scales the labelled button
       // cannot fit next to the title and the other actions — fall
       // back to an icon with the same action and a tooltip.
@@ -181,6 +184,45 @@ extension on _ManagerState {
         ),
     ];
   }
+
+  /// Overflow-menu dispatcher for the library-management actions
+  /// grouped under "More" (tags / collection / trash).
+  void _moreAction(String value) {
+    switch (value) {
+      case 'tags':
+        final vm = _selectedVm;
+        if (vm != null) _editTags([vm]);
+      case 'collection':
+        unawaited(_createCollection());
+      case 'trash':
+        _showTrash();
+    }
+  }
+
+  List<PopupMenuEntry<String>> _moreItems(BuildContext context) => [
+    PopupMenuItem(
+      value: 'tags',
+      // Same disabled affordance as the former toolbar button — a
+      // greyed menu entry still advertises the feature exists.
+      enabled: _selectedVm != null,
+      child: _menuRow(Icons.label_outline, context.t('Edit tags')),
+    ),
+    PopupMenuItem(
+      value: 'collection',
+      child: _menuRow(
+        Icons.create_new_folder_outlined,
+        context.t('New collection'),
+      ),
+    ),
+    PopupMenuItem(
+      value: 'trash',
+      child: _menuRow(Icons.delete_outline, context.t('Trash')),
+    ),
+  ];
+
+  Widget _menuRow(IconData icon, String label) => Row(
+    children: [Icon(icon, size: 18), const SizedBox(width: 12), Text(label)],
+  );
 
   /// Split view — VM list on the left, the persistent details pane
   /// for [vm] on the right (VISTA S-01).

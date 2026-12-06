@@ -7612,3 +7612,9 @@ msgstr "Remote Viewer (remote-viewer)"
 
 msgid "SPICE (spicy)"
 msgstr "SPICE (spicy)"
+
+msgid "More"
+msgstr ""
+
+msgid "No activity"
+msgstr ""

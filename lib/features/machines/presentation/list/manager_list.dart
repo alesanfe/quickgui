@@ -409,6 +409,7 @@ extension on _ManagerState {
         children: [
           Text(
             "${context.t('Directory where the machines are stored')}:",
+            textAlign: TextAlign.center,
             style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           ),
           ElevatedButton.icon(
