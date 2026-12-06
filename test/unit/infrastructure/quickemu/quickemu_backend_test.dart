@@ -1229,35 +1229,70 @@ Hub 0 |
       const key =
           'quickemu guest exec --vm vm1.conf --shell --format json -- ls -la';
 
-      test('emits guest exec argv with -- separator and shell', () async {
-        final runner = FakeProcessRunner({
-          key: ProcessResult(
-            0,
-            0,
-            envelope(
-              'guest.exec',
-              '{"exitCode":0,"stdout":"total 8","stderr":""}',
+      test(
+        'shell:true emits guest exec argv with -- separator and --shell',
+        () async {
+          final runner = FakeProcessRunner({
+            key: ProcessResult(
+              0,
+              0,
+              envelope(
+                'guest.exec',
+                '{"exitCode":0,"stdout":"total 8","stderr":""}',
+              ),
+              '',
             ),
-            '',
-          ),
-        });
-        final data = await QuickemuBackend(runner)
-            .guestExec('vm1.conf', ['ls', '-la']);
-        expect(data?.exitCode, 0);
-        expect(data?.stdout, 'total 8');
-        expectInvocation(runner, 'quickemu', [
-          'guest',
-          'exec',
-          '--vm',
-          'vm1.conf',
-          '--shell',
-          '--format',
-          'json',
-          '--',
-          'ls',
-          '-la',
-        ]);
-      });
+          });
+          final data = await QuickemuBackend(runner)
+              .guestExec('vm1.conf', ['ls', '-la'], shell: true);
+          expect(data?.exitCode, 0);
+          expect(data?.stdout, 'total 8');
+          expectInvocation(runner, 'quickemu', [
+            'guest',
+            'exec',
+            '--vm',
+            'vm1.conf',
+            '--shell',
+            '--format',
+            'json',
+            '--',
+            'ls',
+            '-la',
+          ]);
+        },
+      );
+
+      test(
+        'default is direct exec — argv never re-expands in a guest shell',
+        () async {
+          final runner = FakeProcessRunner({
+            'quickemu guest exec --vm vm1.conf --format json -- ls -la':
+                ProcessResult(
+                  0,
+                  0,
+                  envelope(
+                    'guest.exec',
+                    '{"exitCode":0,"stdout":"total 8","stderr":""}',
+                  ),
+                  '',
+                ),
+          });
+          final data = await QuickemuBackend(runner)
+              .guestExec('vm1.conf', ['ls', '-la']);
+          expect(data?.exitCode, 0);
+          expectInvocation(runner, 'quickemu', [
+            'guest',
+            'exec',
+            '--vm',
+            'vm1.conf',
+            '--format',
+            'json',
+            '--',
+            'ls',
+            '-la',
+          ]);
+        },
+      );
 
       test('shell:false drops --shell for direct binary exec (GUEST-08)', () async {
         final runner = FakeProcessRunner({
@@ -1274,7 +1309,7 @@ Hub 0 |
           '-NoProfile',
           '-Command',
           'whoami',
-        ], shell: false);
+        ]);
         expectInvocation(runner, 'quickemu', [
           'guest',
           'exec',
@@ -1303,7 +1338,7 @@ Hub 0 |
           ),
         });
         final data = await QuickemuBackend(runner)
-            .guestExec('vm1.conf', ['ls', '-la']);
+            .guestExec('vm1.conf', ['ls', '-la'], shell: true);
         expect(data?.exitCode, 2);
         expect(data?.stderr, 'ls: bad dir');
       });
@@ -1318,7 +1353,8 @@ Hub 0 |
           ),
         });
         await expectLater(
-          QuickemuBackend(runner).guestExec('vm1.conf', ['ls', '-la']),
+          QuickemuBackend(runner)
+              .guestExec('vm1.conf', ['ls', '-la'], shell: true),
           throwsA(
             isA<AppFailure>().having((f) => f.code, 'code', 'agent_not_ready'),
           ),

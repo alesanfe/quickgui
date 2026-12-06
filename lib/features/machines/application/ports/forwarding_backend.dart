@@ -216,7 +216,7 @@ abstract class ForwardingVirtualizationBackend
   Future<GuestExecResult?> guestExec(
     String confPath,
     List<String> argv, {
-    bool shell = true,
+    bool shell = false,
   }) => inner.guestExec(confPath, argv, shell: shell);
   @override
   Future<GuestTransferResult?> guestTransfer(

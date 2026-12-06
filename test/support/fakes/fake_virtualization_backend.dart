@@ -582,7 +582,7 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   Future<GuestExecResult?> guestExec(
     String confPath,
     List<String> argv, {
-    bool shell = true,
+    bool shell = false,
   }) async {
     guestExecCalls.add((confPath, argv, shell));
     final gate = guestExecGate;

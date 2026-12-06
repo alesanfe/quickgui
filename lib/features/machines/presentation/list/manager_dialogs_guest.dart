@@ -107,7 +107,6 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
   Future<GuestExecResult?> _ps(String script) => widget.backend.guestExec(
     widget.confPath,
     ['powershell', '-NoProfile', '-Command', script],
-    shell: false,
   );
 
   Future<void> _power(String action) async {

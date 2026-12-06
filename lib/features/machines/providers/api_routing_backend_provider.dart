@@ -332,7 +332,7 @@ class ApiRoutingBackend implements VirtualizationBackend {
   Future<GuestExecResult?> guestExec(
     String confPath,
     List<String> argv, {
-    bool shell = true,
+    bool shell = false,
   }) => _cli.guestExec(confPath, argv, shell: shell);
 
   @override

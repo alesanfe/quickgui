@@ -51,7 +51,7 @@ mixin _BackendGuestOps {
   Future<GuestExecResult?> guestExec(
     String confPath,
     List<String> argv, {
-    bool shell = true,
+    bool shell = false,
   }) async {
     final args = [
       'guest',

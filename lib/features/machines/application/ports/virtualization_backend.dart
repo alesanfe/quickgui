@@ -287,14 +287,16 @@ abstract class VirtualizationBackend {
   /// guest exit is a *result*, not a transport failure. Null on old
   /// backends; agent-missing codes propagate as AppFailure.
   ///
-  /// [shell] routes argv through the guest's `/bin/sh -c` (default —
-  /// Linux). Windows guests have no /bin/sh: pass `shell: false` and
-  /// an argv like `['powershell', '-NoProfile', '-Command', …]` so the
-  /// agent executes the binary directly.
+  /// [shell] routes argv through the guest's `/bin/sh -c`. Default is
+  /// direct exec (safe — argv elements can never re-expand inside the
+  /// guest): opt in only for user-typed command lines that need pipes
+  /// or redirects (the scheduler does). Windows guests have no /bin/sh:
+  /// an argv like `['powershell', '-NoProfile', '-Command', …]` already
+  /// runs directly under the safe default.
   Future<GuestExecResult?> guestExec(
     String confPath,
     List<String> argv, {
-    bool shell = true,
+    bool shell = false,
   });
 
   /// Streams a file over the guest agent (`guest push|pull` →

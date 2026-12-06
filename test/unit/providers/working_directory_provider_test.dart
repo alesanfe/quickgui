@@ -51,6 +51,14 @@ void main() {
     expect(prefs.store[prefWorkingDirectory], sandbox.path);
   });
 
+  test('set stores the canonical path for a picked symlink', () async {
+    final real = Directory('${sandbox.path}/real')..createSync();
+    final link = Link('${sandbox.path}/alias')..createSync(real.path);
+    await container.read(workingDirectoryProvider.notifier).set(link.path);
+    expect(container.read(workingDirectoryProvider), real.path);
+    expect(prefs.store[prefWorkingDirectory], real.path);
+  });
+
   // QGUI-M-005: the cwd can be deleted under the process (tmp purges,
   // external cleanup) — reads must degrade to an empty root instead of
   // throwing PathNotFoundException, and apply() recovers at the state

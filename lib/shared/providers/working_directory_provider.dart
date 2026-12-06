@@ -39,7 +39,17 @@ class WorkingDirectory extends Notifier<String> {
   }
 
   /// User-chosen directory: applies and persists the pref atomically.
+  /// The path is canonicalized first — a picked symlink stores the real
+  /// target, so the UI shows and spawned processes run where the files
+  /// actually land (process workingDirectory resolves links anyway;
+  /// storing the alias would only lie about the location).
   Future<void> set(String dir) async {
+    try {
+      dir = Directory(dir).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      // Picked path does not resolve (broken link, gone) — store it
+      // verbatim; callers guard with existsSync as with a typo'd path.
+    }
     apply(dir);
     await ref
         .read(preferencesRepositoryProvider)

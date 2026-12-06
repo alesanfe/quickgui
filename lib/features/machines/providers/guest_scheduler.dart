@@ -131,7 +131,16 @@ class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
                 clock.now().difference(s.lastRun!).inMinutes >= s.intervalMin);
         if (!due) continue;
         try {
-          await ref.read(backendProvider).guestExec(conf, s.command.split(' '));
+          await ref
+              .read(backendProvider)
+              .guestExec(
+                conf,
+                s.command.split(' '),
+                // Scheduled commands are user-typed command LINES — they
+                // legitimately need guest /bin/sh (pipes, redirects,
+                // quoting). This is the one call site that opts in.
+                shell: true,
+              );
         } catch (_) {}
         firedAt[s.command] = clock.now();
         dirty = true;
