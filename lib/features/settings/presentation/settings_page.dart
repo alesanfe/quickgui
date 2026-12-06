@@ -121,7 +121,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       text: await prefs.getAs<String>(prefQuickemuApiEndpoint) ?? '',
     );
     final token = TextEditingController(
-      text: await ApiTokenStore(prefs).read() ?? '',
+      text:
+          await ApiTokenStore(
+            prefs,
+            secrets: ref.read(secretStoreProvider),
+          ).read() ??
+          '',
     );
     if (!mounted) return;
     final ok = await showDialog<bool>(
@@ -170,7 +175,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     if (ok != true) return;
     await prefs.set(prefQuickemuApiEndpoint, endpoint.text.trim());
-    await ApiTokenStore(prefs).write(token.text);
+    await ApiTokenStore(
+      prefs,
+      secrets: ref.read(secretStoreProvider),
+    ).write(token.text);
     ref.invalidate(apiServiceProvider);
   }
 

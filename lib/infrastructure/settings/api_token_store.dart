@@ -4,94 +4,116 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
+import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 
-/// Stores the remote `quickemu-api` bearer token encrypted at rest
-/// (QGUI-SEC-01).
+/// Stores the remote `quickemu-api` bearer token in the system secret
+/// store (QGUI-SEC-01).
 ///
-/// SharedPreferences serializes to a plain JSON file — a raw token
-/// there is recoverable by anything that reads the profile dir. The
-/// token is sealed with AES-256-GCM under a key stretched with
-/// SHA-256 from the host's `machine-id` plus an app salt: the file
-/// alone no longer reveals the token to a copied-profile attacker
-/// (same model as a local keyring when none is available). When no
-/// machine-id is readable the store degrades to plaintext — identical
-/// exposure to the pre-existing behavior, never a regression.
+/// The token goes through [SecretStore] — GNOME Keyring / KWallet via
+/// `secret-tool`, or the openssl-sealed vault when no Secret Service
+/// answers — so it never sits in the SharedPreferences JSON file.
 ///
-/// Wire format in the pref: `v1.<base64(nonce|ciphertext|mac)>`.
-/// Values without the prefix are legacy plaintext: they read back
-/// verbatim and are re-sealed on the next [write].
+/// The pref key is kept only as a migration source for values written
+/// by older builds: plaintext (pre-keyring builds) or a `v1.`
+/// machine-id-sealed blob (intermediate builds). [read] moves a
+/// recovered legacy value into the secret store and scrubs the pref;
+/// unrecoverable blobs are dropped so the user re-enters the token.
 class ApiTokenStore {
-  ApiTokenStore(this._prefs, {String? Function()? machineId})
-    : _machineId = machineId ?? _readMachineId;
+  ApiTokenStore(
+    this._prefs, {
+    SecretStore? secrets,
+    String? Function()? machineId,
+  }) : _secrets = secrets ?? SecretStore(),
+       _machineId = machineId ?? _readMachineId;
 
   final PreferencesRepository _prefs;
+  final SecretStore _secrets;
   final String? Function() _machineId;
 
+  /// Keyring/vault coordinates for the remote-API token — sibling of
+  /// the automation/ssh/luks/cli service slots in [SecretStore].
+  static const _entryAttrs = ['service', 'quickgui-api', 'kind', 'token'];
+  static const _label = 'Quickgui remote API bearer token';
+
+  // Legacy `v1.` sealing — only reachable for blobs written by the
+  // short-lived machine-id build; the decoder exists solely to migrate
+  // them into the real store.
   static const _prefix = 'v1.';
   static const _salt = 'quickgui/remote-api-token/v1';
   static final _aead = AesGcm.with256bits();
 
-  /// Reads the token, migrating a legacy plaintext value to sealed
-  /// form on the spot (best effort — a failed re-seal still returns
-  /// the correct token). Null when unset or unrecoverable.
+  /// The configured token, or null. Migrates a legacy pref value into
+  /// the secret store on the spot.
   Future<String?> read() async {
+    final stored = await _secrets.lookupEntry(_entryAttrs);
+    if (stored != null) {
+      // Scrub a stray legacy copy — after this the secret exists only
+      // in the keyring/vault.
+      if (await _prefs.get(prefQuickemuApiToken) != null) {
+        await _prefs.remove(prefQuickemuApiToken);
+      }
+      return stored;
+    }
     final raw = await _prefs.get(prefQuickemuApiToken);
     if (raw is! String || raw.isEmpty) return null;
-    if (!raw.startsWith(_prefix)) {
-      write(raw);
-      return raw;
+    final token = raw.startsWith(_prefix) ? await _unseal(raw) : raw;
+    if (token == null) {
+      await _prefs.remove(prefQuickemuApiToken);
+      return null;
     }
-    final key = await _key();
-    if (key == null) return null;
+    await write(token);
+    return token;
+  }
+
+  /// Stores (or clears, when empty) the token. When no secret backend
+  /// is available at all — no keyring, no openssl — the legacy pref is
+  /// kept as a last resort rather than silently dropping the token the
+  /// user just typed.
+  Future<void> write(String token) async {
+    token = token.trim();
+    await _prefs.remove(prefQuickemuApiToken);
+    if (token.isEmpty) {
+      await _secrets.clearEntry(_entryAttrs);
+      return;
+    }
+    if (!await _secrets.storeEntry(_label, _entryAttrs, token)) {
+      await _prefs.set(prefQuickemuApiToken, token);
+    }
+  }
+
+  /// Decodes a legacy `v1.` blob under the machine-id key. Null when
+  /// the host has no machine-id or the blob does not authenticate.
+  Future<String?> _unseal(String raw) async {
+    final id = _machineId();
+    if (id == null || id.isEmpty) return null;
     try {
+      final hash = await Sha256().hash(utf8.encode('$_salt\x00$id'));
+      final bytes = base64.decode(raw.substring(_prefix.length));
+      // Truncated/corrupt blob — too short to even hold nonce+MAC
+      // (fromConcatenation would throw ArgumentError, an Error).
+      if (bytes.length < _aead.nonceLength + _aead.macAlgorithm.macLength) {
+        return null;
+      }
       final box = SecretBox.fromConcatenation(
-        base64.decode(raw.substring(_prefix.length)),
+        bytes,
         nonceLength: _aead.nonceLength,
         macLength: _aead.macAlgorithm.macLength,
       );
-      return utf8.decode(await _aead.decrypt(box, secretKey: key));
+      return utf8.decode(
+        await _aead.decrypt(box, secretKey: SecretKey(hash.bytes)),
+      );
     } on SecretBoxAuthenticationError {
-      // Wrong machine-id (moved profile) or tampered blob — the user
-      // re-enters the token rather than seeing garbage.
       return null;
-    } on FormatException {
-      return null;
-    } on ArgumentError {
-      // Truncated/corrupt blob — too short to even hold nonce+MAC.
+    } on Exception {
+      // Bad base64, truncated blob, wrong length — any decode failure
+      // means the legacy value is unrecoverable.
       return null;
     }
   }
 
-  /// Seals (or clears) the stored token. Empty clears the pref — an
-  /// empty ciphertext would still read as '' but leaves dead weight.
-  Future<void> write(String token) async {
-    token = token.trim();
-    if (token.isEmpty) {
-      await _prefs.remove(prefQuickemuApiToken);
-      return;
-    }
-    final key = await _key();
-    if (key == null) {
-      await _prefs.set(prefQuickemuApiToken, token);
-      return;
-    }
-    final box = await _aead.encrypt(utf8.encode(token), secretKey: key);
-    await _prefs.set(
-      prefQuickemuApiToken,
-      '$_prefix${base64.encode(box.concatenation())}',
-    );
-  }
-
-  Future<SecretKey?> _key() async {
-    final id = _machineId();
-    if (id == null || id.isEmpty) return null;
-    final hash = await Sha256().hash(utf8.encode('$_salt\x00$id'));
-    return SecretKey(hash.bytes);
-  }
-
-  /// Stable host identity for the sealing key: systemd/dbus
-  /// machine-id. Null when neither file is readable (non-systemd
-  /// hosts, macOS) — the store then degrades to plaintext.
+  /// Stable host identity for the legacy seal key. Null when neither
+  /// file is readable — the pref blob is then unrecoverable by design
+  /// (the machine moved) and the user re-enters the token.
   static String? _readMachineId() {
     for (final p in const ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
       try {
