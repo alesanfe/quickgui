@@ -149,7 +149,7 @@ extension on _SettingsPageState {
             subtitle: Text(
               context.t('Applies to new machines without a profile value'),
             ),
-            trailing: TextButton(
+            trailing: TextButton.icon(
               onPressed: () async {
                 final v = await showValidatedTextDialog<SizeError>(
                   context: context,
@@ -163,7 +163,8 @@ extension on _SettingsPageState {
                 if (v == null) return;
                 await prefsCtl.setVmDefaultRam(v);
               },
-              child: Text(
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(
                 prefs.vmDefaultRam.isEmpty
                     ? context.t('Auto')
                     : prefs.vmDefaultRam,
@@ -178,7 +179,7 @@ extension on _SettingsPageState {
             subtitle: Text(
               context.t('Applies to new machines without a profile value'),
             ),
-            trailing: TextButton(
+            trailing: TextButton.icon(
               onPressed: () async {
                 final v = await showValidatedTextDialog<CpuCoresError>(
                   context: context,
@@ -192,7 +193,8 @@ extension on _SettingsPageState {
                 if (v == null) return;
                 await prefsCtl.setVmDefaultCpuCores(v);
               },
-              child: Text(
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(
                 prefs.vmDefaultCpuCores.isEmpty
                     ? context.t('Auto')
                     : prefs.vmDefaultCpuCores,
@@ -207,7 +209,7 @@ extension on _SettingsPageState {
             subtitle: Text(
               context.t('Applies to new machines without a profile value'),
             ),
-            trailing: TextButton(
+            trailing: TextButton.icon(
               onPressed: () async {
                 final v = await showValidatedTextDialog<SizeError>(
                   context: context,
@@ -221,7 +223,8 @@ extension on _SettingsPageState {
                 if (v == null) return;
                 await prefsCtl.setVmDefaultDiskSize(v);
               },
-              child: Text(
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(
                 prefs.vmDefaultDiskSize.isEmpty
                     ? context.t('Auto')
                     : prefs.vmDefaultDiskSize,
@@ -274,37 +277,6 @@ extension on _SettingsPageState {
               ],
               onChanged: (v) {
                 if (v != null) prefsCtl.setRefreshIntervalSeconds(v);
-              },
-            ),
-          ),
-        ),
-        (
-          'idle pause suspend inactivity automatic battery',
-          ListTile(
-            title: Text(context.t('Auto-pause idle machines')),
-            subtitle: Text(
-              context.t(
-                'Pauses running machines after this many minutes below ~1% CPU — Disabled by default',
-              ),
-            ),
-            trailing: DropdownButton<int>(
-              value: prefs.idlePauseMinutes,
-              items: [
-                for (final (v, label) in [
-                  (0, context.t('Disabled')),
-                  (15, '15 min'),
-                  (30, '30 min'),
-                  (60, '60 min'),
-                ])
-                  DropdownMenuItem(value: v, child: _boundedText(label)),
-                if (!const {0, 15, 30, 60}.contains(prefs.idlePauseMinutes))
-                  DropdownMenuItem(
-                    value: prefs.idlePauseMinutes,
-                    child: _boundedText('${prefs.idlePauseMinutes} min'),
-                  ),
-              ],
-              onChanged: (v) {
-                if (v != null) prefsCtl.setIdlePauseMinutes(v);
               },
             ),
           ),
@@ -455,6 +427,17 @@ extension on _SettingsPageState {
                 Text(
                   context.t(
                     'Manage VMs on another host via quickemu-api — endpoint and token',
+                  ),
+                ),
+                FutureBuilder<String?>(
+                  future: ref
+                      .read(preferencesRepositoryProvider)
+                      .getAs<String>(prefQuickemuApiEndpoint),
+                  builder: (context, snap) => Text(
+                    (snap.data?.isNotEmpty ?? false)
+                        ? snap.data!
+                        : context.t('Not configured'),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
                 ref
@@ -642,6 +625,37 @@ extension on _SettingsPageState {
                       days: prefs.activityRetentionDays,
                       maxEntries: v,
                     );
+              },
+            ),
+          ),
+        ),
+        (
+          'idle pause suspend inactivity automatic battery',
+          ListTile(
+            title: Text(context.t('Auto-pause idle machines')),
+            subtitle: Text(
+              context.t(
+                'Pauses running machines after this many minutes below ~1% CPU — Disabled by default',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.idlePauseMinutes,
+              items: [
+                for (final (v, label) in [
+                  (0, context.t('Disabled')),
+                  (15, '15 min'),
+                  (30, '30 min'),
+                  (60, '60 min'),
+                ])
+                  DropdownMenuItem(value: v, child: _boundedText(label)),
+                if (!const {0, 15, 30, 60}.contains(prefs.idlePauseMinutes))
+                  DropdownMenuItem(
+                    value: prefs.idlePauseMinutes,
+                    child: _boundedText('${prefs.idlePauseMinutes} min'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setIdlePauseMinutes(v);
               },
             ),
           ),

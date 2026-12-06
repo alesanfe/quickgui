@@ -7587,3 +7587,6 @@ msgstr ""
 
 msgid "No activity"
 msgstr ""
+
+msgid "Not configured"
+msgstr ""

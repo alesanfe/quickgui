@@ -7583,3 +7583,6 @@ msgstr "More"
 
 msgid "No activity"
 msgstr "No activity"
+
+msgid "Not configured"
+msgstr "Not configured"
