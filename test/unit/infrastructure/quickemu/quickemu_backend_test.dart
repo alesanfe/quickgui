@@ -325,9 +325,8 @@ void main() {
   for (final badUser in ['evil;id', 'a|b', r'$(whoami)', '1root', 'a b']) {
     test('connectSsh rejects user "$badUser" before the shell', () async {
       final runner = FakeProcessRunner({});
-      final r = await QuickemuBackend(
-        runner,
-      ).connectSsh(terminalEmulator: 'xterm', user: badUser, sshPort: '22');
+      final r = await QuickemuBackend(runner)
+          .connectSsh(terminalEmulator: 'xterm', user: badUser, sshPort: '22');
       expect(r.exitCode, isNot(0));
       expect(r.stderr, contains('invalid ssh user'));
       expect(runner.calls, isEmpty, reason: 'user must never reach sh -c');
@@ -336,9 +335,8 @@ void main() {
 
   test('probeSsh rejects a hostile user before spawning', () async {
     final runner = FakeProcessRunner({});
-    final r = await QuickemuBackend(
-      runner,
-    ).probeSsh(user: 'evil;id', sshPort: '22');
+    final r = await QuickemuBackend(runner)
+        .probeSsh(user: 'evil;id', sshPort: '22');
     expect(r.exitCode, isNot(0));
     expect(runner.calls, isEmpty);
   });

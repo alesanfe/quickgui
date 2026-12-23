@@ -93,8 +93,7 @@ class QuickemuBackend
         AppFailureKind.backendContract,
         'MALFORMED_CATALOGUE_JSON',
         'The backend returned a corrupt OS catalogue.',
-        technical:
-            'quickget --list-json exit=0 stdoutBytes=${stdout.length}',
+        technical: 'quickget --list-json exit=0 stdoutBytes=${stdout.length}',
       );
     }
     // Pre-envelope backend: the documented legacy fallback — recorded
