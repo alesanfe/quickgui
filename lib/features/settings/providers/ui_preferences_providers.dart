@@ -47,6 +47,12 @@ class UiPreferencesController extends Notifier<UiPreferences> {
       activityRetentionDays:
           await prefs.getAs<int>(prefActivityRetentionDays) ?? 30,
       activityMaxEntries: await prefs.getAs<int>(prefActivityMaxEntries) ?? 100,
+      maxRunningVms: (await prefs.getAs<int>(prefMaxRunningVms) ?? 4).clamp(
+        0,
+        64,
+      ),
+      hostRamReserveMb: (await prefs.getAs<int>(prefHostRamReserveMb) ?? 2048)
+          .clamp(0, 1 << 20),
     );
   }
 
@@ -55,6 +61,12 @@ class UiPreferencesController extends Notifier<UiPreferences> {
       await _loaded;
     } catch (_) {}
   }
+
+  /// Public hydration barrier for readers that cannot tolerate
+  /// default-masked values: the start gate applies user-configured
+  /// process/memory limits, and reading state before the initial
+  /// load lands would silently enforce the defaults instead.
+  Future<void> ensureLoaded() => _ensureLoaded();
 
   Future<void> _mutate(UiPreferences Function(UiPreferences) f) async {
     await _ensureLoaded();
@@ -103,6 +115,15 @@ class UiPreferencesController extends Notifier<UiPreferences> {
   Future<void> setActivityMaxEntries(int entries) =>
       _mutate((s) => s.copyWith(activityMaxEntries: entries));
 
+  // QGUI-P0-021: clamped so a typo cannot disable the host (zero
+  // means "uncapped" for the process cap — an explicit choice — but
+  // a negative or a ludicrous value is never honoured).
+  Future<void> setMaxRunningVms(int count) =>
+      _mutate((s) => s.copyWith(maxRunningVms: count.clamp(0, 64)));
+
+  Future<void> setHostRamReserveMb(int mb) =>
+      _mutate((s) => s.copyWith(hostRamReserveMb: mb.clamp(0, 1 << 20)));
+
   Future<void> _save(UiPreferences next) async {
     state = next;
     final prefs = ref.read(preferencesRepositoryProvider);
@@ -120,6 +141,8 @@ class UiPreferencesController extends Notifier<UiPreferences> {
     await prefs.set(prefIdlePauseMinutes, next.idlePauseMinutes);
     await prefs.set(prefActivityRetentionDays, next.activityRetentionDays);
     await prefs.set(prefActivityMaxEntries, next.activityMaxEntries);
+    await prefs.set(prefMaxRunningVms, next.maxRunningVms);
+    await prefs.set(prefHostRamReserveMb, next.hostRamReserveMb);
   }
 }
 

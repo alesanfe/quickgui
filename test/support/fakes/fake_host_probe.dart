@@ -49,6 +49,15 @@ class FakeHostProbe implements HostProbe {
   Future<({int? ramBytes, int cpuCount})> hostResources() async =>
       (ramBytes: memoryBytes, cpuCount: cpuCores);
 
+  /// Separate knob from [memoryBytes]: total ram feeds resource
+  /// recommendations, available memory feeds the start gate — tests
+  /// need to vary them independently (a host with 16G total and 1G
+  /// free is precisely the preflight scenario).
+  int? availableMemoryBytes = 12 * 1024 * 1024 * 1024;
+
+  @override
+  Future<int?> hostAvailableMemoryBytes() async => availableMemoryBytes;
+
   @override
   Future<bool> isPidAlive(int pid) async => alivePids.contains(pid);
   @override

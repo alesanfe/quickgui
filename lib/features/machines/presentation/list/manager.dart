@@ -74,6 +74,7 @@ import 'package:quickgui/features/machines/domain/vminfo.dart';
 import 'package:quickgui/features/machines/domain/vm_lock.dart';
 import 'package:quickgui/features/machines/domain/vm_grouping.dart';
 import 'package:quickgui/features/machines/domain/vm_sorting.dart';
+import 'package:quickgui/features/machines/domain/vm_start_gate.dart';
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_config_editor.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_details_pane.dart';
@@ -138,6 +139,7 @@ part 'manager_lock.dart';
 part 'manager_multi.dart';
 part 'manager_multi_dialogs.dart';
 part 'manager_rows.dart';
+part 'manager_table.dart';
 part 'manager_rows_grid.dart';
 part 'manager_rows_connect.dart';
 part 'manager_vm_load.dart';
@@ -169,6 +171,11 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   Timer? _searchDebounce;
   final _searchFocus = FocusNode(debugLabel: 'vm-search');
   String _vmSort = 'name';
+
+  /// QGUI-P0-052: visible table columns (ids from the closed
+  /// vocabulary in manager_table.dart) — defaults until the
+  /// persisted preference lands.
+  List<String> _tableColumns = const ['state', 'os', 'ram', 'cpu', 'disk'];
   String _statusFilter = 'all';
   String? _tagFilter;
   bool _selectionMode = false;
@@ -245,6 +252,8 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
     super.initState();
     unawaited(_loadCollapsedGroups());
     unawaited(_loadVmSort());
+    unawaited(_loadTableColumns());
+    unawaited(_loadViewMode());
     final initial = widget.initialStatus;
     if (initial != null &&
         const {
@@ -255,6 +264,8 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
           'stale',
           'favorite',
           'new',
+          'uefi',
+          'bios',
         }.contains(initial)) {
       _statusFilter = initial;
     }

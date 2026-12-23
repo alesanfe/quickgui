@@ -79,16 +79,25 @@ extension on _ManagerState {
         icon: switch (_viewMode) {
           0 => Icons.view_list,
           1 => Icons.grid_view,
-          _ => Icons.view_agenda_outlined,
+          2 => Icons.view_agenda_outlined,
+          _ => Icons.table_rows_outlined,
         },
         label: context.t('View'),
         tooltip: switch (_viewMode) {
           0 => context.t('List view'),
           1 => context.t('Card view'),
-          _ => context.t('Grid view'),
+          2 => context.t('Grid view'),
+          _ => context.t('Table view'),
         },
-        onPressed: () => setState(() => _viewMode = (_viewMode + 1) % 3),
+        onPressed: _cycleViewMode,
       ),
+      if (_viewMode == 3)
+        ResponsiveAppAction(
+          icon: Icons.view_column_outlined,
+          label: context.t('Columns'),
+          tooltip: context.t('Choose table columns'),
+          onPressed: _pickTableColumns,
+        ),
       ResponsiveAppAction(
         icon: Icons.refresh,
         label: context.t('Refresh'),
@@ -214,6 +223,28 @@ extension on _ManagerState {
     final key = stored;
     if (key == null || !vmSortKeys.contains(key)) return;
     setState(() => _vmSort = key);
+  }
+
+  /// QGUI-P0-052: the view mode survives restarts like the sort does.
+  /// Out-of-range values (a future build adding modes, a hand-edited
+  /// store) degrade to the list — the densest safe default.
+  Future<void> _loadViewMode() async {
+    final int? stored;
+    try {
+      stored = await _prefs.getAs<int>(prefVmViewMode);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final mode = stored;
+    if (mode == null || mode < 0 || mode > 3) return;
+    setState(() => _viewMode = mode);
+  }
+
+  void _cycleViewMode() {
+    final next = (_viewMode + 1) % 4;
+    setState(() => _viewMode = next);
+    unawaited(_prefs.set(prefVmViewMode, next).catchError((_) {}));
   }
 
   /// Overflow-menu dispatcher for the library-management actions

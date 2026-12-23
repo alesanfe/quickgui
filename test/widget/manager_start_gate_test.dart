@@ -1,0 +1,164 @@
+// QGUI-P0-021: the start gate wired into the manager — process cap
+// and host-memory preflight refuse starts with an explanatory dialog
+// instead of letting the host swap or spawn unbounded QEMU processes.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/features/machines/presentation/list/manager.dart';
+import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
+import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
+import 'package:quickgui/shared/providers/preferences_providers.dart';
+
+import '../support/fakes/fake_host_probe.dart';
+import '../support/fakes/fake_preferences_repository.dart';
+import '../support/fakes/fake_virtualization_backend.dart';
+import '../support/harness/test_app.dart';
+
+void main() {
+  setUpAll(TestLocalizationsDelegate.preload);
+
+  late Directory directory;
+  late Directory original;
+  late FakeVirtualizationBackend backend;
+  late FakePreferencesRepository preferences;
+  late FakeHostProbe host;
+
+  void writeConf(String name, {String ram = '4G'}) {
+    File('${directory.path}${Platform.pathSeparator}$name.conf')
+        .writeAsStringSync('guest_os="linux"\nram="$ram"\ndisk_size="32G"\n');
+  }
+
+  setUp(() {
+    original = Directory.current;
+    directory = Directory.systemTemp.createTempSync('qg-gate-');
+    Directory.current = directory;
+    writeConf('linux-test');
+    backend = FakeVirtualizationBackend()
+      ..vms = ['linux-test']
+      ..capabilities = {
+        'capabilities': {'structuredStatus': true},
+      }
+      ..states = {
+        'linux-test': {'state': 'stopped'},
+      }
+      ..jsonResponses['start'] = <String, dynamic>{};
+    preferences = FakePreferencesRepository()
+      ..store[prefWorkingDirectory] = directory.path;
+    host = FakeHostProbe()..dir = directory.path;
+  });
+  tearDown(() {
+    Directory.current = original;
+    directory.deleteSync(recursive: true);
+  });
+
+  Future<void> open(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1600, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backendProvider.overrideWithValue(backend),
+          hostProbeProvider.overrideWithValue(host),
+          preferencesRepositoryProvider.overrideWithValue(preferences),
+          osIconsProvider.overrideWithValue({}),
+        ],
+        child: testApp(home: const Manager()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('linux-test'), findsWidgets);
+  }
+
+  Future<void> tapStart(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Start the virtual machine').first);
+    await tester.pumpAndSettle();
+  }
+
+  bool startReachedBackend() =>
+      backend.jsonCalls.any((c) => c.first == 'start');
+
+  group('start gate (QGUI-P0-021)', () {
+    testWidgets('a start within the limits reaches the backend', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsNothing);
+      expect(startReachedBackend(), isTrue);
+    });
+
+    testWidgets('the process cap refuses the start with the reason', (
+      tester,
+    ) async {
+      // Four machines already running — the default cap — plus the
+      // stopped linux-test. Running rows do not offer a start button,
+      // so the tap target is unambiguous.
+      for (var i = 1; i <= 4; i++) {
+        writeConf('busy-$i');
+        backend.vms.add('busy-$i');
+        backend.states['busy-$i'] = {'state': 'running'};
+      }
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsOneWidget);
+      expect(
+        find.textContaining('already runs 4 virtual machines'),
+        findsOneWidget,
+      );
+      expect(startReachedBackend(), isFalse);
+    });
+
+    testWidgets('the memory preflight refuses a guest that cannot fit', (
+      tester,
+    ) async {
+      // 3 GiB available: a 4G guest plus the 2 GiB reserve cannot fit.
+      host.availableMemoryBytes = 3 * 1024 * 1024 * 1024;
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsOneWidget);
+      expect(
+        find.textContaining('Not enough memory available'),
+        findsOneWidget,
+      );
+      expect(startReachedBackend(), isFalse);
+    });
+
+    testWidgets('a zero cap means uncapped even beyond the default', (
+      tester,
+    ) async {
+      // Regression guard for the hydration barrier: the configured
+      // zero must be the value the gate reads, not the default 4
+      // the provider holds before the initial load lands.
+      preferences.store[prefMaxRunningVms] = 0;
+      for (var i = 1; i <= 5; i++) {
+        writeConf('busy-$i');
+        backend.vms.add('busy-$i');
+        backend.states['busy-$i'] = {'state': 'running'};
+      }
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsNothing);
+      expect(startReachedBackend(), isTrue);
+    });
+
+    testWidgets('a missing ram key skips the preflight but keeps the cap', (
+      tester,
+    ) async {
+      // No ram in the conf — quickemu falls back to its own default,
+      // so the gate cannot know the worst case. The honest behaviour
+      // is degrading the memory preflight, never inventing a refusal.
+      File('${directory.path}${Platform.pathSeparator}linux-test.conf')
+          .writeAsStringSync('guest_os="linux"\ndisk_size="32G"\n');
+      host.availableMemoryBytes = 512 * 1024 * 1024;
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsNothing);
+      expect(startReachedBackend(), isTrue);
+    });
+  });
+}

@@ -7631,3 +7631,72 @@ msgstr "Sort: by disk size"
 
 msgid "Sort: recently modified"
 msgstr "Sort: recently modified"
+
+msgid "BIOS (legacy)"
+msgstr "BIOS (legacy)"
+
+msgid "Cannot start the machine"
+msgstr "Cannot start the machine"
+
+msgid "Host memory reserve"
+msgstr "Host memory reserve"
+
+msgid "Maximum running machines"
+msgstr "Maximum running machines"
+
+msgid "Memory the host keeps free when a machine starts — the start is refused if it would not fit"
+msgstr "Memory the host keeps free when a machine starts — the start is refused if it would not fit"
+
+msgid "No limit"
+msgstr "No limit"
+
+msgid "Not enough memory available: {0} wants {1} and the host must keep {2} MiB in reserve. Available now: {3} MiB."
+msgstr "Not enough memory available: {0} wants {1} and the host must keep {2} MiB in reserve. Available now: {3} MiB."
+
+msgid "Starts beyond this many simultaneous machines are refused — protects the host from overload"
+msgstr "Starts beyond this many simultaneous machines are refused — protects the host from overload"
+
+msgid "The host already runs {0} virtual machines (the configured maximum). Stop one first, or raise the limit in Settings."
+msgstr "The host already runs {0} virtual machines (the configured maximum). Stop one first, or raise the limit in Settings."
+
+msgid "UEFI"
+msgstr "UEFI"
+
+msgid "CPUs"
+msgstr "CPUs"
+
+msgid "Choose table columns"
+msgstr "Choose table columns"
+
+msgid "Columns"
+msgstr "Columns"
+
+msgid "Modified"
+msgstr "Modified"
+
+msgid "Rotate disk encryption key"
+msgstr "Rotate disk encryption key"
+
+msgid "Rotate encryption key?"
+msgstr "Rotate encryption key?"
+
+msgid "Rotate key"
+msgstr "Rotate key"
+
+msgid "Sort by {0}"
+msgstr "Sort by {0}"
+
+msgid "State"
+msgstr "State"
+
+msgid "Table columns"
+msgstr "Table columns"
+
+msgid "Table view"
+msgstr "Table view"
+
+msgid "The system disk of {0} is encrypted with a random key file. Rotation rewrites the whole disk under a fresh random key — it needs temporary free space, can take a long time, and the machine must stay stopped until it finishes."
+msgstr "The system disk of {0} is encrypted with a random key file. Rotation rewrites the whole disk under a fresh random key — it needs temporary free space, can take a long time, and the machine must stay stopped until it finishes."
+
+msgid "Warning"
+msgstr "Warning"

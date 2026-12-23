@@ -16,6 +16,8 @@ class UiPreferences {
     this.idlePauseMinutes = 0,
     this.activityRetentionDays = 30,
     this.activityMaxEntries = 100,
+    this.maxRunningVms = 4,
+    this.hostRamReserveMb = 2048,
   });
 
   /// Machines list refresh period (seconds).
@@ -64,6 +66,15 @@ class UiPreferences {
   /// Hard cap on persisted history entries.
   final int activityMaxEntries;
 
+  /// QGUI-P0-021: maximum simultaneously running QEMU processes
+  /// (0 = uncapped). Starts beyond the cap are refused with the
+  /// reason shown — queueing silently would read as a hang.
+  final int maxRunningVms;
+
+  /// QGUI-P0-021: host memory (MiB) the start gate keeps free after
+  /// a new guest's worst-case allocation.
+  final int hostRamReserveMb;
+
   UiPreferences copyWith({
     int? refreshIntervalSeconds,
     String? preferredViewer,
@@ -79,6 +90,8 @@ class UiPreferences {
     int? idlePauseMinutes,
     int? activityRetentionDays,
     int? activityMaxEntries,
+    int? maxRunningVms,
+    int? hostRamReserveMb,
   }) => UiPreferences(
     refreshIntervalSeconds:
         refreshIntervalSeconds ?? this.refreshIntervalSeconds,
@@ -95,5 +108,7 @@ class UiPreferences {
     idlePauseMinutes: idlePauseMinutes ?? this.idlePauseMinutes,
     activityRetentionDays: activityRetentionDays ?? this.activityRetentionDays,
     activityMaxEntries: activityMaxEntries ?? this.activityMaxEntries,
+    maxRunningVms: maxRunningVms ?? this.maxRunningVms,
+    hostRamReserveMb: hostRamReserveMb ?? this.hostRamReserveMb,
   );
 }

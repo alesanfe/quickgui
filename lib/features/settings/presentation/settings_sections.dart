@@ -282,6 +282,64 @@ extension on _SettingsPageState {
           ),
         ),
         (
+          'maximum running machines concurrent vms limit cap',
+          ListTile(
+            title: Text(context.t('Maximum running machines')),
+            subtitle: Text(
+              context.t(
+                'Starts beyond this many simultaneous machines are refused — protects the host from overload',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.maxRunningVms,
+              items: [
+                for (final n in const [1, 2, 4, 6, 8])
+                  DropdownMenuItem(value: n, child: Text('$n')),
+                DropdownMenuItem(value: 0, child: Text(context.t('No limit'))),
+                if (!const {1, 2, 4, 6, 8, 0}.contains(prefs.maxRunningVms))
+                  DropdownMenuItem(
+                    value: prefs.maxRunningVms,
+                    child: Text('${prefs.maxRunningVms}'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setMaxRunningVms(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'host memory reserve ram keep free start',
+          ListTile(
+            title: Text(context.t('Host memory reserve')),
+            subtitle: Text(
+              context.t(
+                'Memory the host keeps free when a machine starts — the start is refused if it would not fit',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.hostRamReserveMb,
+              items: [
+                for (final mb in const [1024, 2048, 4096, 8192])
+                  DropdownMenuItem(value: mb, child: Text('$mb MiB')),
+                if (!const {
+                  1024,
+                  2048,
+                  4096,
+                  8192,
+                }.contains(prefs.hostRamReserveMb))
+                  DropdownMenuItem(
+                    value: prefs.hostRamReserveMb,
+                    child: Text('${prefs.hostRamReserveMb} MiB'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setHostRamReserveMb(v);
+              },
+            ),
+          ),
+        ),
+        (
           'text font size scale accessibility zoom',
           ListTile(
             title: Text(context.t('Text scale')),

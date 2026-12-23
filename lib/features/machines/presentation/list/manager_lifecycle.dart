@@ -6,8 +6,71 @@
 part of 'manager.dart';
 
 extension on _ManagerState {
+  /// QGUI-P0-021 admission control — null when the start may proceed,
+  /// otherwise the user-facing block reason. Deliberately fail-open
+  /// on every unknown (unprobeable memory, unparseable conf ram):
+  /// the gate exists to refuse starts that are *obviously* wrong,
+  /// never to invent a refusal of its own.
+  Future<String?> _startGateBlockReason(String currentVm) async {
+    // Limits come from uiPreferences — the same validated, clamped
+    // values the settings page edits — never re-read raw here. The
+    // hydration barrier matters: a user-configured cap of 8 read as
+    // the default 4 (or the reverse) because the load had not landed
+    // yet is exactly the "silent wrong limit" this gate exists to
+    // avoid.
+    await ref.read(uiPreferencesProvider.notifier).ensureLoaded();
+    if (!mounted) return null;
+    final limits = ref.read(uiPreferencesProvider);
+    final maxRunning = limits.maxRunningVms;
+    final reserveMb = limits.hostRamReserveMb;
+    final availBytes = await ref
+        .read(hostProbeProvider)
+        .hostAvailableMemoryBytes();
+    final availMb = availBytes == null ? null : availBytes ~/ (1024 * 1024);
+    final vmRamMb = parseSizeMb(_vmDetails[currentVm]?['ram']);
+    final decision = evaluateStartGate(
+      vmRamMb: vmRamMb ?? 0,
+      runningCount: _activeVms.length,
+      // An unknown guest size or unprobeable host degrades the
+      // preflight, not the cap — treat it as "memory check not
+      // applicable".
+      hostAvailableMb: vmRamMb == null ? null : availMb,
+      maxRunning: maxRunning,
+      reserveMb: reserveMb,
+    );
+    if (decision.allowed || !mounted) return null;
+    return switch (decision.reason) {
+      StartBlockReason.cap => context.t(
+        'The host already runs {0} virtual machines (the configured maximum). Stop one first, or raise the limit in Settings.',
+        args: ['${_activeVms.length}'],
+      ),
+      // availMb is non-null here by construction: the gate only
+      // blocks on memory when the probe answered.
+      StartBlockReason.memory => context.t(
+        'Not enough memory available: {0} wants {1} and the host must keep {2} MiB in reserve. Available now: {3} MiB.',
+        args: [
+          currentVm,
+          _vmDetails[currentVm]?['ram'] ?? '?',
+          '$reserveMb',
+          '${availMb ?? 0}',
+        ],
+      ),
+      null => null,
+    };
+  }
+
   Future<void> _startVm(String currentVm) async {
     if (!await _revalidateVm(currentVm, stateSensitive: true) || !mounted) {
+      return;
+    }
+    final gateBlock = await _startGateBlockReason(currentVm);
+    if (!mounted) return;
+    if (gateBlock != null) {
+      await showMessageDialog(
+        context,
+        title: context.t('Cannot start the machine'),
+        message: gateBlock,
+      );
       return;
     }
     final Map<String, VmInfo> activeVms = _activeVms;

@@ -308,6 +308,8 @@ extension on _ManagerState {
         await _vmShowCmd(currentVm, 'doctor', ['--doctor']);
       case 'resize':
         _resizeVmDisk(context, currentVm);
+      case 'luks-rekey':
+        await _rekeyLuksDisk(context, currentVm);
       case 'template':
         final tags = ref.read(vmTagsProvider.notifier);
         unawaitedLogged(

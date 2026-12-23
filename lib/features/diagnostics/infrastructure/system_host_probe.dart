@@ -70,6 +70,46 @@ class SystemHostProbe implements HostProbe {
   }
 
   @override
+  Future<int?> hostAvailableMemoryBytes() async {
+    if (Platform.isLinux) {
+      // MemAvailable is the kernel's own estimate of what can be
+      // allocated without swapping — present since 3.14, and strictly
+      // more honest than MemFree (reclaimable page cache counts).
+      try {
+        final line = File('/proc/meminfo')
+            .readAsLinesSync()
+            .firstWhere((l) => l.startsWith('MemAvailable:'));
+        final kb = int.tryParse(line.split(RegExp(r'\s+'))[1]);
+        return kb == null ? null : kb * 1024;
+      } catch (_) {
+        return null;
+      }
+    }
+    if (Platform.isMacOS) {
+      // vm_stat pages are 4K on x86, 16K on arm64 — read the page
+      // size rather than assuming. Free+inactive is the standard
+      // "available" approximation; purgeable would refine it but the
+      // gate only needs an honest floor.
+      try {
+        final pageSizeR = await _run('sysctl', ['-n', 'hw.pagesize']);
+        final pageSize = int.tryParse('${pageSizeR.stdout}'.trim());
+        final vmStat = await _run('vm_stat', []);
+        if (pageSize == null) return null;
+        var pages = 0;
+        for (final line in '${vmStat.stdout}'.split('\n')) {
+          final m = RegExp(r'^Pages (?:free|inactive):\s+(\d+)')
+              .firstMatch(line.trim());
+          if (m != null) pages += int.tryParse(m.group(1)!) ?? 0;
+        }
+        return pages == 0 ? null : pages * pageSize;
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  @override
   String get homeDirectory => Platform.environment['HOME'] ?? '';
 
   @override

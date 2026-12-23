@@ -299,6 +299,13 @@ extension on _ManagerState {
         icon: Icons.expand,
         label: context.t('Resize disk'),
       ),
+    if (_cap('diskOps') && !active && _isLuksVm(currentVm))
+      denseMenuItem(
+        context,
+        value: 'luks-rekey',
+        icon: Icons.key,
+        label: context.t('Rotate disk encryption key'),
+      ),
     if (!active)
       denseMenuItem(
         context,

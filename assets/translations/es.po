@@ -7631,3 +7631,72 @@ msgstr "Orden: por tamaño de disco"
 
 msgid "Sort: recently modified"
 msgstr "Orden: modificadas recientemente"
+
+msgid "BIOS (legacy)"
+msgstr "BIOS (legacy)"
+
+msgid "Cannot start the machine"
+msgstr "No se puede iniciar la máquina"
+
+msgid "Host memory reserve"
+msgstr "Reserva de memoria del host"
+
+msgid "Maximum running machines"
+msgstr "Máximo de máquinas en ejecución"
+
+msgid "Memory the host keeps free when a machine starts — the start is refused if it would not fit"
+msgstr "Memoria que el host mantiene libre al arrancar una máquina — el arranque se rechaza si no cabe"
+
+msgid "No limit"
+msgstr "Sin límite"
+
+msgid "Not enough memory available: {0} wants {1} and the host must keep {2} MiB in reserve. Available now: {3} MiB."
+msgstr "Memoria disponible insuficiente: {0} necesita {1} y el host debe mantener {2} MiB de reserva. Disponible ahora: {3} MiB."
+
+msgid "Starts beyond this many simultaneous machines are refused — protects the host from overload"
+msgstr "Los arranques por encima de este número de máquinas simultáneas se rechazan — protege al host de la sobrecarga"
+
+msgid "The host already runs {0} virtual machines (the configured maximum). Stop one first, or raise the limit in Settings."
+msgstr "El host ya ejecuta {0} máquinas virtuales (el máximo configurado). Detén una primero, o aumenta el límite en Configuración."
+
+msgid "UEFI"
+msgstr "UEFI"
+
+msgid "CPUs"
+msgstr "CPUs"
+
+msgid "Choose table columns"
+msgstr "Elegir columnas de la tabla"
+
+msgid "Columns"
+msgstr "Columnas"
+
+msgid "Modified"
+msgstr "Modificada"
+
+msgid "Rotate disk encryption key"
+msgstr "Rotar la clave de cifrado del disco"
+
+msgid "Rotate encryption key?"
+msgstr "¿Rotar la clave de cifrado?"
+
+msgid "Rotate key"
+msgstr "Rotar clave"
+
+msgid "Sort by {0}"
+msgstr "Ordenar por {0}"
+
+msgid "State"
+msgstr "Estado"
+
+msgid "Table columns"
+msgstr "Columnas de la tabla"
+
+msgid "Table view"
+msgstr "Vista de tabla"
+
+msgid "The system disk of {0} is encrypted with a random key file. Rotation rewrites the whole disk under a fresh random key — it needs temporary free space, can take a long time, and the machine must stay stopped until it finishes."
+msgstr "El disco de sistema de {0} está cifrado con un archivo de clave aleatoria. La rotación reescribe el disco completo bajo una clave aleatoria nueva — necesita espacio libre temporal, puede tardar bastante, y la máquina debe permanecer detenida hasta que termine."
+
+msgid "Warning"
+msgstr "Advertencia"

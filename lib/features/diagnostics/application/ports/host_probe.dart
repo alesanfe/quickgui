@@ -35,6 +35,14 @@ abstract class HostProbe {
   /// count — used to contextualise VM resource allocation (RES-03).
   Future<({int? ramBytes, int cpuCount})> hostResources();
 
+  /// QGUI-P0-021: memory the host can hand out *now* without
+  /// swapping (Linux `MemAvailable`, macOS free+inactive estimate),
+  /// null when undeterminable. The start gate degrades to its
+  /// process cap alone when this probe cannot answer — blocking
+  /// every start on a probe failure is strictly worse than no
+  /// preflight at all.
+  Future<int?> hostAvailableMemoryBytes();
+
   /// USB devices visible on the host, parsed from `lsusb` — feeds the
   /// USB passthrough picker so users do not have to memorise
   /// vendor:product pairs.

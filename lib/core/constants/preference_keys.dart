@@ -31,6 +31,25 @@ const String prefVmSort = 'vmSort';
 /// domain/wizard_draft.dart). Holds no secrets — resource sizes,
 /// catalogue codes and the profile id only.
 const String prefCreateWizardDraft = 'createWizardDraft';
+
+/// QGUI-P0-021: maximum simultaneously running QEMU processes —
+/// int, 0 disables the cap. Defaults to 4 when unset.
+const String prefMaxRunningVms = 'maxRunningVms';
+
+/// QGUI-P0-021: host memory (MiB) the start gate keeps free after a
+/// new guest's worst-case allocation — int, defaults to 2048.
+const String prefHostRamReserveMb = 'hostRamReserveMb';
+
+/// QGUI-P0-052: library view mode — 0 list, 1 cards, 2 grid,
+/// 3 table. Persisted so the chosen inventory presentation survives
+/// restarts; unknown/out-of-range values fall back to the list.
+const String prefVmViewMode = 'vmViewMode';
+
+/// QGUI-P0-052: visible table columns as a JSON string list of ids
+/// (`state,os,ram,cpu,disk,firmware,modified`). The name column is
+/// not configurable — a table you cannot read machine names from is
+/// never the user's intent, only a corruption outcome.
+const String prefVmTableColumns = 'vmTableColumns';
 const String prefLiveThumbnails = 'liveThumbnails';
 const String prefUiFontScale = 'uiFontScale';
 const String prefRefreshIntervalSeconds = 'refreshIntervalSeconds';

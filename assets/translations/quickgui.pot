@@ -7635,3 +7635,72 @@ msgstr ""
 
 msgid "Sort: recently modified"
 msgstr ""
+
+msgid "BIOS (legacy)"
+msgstr ""
+
+msgid "Cannot start the machine"
+msgstr ""
+
+msgid "Host memory reserve"
+msgstr ""
+
+msgid "Maximum running machines"
+msgstr ""
+
+msgid "Memory the host keeps free when a machine starts — the start is refused if it would not fit"
+msgstr ""
+
+msgid "No limit"
+msgstr ""
+
+msgid "Not enough memory available: {0} wants {1} and the host must keep {2} MiB in reserve. Available now: {3} MiB."
+msgstr ""
+
+msgid "Starts beyond this many simultaneous machines are refused — protects the host from overload"
+msgstr ""
+
+msgid "The host already runs {0} virtual machines (the configured maximum). Stop one first, or raise the limit in Settings."
+msgstr ""
+
+msgid "UEFI"
+msgstr ""
+
+msgid "CPUs"
+msgstr ""
+
+msgid "Choose table columns"
+msgstr ""
+
+msgid "Columns"
+msgstr ""
+
+msgid "Modified"
+msgstr ""
+
+msgid "Rotate disk encryption key"
+msgstr ""
+
+msgid "Rotate encryption key?"
+msgstr ""
+
+msgid "Rotate key"
+msgstr ""
+
+msgid "Sort by {0}"
+msgstr ""
+
+msgid "State"
+msgstr ""
+
+msgid "Table columns"
+msgstr ""
+
+msgid "Table view"
+msgstr ""
+
+msgid "The system disk of {0} is encrypted with a random key file. Rotation rewrites the whole disk under a fresh random key — it needs temporary free space, can take a long time, and the machine must stay stopped until it finishes."
+msgstr ""
+
+msgid "Warning"
+msgstr ""

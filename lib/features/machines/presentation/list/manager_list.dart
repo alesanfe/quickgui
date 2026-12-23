@@ -124,6 +124,11 @@ extension on _ManagerState {
         'all' => true,
         'favorite' => vmTags.contains('_favorite'),
         'new' => _newVmNames.contains(vm),
+        // QGUI-P0-011 firmware taxonomy: quickemu treats a missing
+        // boot key as EFI (the conf editor labels it exactly that),
+        // so absent means UEFI here rather than "unknown".
+        'uefi' => (_vmDetails[vm]?['boot'] ?? 'efi') != 'legacy',
+        'bios' => _vmDetails[vm]?['boot'] == 'legacy',
         _ => state == _statusFilter,
       };
       return text.contains(needle) &&
@@ -169,6 +174,9 @@ extension on _ManagerState {
             ? _gridColumnsFor(constraints.maxWidth)
             : 1;
         final entries = _buildEntries(headers, grouped, gridColumns);
+        if (_viewMode == 3) {
+          entries.insert(0, _VmWidgetEntry(_tableHeader()));
+        }
         return ListView.builder(
           padding: const EdgeInsets.all(16.0),
           itemCount: entries.length,
@@ -211,7 +219,7 @@ extension on _ManagerState {
         return;
       }
       for (final vm in vms) {
-        entries.add(_VmRowEntry(vm));
+        entries.add(_viewMode == 3 ? _VmTableRowEntry(vm) : _VmRowEntry(vm));
       }
     }
 
@@ -249,6 +257,7 @@ extension on _ManagerState {
     return switch (entry) {
       _VmWidgetEntry(:final child) => child,
       _VmRowEntry(:final vm) => _vmRowWidget(vm, buttonColor),
+      _VmTableRowEntry(:final vm) => _draggableVm(vm, _tableRow(vm)),
       _VmGridEntry(:final vms, :final padBottom) => Padding(
         padding: EdgeInsets.only(bottom: padBottom ? 8 : 0),
         child: Wrap(
@@ -480,6 +489,8 @@ extension on _ManagerState {
           ('stale', context.t('Warnings')),
           ('favorite', context.t('Favourites')),
           ('new', context.t('New')),
+          ('uefi', context.t('UEFI')),
+          ('bios', context.t('BIOS (legacy)')),
         ])
           FilterChip(
             label: Text(filter.$2),
@@ -611,6 +622,11 @@ final class _VmWidgetEntry extends _VmListEntry {
 
 final class _VmRowEntry extends _VmListEntry {
   const _VmRowEntry(this.vm);
+  final String vm;
+}
+
+final class _VmTableRowEntry extends _VmListEntry {
+  const _VmTableRowEntry(this.vm);
   final String vm;
 }
 
