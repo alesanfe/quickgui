@@ -12,6 +12,7 @@ import 'package:quickgui/infrastructure/quickemu/quickemu_process.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_response.dart';
 import 'package:quickgui/infrastructure/quickemu/structured_quickemu.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
+import 'package:quickgui/core/telemetry/legacy_telemetry.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/infrastructure/process/running_proc.dart';
@@ -83,7 +84,23 @@ class QuickemuBackend
     if (json.exitCode == 0) {
       final parsed = parseOsCatalogueJson('${json.stdout}');
       if (parsed != null) return parsed;
+      // exit 0 with an unreadable payload: the backend claims the
+      // structured contract but emitted garbage. Masking that with the
+      // CSV fallback would hide backend corruption — surface it as a
+      // typed contract failure instead (ADR-0001).
+      final stdout = '${json.stdout}';
+      throw AppFailure(
+        AppFailureKind.backendContract,
+        'MALFORMED_CATALOGUE_JSON',
+        'The backend returned a corrupt OS catalogue.',
+        technical:
+            'quickget --list-json exit=0 stdoutBytes=${stdout.length}',
+      );
     }
+    // Pre-envelope backend: the documented legacy fallback — recorded
+    // so the diagnostics screen surfaces the degradation instead of
+    // it happening silently.
+    LegacyTelemetry.record('list-json', 'exit-${json.exitCode}');
     final csv = await _process.quickget(['--list-csv']);
     return parseOsCatalogueCsv('${csv.stdout}');
   }
@@ -91,8 +108,8 @@ class QuickemuBackend
   @override
   Future<List<String>> listVirtualMachines() async {
     // Structured path (quickemu --list-vms --format json); the conf
-    // scan below is the resilience fallback when the backend cannot
-    // answer at all.
+    // scan below is the documented legacy fallback for backends that
+    // cannot answer at all — recorded in LegacyTelemetry when used.
     final r = await _process.quickemu([...listVmsArgs, ...formatJsonArgs]);
     if (r.exitCode == 0) {
       final response = _structured.resolve('list-vms', r);
@@ -106,6 +123,16 @@ class QuickemuBackend
               v,
         ];
       }
+      // The envelope parsed but the `vms` payload is missing or the
+      // wrong shape. Degrading to the conf scan is the deliberate
+      // resilience policy for malformed payload shapes — record it so
+      // the degradation is visible in diagnostics, never silent.
+      LegacyTelemetry.record(
+        'list-vms',
+        'bad-data-shape:${response.data.runtimeType}',
+      );
+    } else {
+      LegacyTelemetry.record('list-vms', 'exit-${r.exitCode}');
     }
     // The conf scan falls back to the process cwd only when no
     // working directory was injected (bootstrap-time probes).

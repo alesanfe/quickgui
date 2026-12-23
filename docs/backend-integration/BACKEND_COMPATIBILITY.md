@@ -65,9 +65,35 @@ When a structured call cannot be satisfied:
 
 1. Use a declared capability alternative (different flag/subcommand).
 2. Fall back to CSV/text parsing **only** where a documented fallback
-   exists (older backends pre-envelope).
+   exists (older backends pre-envelope) — see the exhaustive list below.
 3. Otherwise surface a typed `AppFailure` with an actionable message —
    never a raw process error.
+
+### Documented legacy fallbacks (exhaustive)
+
+Exactly two operations may degrade for pre-envelope backends, and only
+when the structured command **fails to execute** (non-zero exit, spawn
+failure). Every use is recorded in `LegacyTelemetry` and surfaced on
+the diagnostics screen:
+
+| Operation | Structured form | Legacy fallback |
+|-----------|-----------------|-----------------|
+| OS catalogue | `quickget --list-json` | `quickget --list-csv` |
+| VM inventory | `quickemu --list-vms --format json` | scan `*.conf` in the working directory |
+
+**Malformed output at the protocol level is never a fallback trigger.**
+When a structured command exits 0 but its output cannot be parsed at
+all — an unparseable envelope, or an unparseable `--list-json`
+document, which *is* the protocol surface — quickgui reports a typed
+`backendContract` failure (e.g. `MALFORMED_CATALOGUE_JSON`). Re-reading
+a corrupt backend through a secondary format would mask the corruption.
+
+**Malformed payload shapes inside a valid envelope degrade, but never
+silently.** A success envelope whose `data` carries a wrong-shaped or
+missing payload field (e.g. `vms` not being a list) triggers the
+deliberate resilience policy: skip the broken elements or degrade to
+the documented fallback — and the degradation is recorded in
+`LegacyTelemetry` so it is visible on the diagnostics screen.
 
 ## Host prerequisites (runtime, not contract)
 

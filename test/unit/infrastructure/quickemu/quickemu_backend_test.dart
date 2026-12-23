@@ -446,9 +446,37 @@ void main() {
     });
   }
 
-  test('catalogue falls back to CSV when JSON is corrupt', () async {
+  test('catalogue corrupt JSON with exit 0 is a contract failure', () async {
+    // A backend that answers --list-json successfully but emits garbage
+    // is violating the contract — silently re-reading it as CSV would
+    // mask the corruption (ADR-0001).
     final runner = FakeProcessRunner({
       'quickget --list-json': ProcessResult(0, 0, '{', ''),
+      'quickget --list-csv': ProcessResult(
+        0,
+        0,
+        'name,os\nUbuntu,ubuntu\n',
+        '',
+      ),
+    });
+    expect(
+      () => QuickemuBackend(runner).listOperatingSystems(),
+      throwsA(
+        isA<AppFailure>().having(
+          (f) => f.code,
+          'code',
+          'MALFORMED_CATALOGUE_JSON',
+        ),
+      ),
+    );
+    // The CSV fallback must NOT be attempted — the corrupt backend
+    // cannot be trusted to emit trustworthy CSV either.
+    expect(runner.calls, ['quickget --list-json']);
+  });
+
+  test('catalogue falls back to CSV when backend predates list-json', () async {
+    final runner = FakeProcessRunner({
+      'quickget --list-json': ProcessResult(0, 1, '', 'unknown flag'),
       'quickget --list-csv': ProcessResult(
         0,
         0,
