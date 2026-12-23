@@ -21,6 +21,16 @@ const String prefQuickemuApiEndpoint = 'quickemuApiEndpoint';
 const String prefVmTags = 'vmTags';
 const String prefVmCollections = 'vmCollections';
 const String prefCollapsedGroups = 'collapsedGroups';
+
+/// QGUI-P0-012: library sort key — one of the keys in
+/// `vmSortKeys` (domain/vm_sorting.dart). Persisted so the ordering
+/// survives detail navigation and restarts.
+const String prefVmSort = 'vmSort';
+
+/// QGUI-P0-017: serialized creation-wizard draft (JSON, schema in
+/// domain/wizard_draft.dart). Holds no secrets — resource sizes,
+/// catalogue codes and the profile id only.
+const String prefCreateWizardDraft = 'createWizardDraft';
 const String prefLiveThumbnails = 'liveThumbnails';
 const String prefUiFontScale = 'uiFontScale';
 const String prefRefreshIntervalSeconds = 'refreshIntervalSeconds';

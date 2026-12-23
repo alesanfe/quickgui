@@ -204,6 +204,7 @@ extension on _ManagerState {
     final Map<String, String> vmConfFiles = {};
     final Map<String, VmInfo> activeVms = {};
     final Map<String, String> vmStates = {};
+    final Map<String, DateTime> vmModified = {};
 
     // ACT-002: probe once per refresh — the canonical availability
     // check. When the backend is gone we skip every doomed spawn
@@ -294,6 +295,14 @@ extension on _ManagerState {
           final String name = path.basenameWithoutExtension(entity.path);
           currentVms.add(name);
           vmConfFiles[name] = entity.path;
+          // QGUI-P0-012: capture the conf mtime in the same pass so
+          // the `modified` sort never stats inside the comparator.
+          // A broken symlink / vanished file just means "no mtime".
+          try {
+            vmModified[name] = entity.statSync().modified;
+          } on FileSystemException {
+            vmModified.remove(name);
+          }
           var running = backendStates[name] == 'running';
           var state = backendStates[name] ?? 'stopped';
           // Per-VM fallback: absent from the registry (or no registry at
@@ -359,6 +368,13 @@ extension on _ManagerState {
       final tomlPath = path.join(confDir, toml);
       if (File(tomlPath).existsSync()) {
         vmConfFiles[name] = tomlPath;
+        // The effective document is the .toml now — its mtime is the
+        // meaningful one for the modified sort.
+        try {
+          vmModified[name] = File(tomlPath).statSync().modified;
+        } on FileSystemException {
+          vmModified.remove(name);
+        }
       }
     }
     currentVms.sort();
@@ -379,6 +395,9 @@ extension on _ManagerState {
       _currentVms = currentVms;
       _vmConfFiles = vmConfFiles;
       _activeVms = activeVms;
+      _vmModified
+        ..clear()
+        ..addAll(vmModified);
       // GUEST-04: scheduled guest commands — one tick per minute with
       // the freshly probed running set.
       final now = DateTime.now();

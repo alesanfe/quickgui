@@ -143,46 +143,77 @@ extension on _ManagerState {
       if (context.prefersCompactControls)
         PopupMenuButton<String>(
           icon: const Icon(Icons.sort),
-          tooltip: _vmSort == 'name'
-              ? context.t('Sort: by name')
-              : context.t('Sort: running first'),
-          onSelected: (v) => setState(() => _vmSort = v),
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'name',
-              child: Text(context.t('Sort by name')),
-            ),
-            PopupMenuItem(
-              value: 'running',
-              child: Text(context.t('Running first')),
-            ),
-          ],
+          tooltip: _vmSortLabel(),
+          onSelected: _selectVmSort,
+          itemBuilder: _vmSortMenuItems,
         )
       else
         PopupMenuButton<String>(
           tooltip: context.t('Sort machines'),
-          onSelected: (v) => setState(() => _vmSort = v),
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'name',
-              child: Text(context.t('Sort by name')),
-            ),
-            PopupMenuItem(
-              value: 'running',
-              child: Text(context.t('Running first')),
-            ),
-          ],
+          onSelected: _selectVmSort,
+          itemBuilder: _vmSortMenuItems,
           child: TextButton.icon(
             onPressed: null,
             icon: const Icon(Icons.sort, size: 18),
-            label: Text(
-              _vmSort == 'name'
-                  ? context.t('Sort: name')
-                  : context.t('Sort: running first'),
-            ),
+            label: Text(_vmSortLabel()),
           ),
         ),
     ];
+  }
+
+  /// QGUI-P0-012: human label for the active sort key — drives both
+  /// the menu tooltip and the wide-mode button text.
+  String _vmSortLabel() => switch (_vmSort) {
+    'running' => context.t('Sort: running first'),
+    'os' => context.t('Sort: by OS'),
+    'ram' => context.t('Sort: by RAM'),
+    'cpu' => context.t('Sort: by CPU cores'),
+    'disk' => context.t('Sort: by disk size'),
+    'modified' => context.t('Sort: recently modified'),
+    _ => context.t('Sort: by name'),
+  };
+
+  List<PopupMenuEntry<String>> _vmSortMenuItems(BuildContext context) => [
+    for (final key in vmSortKeys)
+      PopupMenuItem(value: key, child: Text(_vmSortItemLabel(key))),
+  ];
+
+  String _vmSortItemLabel(String key) => switch (key) {
+    'running' => context.t('Running first'),
+    'os' => context.t('Sort by OS'),
+    'ram' => context.t('Sort by RAM'),
+    'cpu' => context.t('Sort by CPU cores'),
+    'disk' => context.t('Sort by disk size'),
+    'modified' => context.t('Recently modified'),
+    _ => context.t('Sort by name'),
+  };
+
+  void _selectVmSort(String key) {
+    if (!vmSortKeys.contains(key)) return;
+    setState(() => _vmSort = key);
+    unawaited(
+      _prefs
+          .set(prefVmSort, key)
+          // Best-effort persist — a prefs write failure must not
+          // escape the menu callback.
+          .catchError((_) {}),
+    );
+  }
+
+  /// QGUI-P0-012: the sort survives detail navigation and restarts.
+  /// An unknown stored key degrades to name order rather than
+  /// resurrecting a retired sort mode.
+  Future<void> _loadVmSort() async {
+    final String? stored;
+    try {
+      stored = await _prefs.getAs<String>(prefVmSort);
+    } catch (_) {
+      return; // prefs read failed — keep the default
+    }
+    if (!mounted) return;
+    final key = stored;
+    if (key == null || !vmSortKeys.contains(key)) return;
+    setState(() => _vmSort = key);
   }
 
   /// Overflow-menu dispatcher for the library-management actions

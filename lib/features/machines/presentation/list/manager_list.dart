@@ -140,13 +140,16 @@ extension on _ManagerState {
         ),
       );
     }
-    if (_vmSort == 'running') {
-      filteredVms.sort(
-        (a, b) => (_activeVms.containsKey(b) ? 1 : 0).compareTo(
-          _activeVms.containsKey(a) ? 1 : 0,
-        ),
-      );
-    }
+    // QGUI-P0-012: every sort key falls back to a name comparison on
+    // ties (deterministic despite List.sort instability) and machines
+    // missing the sorted value go last inside their group.
+    sortVmNames(
+      filteredVms,
+      _vmSort,
+      isRunning: (vm) => _activeVms.containsKey(vm),
+      confOf: (vm) => _vmDetails[vm] ?? const {},
+      modifiedOf: (vm) => _vmModified[vm],
+    );
 
     // QG-032 — when any visible VM carries a `group:name` tag, section
     // the list by collection (collapsible, state kept per name);

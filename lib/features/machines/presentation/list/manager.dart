@@ -73,6 +73,7 @@ import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/features/machines/domain/vminfo.dart';
 import 'package:quickgui/features/machines/domain/vm_lock.dart';
 import 'package:quickgui/features/machines/domain/vm_grouping.dart';
+import 'package:quickgui/features/machines/domain/vm_sorting.dart';
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_config_editor.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_details_pane.dart';
@@ -210,6 +211,9 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   // Conf values for the details pane, cached in _getVms so no file IO
   // happens inside build().
   final Map<String, Map<String, String?>> _vmDetails = {};
+  // QGUI-P0-012: conf-file mtimes captured during the same scan —
+  // the `modified` sort key reads them without extra stat calls.
+  final Map<String, DateTime> _vmModified = {};
   static const _detailKeys = [
     'guest_os',
     'ram',
@@ -240,6 +244,7 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     unawaited(_loadCollapsedGroups());
+    unawaited(_loadVmSort());
     final initial = widget.initialStatus;
     if (initial != null &&
         const {
