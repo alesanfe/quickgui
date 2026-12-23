@@ -149,15 +149,25 @@ void main() {
     await tester.pump();
 
     // recDir.create + writeAsBytes are real IO — drain, then assert
-    // synchronously (no dart:io awaits inside the fake zone).
-    for (var i = 0; i < 10; i++) {
+    // synchronously (no dart:io awaits inside the fake zone). The
+    // encode time is load-dependent, so drain until the artifact
+    // lands instead of a fixed number of rounds: under full-suite
+    // load ten rounds need not be enough, and when the encoder is
+    // fast the extra budget is never spent.
+    final vmRecordings = Directory(p.join(pool.path, 'x', 'recordings'));
+    for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump(const Duration(milliseconds: 40));
+      if (vmRecordings.existsSync() &&
+          vmRecordings.listSync().whereType<File>().any(
+            (f) => f.path.endsWith('.gif'),
+          )) {
+        break;
+      }
     }
 
-    final vmRecordings = Directory(p.join(pool.path, 'x', 'recordings'));
     expect(
       vmRecordings.existsSync(),
       isTrue,
@@ -247,14 +257,22 @@ void main() {
     expect(find.textContaining('VM folder'), findsOneWidget);
     await tester.tap(find.textContaining('VM folder'));
     await tester.pump();
-    for (var i = 0; i < 10; i++) {
+    // Same load-dependent encode drain as the sibling scenario: poll
+    // for the artifact instead of spending a fixed number of rounds.
+    final vmRecordings = Directory(p.join(pool.path, 'x', 'recordings'));
+    for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump(const Duration(milliseconds: 40));
+      if (vmRecordings.existsSync() &&
+          vmRecordings.listSync().whereType<File>().any(
+            (f) => f.path.endsWith('.gif'),
+          )) {
+        break;
+      }
     }
 
-    final vmRecordings = Directory(p.join(pool.path, 'x', 'recordings'));
     final gifs = vmRecordings
         .listSync()
         .whereType<File>()

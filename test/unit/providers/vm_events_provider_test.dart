@@ -76,6 +76,22 @@ void main() {
     return {for (final e in decoded.entries) '${e.key}': e.value as int};
   }
 
+  /// Cursor flushes are fire-and-forget in the provider: poll the
+  /// observable end state instead of sleeping a fixed beat. Under
+  /// full-suite load a 200 ms sleep is not a synchronization
+  /// guarantee (the flush future may not even have started), and when
+  /// the flush lands quickly the fixed beat only wastes time.
+  Future<void> waitForCursor(String path, int seq) async {
+    final sw = Stopwatch()..start();
+    while (sw.elapsed < const Duration(seconds: 5)) {
+      if ((storedCursors()[path] ?? -1) >= seq) return;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    fail(
+      'cursor for $path never reached $seq — stored: ${storedCursors()[path]}',
+    );
+  }
+
   test('a persisted cursor suppresses journal history', () async {
     // The consumer already surfaced seqs 1-3 last session — a restart
     // must not replay them as fresh notifications.
@@ -113,8 +129,7 @@ void main() {
       flush: true,
     );
     expect(await collect(c, 500), [2]);
-    // Cursor flush is fire-and-forget — give it a beat, then check.
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await waitForCursor(journal.path, 2);
     expect(storedCursors()[journal.path], 2);
   });
 
@@ -128,7 +143,7 @@ void main() {
       flush: true,
     );
     expect(await collect(c1, 500), [2]);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await waitForCursor(journal.path, 2);
     c1.dispose();
 
     // "Restart": new container, same prefs — only seqs above the
