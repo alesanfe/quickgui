@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/features/machines/application/start_queue.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/presentation/list/manager.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
@@ -159,6 +161,68 @@ void main() {
       await tapStart(tester);
       expect(find.text('Cannot start the machine'), findsNothing);
       expect(startReachedBackend(), isTrue);
+    });
+
+    testWidgets('a refused start can wait in the queue', (tester) async {
+      // Cap saturated — the dialog must offer the wait, and choosing
+      // it enqueues a positioned operation instead of failing.
+      for (var i = 1; i <= 4; i++) {
+        writeConf('busy-$i');
+        backend.vms.add('busy-$i');
+        backend.states['busy-$i'] = {'state': 'running'};
+      }
+      // The queue processor reads the backend inventory, which is
+      // independent of the scan fixtures — keep it consistent so the
+      // machine exists but the cap stays saturated.
+      backend.inventoryResult = VmInventory({
+        for (var i = 1; i <= 4; i++)
+          'busy-$i': {'vm': 'busy-$i', 'state': 'running', 'ram': '4G'},
+        'linux-test': {'vm': 'linux-test', 'state': 'stopped', 'ram': '4G'},
+      });
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsOneWidget);
+      expect(find.text('Wait in queue'), findsOneWidget);
+
+      await tester.tap(find.text('Wait in queue'));
+      // Bounded pumps, not pumpAndSettle: the queue's tick timer is a
+      // periodic that never lets the frame tree settle while entries
+      // wait — the snackbar is up long before the first tick anyway.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.textContaining('will start automatically when there is room'),
+        findsOneWidget,
+      );
+      // The cap is still saturated: queued, not launched.
+      expect(startReachedBackend(), isFalse);
+      // Leave the queue empty so the periodic tick cancels itself
+      // instead of outliving the test.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(Manager)),
+      );
+      for (final entry in container.read(startQueueProvider)) {
+        container.read(startQueueProvider.notifier).dequeue(entry.opId);
+      }
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('cancelling the refusal enqueues nothing', (tester) async {
+      for (var i = 1; i <= 4; i++) {
+        writeConf('busy-$i');
+        backend.vms.add('busy-$i');
+        backend.states['busy-$i'] = {'state': 'running'};
+      }
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('will start automatically when there is room'),
+        findsNothing,
+      );
+      expect(startReachedBackend(), isFalse);
     });
   });
 }

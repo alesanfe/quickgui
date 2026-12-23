@@ -5,6 +5,30 @@
 // ignore_for_file: invalid_use_of_protected_member
 part of 'manager.dart';
 
+/// Decodes a JSON object of name → ISO-8601 timestamp. Corrupt or
+/// partially corrupt data keeps the valid entries — timestamps are
+/// hints for ordering, never worth losing the whole map over.
+Map<String, DateTime> decodeTsMap(String? raw) {
+  final out = <String, DateTime>{};
+  if (raw == null || raw.isEmpty) return out;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return out;
+    for (final entry in decoded.entries) {
+      final ts = DateTime.tryParse('${entry.value}');
+      if (ts != null) out['${entry.key}'] = ts;
+    }
+  } catch (_) {
+    /* corrupt pref → empty map, backfill logic takes over */
+  }
+  return out;
+}
+
+/// Inverse of [decodeTsMap] — keys are vm names, values ISO-8601 UTC.
+String encodeTsMap(Map<String, DateTime> map) => jsonEncode({
+  for (final entry in map.entries) entry.key: entry.value.toIso8601String(),
+});
+
 extension on _ManagerState {
   /// ONB-01: show the guided checklist once — only when the library
   /// is actually empty, so real installs and tests with VMs skip it.
@@ -205,6 +229,9 @@ extension on _ManagerState {
     final Map<String, VmInfo> activeVms = {};
     final Map<String, String> vmStates = {};
     final Map<String, DateTime> vmModified = {};
+    final Map<String, BootEvidenceSummary> vmEvidence = {};
+    final Map<String, DateTime> vmCreated = {};
+    final Map<String, DateTime> vmLastUsed = {};
 
     // ACT-002: probe once per refresh — the canonical availability
     // check. When the backend is gone we skip every doomed spawn
@@ -378,6 +405,88 @@ extension on _ManagerState {
       }
     }
     currentVms.sort();
+    // QGUI-P0-011/012: one evidence pass over the full inventory —
+    // covers the conf-scan machines and the backend-registry fallback
+    // alike. Everything here is evidence, not configuration: corrupt
+    // or unreadable files degrade to "no data" rather than breaking
+    // the refresh.
+    final prefs0 = ref.read(preferencesRepositoryProvider);
+    Map<String, DateTime> firstSeen = {};
+    Map<String, DateTime> lastBoot = {};
+    try {
+      final fsRaw = await prefs0.getAs<String>(prefVmFirstSeen);
+      final lbRaw = await prefs0.getAs<String>(prefVmLastBoot);
+      firstSeen = decodeTsMap(fsRaw);
+      lastBoot = decodeTsMap(lbRaw);
+    } catch (_) {
+      /* prefs unreadable — treat every timestamp as unknown */
+    }
+    var firstSeenDirty = false;
+    for (final name in currentVms) {
+      final confDir = path.dirname(vmConfFiles[name] ?? '');
+      final vmDir = path.join(confDir, name);
+      // Boot evidence: newest of the catalog probe and the user-run
+      // verification boot.
+      VomProbeReport? probeReport;
+      DateTime? probeAt;
+      try {
+        final probeFile = File(path.join(vmDir, '.vom-probe.json'));
+        if (probeFile.existsSync()) {
+          final decoded = jsonDecode(probeFile.readAsStringSync());
+          if (decoded is Map<String, dynamic>) {
+            probeReport = vomProbeReportFromMap(decoded);
+          }
+          probeAt = probeFile.statSync().modified;
+        }
+      } catch (_) {
+        probeReport = null;
+      }
+      final verdict = BootVerificationRunner.readStableVerdict(vmDir);
+      DateTime? verdictAt;
+      if (verdict != null) {
+        try {
+          verdictAt = File(BootVerificationRunner.stableVerdictPath(vmDir))
+              .statSync()
+              .modified;
+        } on FileSystemException {
+          verdictAt = null;
+        }
+      }
+      final evidence = mergeBootEvidence(
+        probe: probeReport,
+        probeTestedAt: probeAt,
+        verification: verdict,
+        verificationTestedAt: verdictAt,
+      );
+      if (evidence != null) vmEvidence[name] = evidence;
+      // created: first-seen pref, backfilled with the conf mtime the
+      // scan already captured so pre-existing machines order sensibly
+      // instead of sharing the instant of this upgrade.
+      if (!firstSeen.containsKey(name)) {
+        firstSeen[name] = vmModified[name] ?? clock.now();
+        firstSeenDirty = true;
+      }
+      final seen = firstSeen[name];
+      if (seen != null) vmCreated[name] = seen;
+      // lastused: quickgui-recorded boots win; the serial log mtime
+      // covers machines booted outside the app (absent for never-
+      // booted machines, which then sort last — honest).
+      DateTime? used = lastBoot[name];
+      try {
+        final logFile = File(path.join(vmDir, 'serial.log'));
+        if (logFile.existsSync()) {
+          final logAt = logFile.statSync().modified;
+          if (used == null || logAt.isAfter(used)) used = logAt;
+        }
+      } on FileSystemException {
+        /* no serial log — keep the pref-only answer */
+      }
+      if (used != null) vmLastUsed[name] = used;
+    }
+    if (firstSeenDirty) {
+      unawaited(prefs0.set(prefVmFirstSeen, encodeTsMap(firstSeen)));
+    }
+
     // SEC-04: refresh the app-level lock set alongside the inventory so
     // the menu shows lock/unlock correctly.
     final prefs = ref.read(preferencesRepositoryProvider);
@@ -398,6 +507,15 @@ extension on _ManagerState {
       _vmModified
         ..clear()
         ..addAll(vmModified);
+      _vmBootEvidence
+        ..clear()
+        ..addAll(vmEvidence);
+      _vmCreated
+        ..clear()
+        ..addAll(vmCreated);
+      _vmLastUsed
+        ..clear()
+        ..addAll(vmLastUsed);
       // GUEST-04: scheduled guest commands — one tick per minute with
       // the freshly probed running set.
       final now = DateTime.now();

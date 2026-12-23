@@ -115,13 +115,41 @@ class OperationTile extends ConsumerWidget {
             ],
           ),
         ),
-        trailing: op.onCancel != null && !op.isTerminal
-            ? LabeledIconButton(
-                icon: Icons.cancel_outlined,
-                label: context.t('Cancel'),
-                onPressed: () => ref.read(activityProvider.notifier).cancel(op),
-              )
-            : null,
+        trailing: op.isTerminal
+            ? null
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // QGUI-P0-021: a queued start can be reprioritised
+                  // in place — the queue order is the admission
+                  // order, and moving is the user's explicit override
+                  // of strict FIFO.
+                  if (op.state is OperationQueued &&
+                      ref
+                          .watch(startQueueProvider)
+                          .any((e) => e.opId == op.id)) ...[
+                    IconButton(
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      tooltip: context.t('Move earlier in the queue'),
+                      onPressed: () =>
+                          ref.read(startQueueProvider.notifier).move(op.id, -1),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.arrow_downward, size: 18),
+                      tooltip: context.t('Move later in the queue'),
+                      onPressed: () =>
+                          ref.read(startQueueProvider.notifier).move(op.id, 1),
+                    ),
+                  ],
+                  if (op.onCancel != null)
+                    LabeledIconButton(
+                      icon: Icons.cancel_outlined,
+                      label: context.t('Cancel'),
+                      onPressed: () =>
+                          ref.read(activityProvider.notifier).cancel(op),
+                    ),
+                ],
+              ),
       ),
     );
   }

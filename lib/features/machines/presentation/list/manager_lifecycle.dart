@@ -59,6 +59,19 @@ extension on _ManagerState {
     };
   }
 
+  /// Display override for the launch: the conf `display` key wins,
+  /// the SPICE toggle is the fallback, `none` means no override at
+  /// all (quickemu's own default applies).
+  String? _resolvedDisplay(String currentVm) {
+    final confDisplay = ref
+        .read(vmConfigStoreProvider)
+        .read(_vmConfFiles[currentVm] ?? '$currentVm.conf', 'display');
+    if (confDisplay != null && confDisplay.isNotEmpty) {
+      return confDisplay == 'none' ? null : confDisplay;
+    }
+    return _spicy ? 'spice' : null;
+  }
+
   Future<void> _startVm(String currentVm) async {
     if (!await _revalidateVm(currentVm, stateSensitive: true) || !mounted) {
       return;
@@ -66,36 +79,55 @@ extension on _ManagerState {
     final gateBlock = await _startGateBlockReason(currentVm);
     if (!mounted) return;
     if (gateBlock != null) {
-      await showMessageDialog(
-        context,
-        title: context.t('Cannot start the machine'),
-        message: gateBlock,
+      // QGUI-P0-021: a refused start is not the end — the user may
+      // wait in the start queue, where the request launches itself
+      // once admission control has room. The wait is a visible,
+      // positioned, cancellable operation — never an error.
+      final wait = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(dialogContext.t('Cannot start the machine')),
+          content: Text(gateBlock),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(dialogContext.t('Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(dialogContext.t('Wait in queue')),
+            ),
+          ],
+        ),
       );
+      if (!mounted) return;
+      if (wait == true) {
+        ref
+            .read(startQueueProvider.notifier)
+            .enqueue(
+              vmName: currentVm,
+              confStem: _vmConfStem(currentVm),
+              display: _resolvedDisplay(currentVm),
+            );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.t(
+                '{0} will start automatically when there is room. Follow it in the activity centre.',
+                args: [currentVm],
+              ),
+            ),
+          ),
+        );
+      }
       return;
     }
     final Map<String, VmInfo> activeVms = _activeVms;
-    final List<String> command = ['quickemu', '--vm', '$currentVm.conf'];
-    // Respect a display= setting in the .conf; fall back
-    // to the SPICE toggle.
-    final confDisplay = ref
-        .read(vmConfigStoreProvider)
-        .read(_vmConfFiles[currentVm] ?? '$currentVm.conf', 'display');
-    if (confDisplay != null && confDisplay.isNotEmpty) {
-      if (confDisplay != 'none') {
-        command.addAll(['--display', confDisplay]);
-      }
-    } else if (_spicy) {
-      command.addAll(['--display', 'spice']);
-    }
+    final display = _resolvedDisplay(currentVm);
     final startResult = await _runVmOpRaw(
       OperationKind.start,
       currentVm,
-      () => StartVm(_backend)(
-        _vmConfStem(currentVm),
-        display: command.contains('--display')
-            ? command[command.indexOf('--display') + 1]
-            : null,
-      ),
+      () => StartVm(_backend)(_vmConfStem(currentVm), display: display),
     );
     if (!mounted || startResult == null) return;
     if (startResult is Err) {
@@ -111,6 +143,21 @@ extension on _ManagerState {
       _activeVms = activeVms;
       _vmStates[currentVm] = 'running';
     });
+    unawaited(_recordLastBoot(currentVm));
+  }
+
+  /// QGUI-P0-012: stamps the machine's last-boot instant for the
+  /// `lastused` sort key. Merges into the existing map — a failed
+  /// write loses nothing but ordering precision.
+  Future<void> _recordLastBoot(String vm) async {
+    try {
+      final prefs = ref.read(preferencesRepositoryProvider);
+      final map = decodeTsMap(await prefs.getAs<String>(prefVmLastBoot));
+      map[vm] = clock.now();
+      await prefs.set(prefVmLastBoot, encodeTsMap(map));
+    } catch (_) {
+      /* ordering metadata, never worth surfacing */
+    }
   }
 
   /// Card quick-action (QG-031): pause a running VM or resume a

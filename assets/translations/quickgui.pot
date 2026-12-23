@@ -7770,3 +7770,36 @@ msgstr ""
 
 msgid "{0} minutes"
 msgstr ""
+
+msgid "Boot verified"
+msgstr ""
+
+msgid "Firmware-only boot"
+msgstr ""
+
+msgid "Move earlier in the queue"
+msgstr ""
+
+msgid "Move later in the queue"
+msgstr ""
+
+msgid "Never boot-tested"
+msgstr ""
+
+msgid "Recently added"
+msgstr ""
+
+msgid "Recently boot-tested"
+msgstr ""
+
+msgid "Recently used"
+msgstr ""
+
+msgid "Stale boot verdict"
+msgstr ""
+
+msgid "Wait in queue"
+msgstr ""
+
+msgid "{0} will start automatically when there is room. Follow it in the activity centre."
+msgstr ""

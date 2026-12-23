@@ -194,6 +194,9 @@ extension on _ManagerState {
     'cpu' => context.t('Sort by CPU cores'),
     'disk' => context.t('Sort by disk size'),
     'modified' => context.t('Recently modified'),
+    'created' => context.t('Recently added'),
+    'lastused' => context.t('Recently used'),
+    'verified' => context.t('Recently boot-tested'),
     _ => context.t('Sort by name'),
   };
 

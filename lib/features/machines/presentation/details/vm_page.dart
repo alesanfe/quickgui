@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/application/conf_sync.dart';
 import 'package:quickgui/features/machines/application/start_gate_check.dart';
+import 'package:quickgui/features/machines/application/start_queue.dart';
 import 'package:quickgui/features/machines/domain/vm_start_gate.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/features/machines/application/structured_action.dart';

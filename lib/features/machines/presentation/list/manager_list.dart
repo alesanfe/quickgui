@@ -129,6 +129,16 @@ extension on _ManagerState {
         // so absent means UEFI here rather than "unknown".
         'uefi' => (_vmDetails[vm]?['boot'] ?? 'efi') != 'legacy',
         'bios' => _vmDetails[vm]?['boot'] == 'legacy',
+        // QGUI-P0-011 boot-verdict taxonomy: the newest evidence wins
+        // (catalog probe or user verification boot); a machine whose
+        // conf changed after the test carries a *stale* verdict —
+        // bootable then is not proof of bootable now.
+        'bootok' =>
+          _vmBootEvidence[vm]?.verdict == BootEvidenceVerdict.verified,
+        'bootnone' => !_vmBootEvidence.containsKey(vm),
+        'bootfw' =>
+          _vmBootEvidence[vm]?.verdict == BootEvidenceVerdict.firmwareOnly,
+        'bootstale' => _vmBootEvidence[vm]?.isStale(_vmModified[vm]) ?? false,
         _ => state == _statusFilter,
       };
       return text.contains(needle) &&
@@ -154,6 +164,9 @@ extension on _ManagerState {
       isRunning: (vm) => _activeVms.containsKey(vm),
       confOf: (vm) => _vmDetails[vm] ?? const {},
       modifiedOf: (vm) => _vmModified[vm],
+      createdOf: (vm) => _vmCreated[vm],
+      lastUsedOf: (vm) => _vmLastUsed[vm],
+      verifiedOf: (vm) => _vmBootEvidence[vm]?.testedAt,
     );
 
     // QG-032 — when any visible VM carries a `group:name` tag, section
@@ -491,6 +504,10 @@ extension on _ManagerState {
           ('new', context.t('New')),
           ('uefi', context.t('UEFI')),
           ('bios', context.t('BIOS (legacy)')),
+          ('bootok', context.t('Boot verified')),
+          ('bootnone', context.t('Never boot-tested')),
+          ('bootfw', context.t('Firmware-only boot')),
+          ('bootstale', context.t('Stale boot verdict')),
         ])
           FilterChip(
             label: Text(filter.$2),

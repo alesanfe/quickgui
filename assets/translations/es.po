@@ -7766,3 +7766,36 @@ msgstr "Verificación cancelada — no se registró veredicto"
 
 msgid "{0} minutes"
 msgstr "{0} minutos"
+
+msgid "Boot verified"
+msgstr "Arranque verificado"
+
+msgid "Firmware-only boot"
+msgstr "Arranque solo hasta firmware"
+
+msgid "Move earlier in the queue"
+msgstr "Adelantar en la cola"
+
+msgid "Move later in the queue"
+msgstr "Atrasar en la cola"
+
+msgid "Never boot-tested"
+msgstr "Sin prueba de arranque"
+
+msgid "Recently added"
+msgstr "Añadidas recientemente"
+
+msgid "Recently boot-tested"
+msgstr "Probadas recientemente"
+
+msgid "Recently used"
+msgstr "Usadas recientemente"
+
+msgid "Stale boot verdict"
+msgstr "Veredicto de arranque obsoleto"
+
+msgid "Wait in queue"
+msgstr "Esperar en cola"
+
+msgid "{0} will start automatically when there is room. Follow it in the activity centre."
+msgstr "{0} se iniciará automáticamente cuando haya sitio. Sígalo en el centro de actividad."

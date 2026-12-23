@@ -7766,3 +7766,36 @@ msgstr "Verification cancelled — no verdict recorded"
 
 msgid "{0} minutes"
 msgstr "{0} minutes"
+
+msgid "Boot verified"
+msgstr "Boot verified"
+
+msgid "Firmware-only boot"
+msgstr "Firmware-only boot"
+
+msgid "Move earlier in the queue"
+msgstr "Move earlier in the queue"
+
+msgid "Move later in the queue"
+msgstr "Move later in the queue"
+
+msgid "Never boot-tested"
+msgstr "Never boot-tested"
+
+msgid "Recently added"
+msgstr "Recently added"
+
+msgid "Recently boot-tested"
+msgstr "Recently boot-tested"
+
+msgid "Recently used"
+msgstr "Recently used"
+
+msgid "Stale boot verdict"
+msgstr "Stale boot verdict"
+
+msgid "Wait in queue"
+msgstr "Wait in queue"
+
+msgid "{0} will start automatically when there is room. Follow it in the activity centre."
+msgstr "{0} will start automatically when there is room. Follow it in the activity centre."

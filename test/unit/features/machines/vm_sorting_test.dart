@@ -49,6 +49,9 @@ void main() {
       bool Function(String)? isRunning,
       Map<String, String?> Function(String)? confOf,
       DateTime? Function(String)? modifiedOf,
+      DateTime? Function(String)? createdOf,
+      DateTime? Function(String)? lastUsedOf,
+      DateTime? Function(String)? verifiedOf,
     }) {
       final copy = List.of(vms);
       sortVmNames(
@@ -57,9 +60,45 @@ void main() {
         isRunning: isRunning ?? neverRunning,
         confOf: confOf ?? noConf,
         modifiedOf: modifiedOf ?? noMtime,
+        createdOf: createdOf,
+        lastUsedOf: lastUsedOf,
+        verifiedOf: verifiedOf,
       );
       return copy;
     }
+
+    DateTime? Function(String) ts(Map<String, DateTime> map) =>
+        (vm) => map[vm];
+    final t1 = DateTime.utc(2024, 1, 1);
+    final t2 = DateTime.utc(2024, 6, 1);
+    final t3 = DateTime.utc(2024, 12, 1);
+
+    test('created sorts newest-first with unknowns last', () {
+      final result = sorted(
+        ['old', 'newest', 'unknown', 'mid'],
+        'created',
+        createdOf: ts({'old': t1, 'mid': t2, 'newest': t3}),
+      );
+      expect(result, ['newest', 'mid', 'old', 'unknown']);
+    });
+
+    test('lastused sorts newest-first and falls back to name on ties', () {
+      final result = sorted(
+        ['beta', 'alpha', 'never'],
+        'lastused',
+        lastUsedOf: ts({'beta': t2, 'alpha': t2}),
+      );
+      expect(result, ['alpha', 'beta', 'never']);
+    });
+
+    test('verified sorts by test instant with untested last', () {
+      final result = sorted(
+        ['untested', 'recent', 'old'],
+        'verified',
+        verifiedOf: ts({'recent': t3, 'old': t1}),
+      );
+      expect(result, ['recent', 'old', 'untested']);
+    });
 
     test('name sort is case-insensitive and explicit', () {
       expect(sorted(['beta', 'Alpha', 'gamma'], 'name'), [

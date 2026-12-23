@@ -74,6 +74,10 @@ import 'package:quickgui/features/machines/domain/vminfo.dart';
 import 'package:quickgui/features/machines/domain/vm_lock.dart';
 import 'package:quickgui/features/machines/domain/vm_grouping.dart';
 import 'package:quickgui/features/machines/domain/vm_sorting.dart';
+import 'package:quickgui/features/machines/domain/boot_evidence.dart';
+import 'package:quickgui/features/machines/domain/vom_probe.dart';
+import 'package:quickgui/features/machines/application/boot_verification_runner.dart';
+import 'package:quickgui/features/machines/application/start_queue.dart';
 import 'package:quickgui/features/machines/domain/vm_start_gate.dart';
 import 'package:quickgui/features/machines/domain/vm_profile.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_config_editor.dart';
@@ -221,6 +225,20 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
   // QGUI-P0-012: conf-file mtimes captured during the same scan —
   // the `modified` sort key reads them without extra stat calls.
   final Map<String, DateTime> _vmModified = {};
+
+  /// QGUI-P0-011/P0-012: newest boot evidence per machine (catalog
+  /// probe or user verification boot, whichever is newer) — feeds the
+  /// boot-verdict filters and the `verified` sort key. Absent key =
+  /// never tested.
+  final Map<String, BootEvidenceSummary> _vmBootEvidence = {};
+
+  /// First-seen instant per machine (prefs-backed, conf-mtime
+  /// backfill) — the `created` sort key.
+  final Map<String, DateTime> _vmCreated = {};
+
+  /// Last-boot instant per machine: quickgui-recorded boots win, the
+  /// serial log mtime covers machines booted outside the app.
+  final Map<String, DateTime> _vmLastUsed = {};
   static const _detailKeys = [
     'guest_os',
     'ram',

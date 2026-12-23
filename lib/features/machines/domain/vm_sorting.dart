@@ -20,6 +20,9 @@ const vmSortKeys = <String>[
   'cpu',
   'disk',
   'modified',
+  'created',
+  'lastused',
+  'verified',
 ];
 
 /// Parses a quickemu size value (`ram="4G"`, `disk_size="64G"`,
@@ -72,7 +75,14 @@ void sortVmNames(
   required bool Function(String vm) isRunning,
   required Map<String, String?> Function(String vm) confOf,
   required DateTime? Function(String vm) modifiedOf,
+  DateTime? Function(String vm)? createdOf,
+  DateTime? Function(String vm)? lastUsedOf,
+  DateTime? Function(String vm)? verifiedOf,
 }) {
+  DateTime? never(String vm) => null;
+  final created = createdOf ?? never;
+  final lastUsed = lastUsedOf ?? never;
+  final verified = verifiedOf ?? never;
   int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
   int primary(String a, String b) => switch (key) {
     'running' => (isRunning(b) ? 1 : 0) - (isRunning(a) ? 1 : 0),
@@ -92,6 +102,9 @@ void sortVmNames(
       parseSizeMb(confOf(b)['disk_size']),
     ),
     'modified' => _modifiedCompare(modifiedOf(a), modifiedOf(b)),
+    'created' => _modifiedCompare(created(a), created(b)),
+    'lastused' => _modifiedCompare(lastUsed(a), lastUsed(b)),
+    'verified' => _modifiedCompare(verified(a), verified(b)),
     _ => 0,
   };
   vms.sort((a, b) {

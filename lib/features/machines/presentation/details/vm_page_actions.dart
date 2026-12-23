@@ -29,19 +29,53 @@ extension on _VmPageState {
       await _run([]);
       return;
     }
-    await showMessageDialog(
-      context,
-      title: context.t('Cannot start the machine'),
-      message: switch (decision.reason) {
-        StartBlockReason.cap => context.t(
-          'The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings.',
-        ),
-        StartBlockReason.memory => context.t(
-          'Not enough memory available on the host for this machine and the configured reserve.',
-        ),
-        null => '',
-      },
+    // QGUI-P0-021: same contract as the library — the refusal can
+    // become a visible, positioned, cancellable wait in the start
+    // queue instead of a dead end.
+    final wait = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.t('Cannot start the machine')),
+        content: Text(switch (decision.reason) {
+          StartBlockReason.cap => dialogContext.t(
+            'The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings.',
+          ),
+          StartBlockReason.memory => dialogContext.t(
+            'Not enough memory available on the host for this machine and the configured reserve.',
+          ),
+          null => '',
+        }),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(dialogContext.t('Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(dialogContext.t('Wait in queue')),
+          ),
+        ],
+      ),
     );
+    if (!mounted) return;
+    if (wait == true) {
+      ref
+          .read(startQueueProvider.notifier)
+          .enqueue(
+            vmName: widget.vmName,
+            confStem: p.withoutExtension(_confPath),
+          );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.t(
+              '{0} will start automatically when there is room. Follow it in the activity centre.',
+              args: [widget.vmName],
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Widget _actions() {

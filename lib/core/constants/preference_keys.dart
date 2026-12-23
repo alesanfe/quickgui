@@ -27,6 +27,18 @@ const String prefCollapsedGroups = 'collapsedGroups';
 /// survives detail navigation and restarts.
 const String prefVmSort = 'vmSort';
 
+/// JSON map vmName → ISO-8601 timestamp of when the library scan first
+/// encountered the machine — the `created` sort key's data source.
+/// Backfilled with the conf mtime on first sight so pre-existing
+/// machines still order sensibly instead of all sharing one instant.
+const String prefVmFirstSeen = 'vmFirstSeen';
+
+/// JSON map vmName → ISO-8601 timestamp of the last boot quickgui
+/// initiated successfully — primary source for the `lastused` sort
+/// key, with the serial log mtime as backfill for machines booted
+/// outside the app.
+const String prefVmLastBoot = 'vmLastBoot';
+
 /// QGUI-P0-017: serialized creation-wizard draft (JSON, schema in
 /// domain/wizard_draft.dart). Holds no secrets — resource sizes,
 /// catalogue codes and the profile id only.
