@@ -133,9 +133,13 @@ mixin _BackendLaunchOps {
     if (!RegExp(r'^[a-zA-Z0-9_./-]+$').hasMatch(terminalEmulator)) {
       return Future.value(const ProcResult(1, '', 'invalid terminal emulator'));
     }
-    final safeUser = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$').hasMatch(user)
-        ? user
-        : '';
+    // An empty user means "no explicit login" (valid); a non-empty
+    // user that is not a plain login name must be rejected — silently
+    // dropping it would connect as a different account than asked.
+    if (user.isNotEmpty &&
+        !RegExp(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$').hasMatch(user)) {
+      return Future.value(const ProcResult(1, '', 'invalid ssh user'));
+    }
     if (!_validPort(sshPort)) {
       return Future.value(const ProcResult(1, '', 'invalid ssh port'));
     }
@@ -149,7 +153,7 @@ mixin _BackendLaunchOps {
       sshPort,
       if (identityFile != null && identityFile.isNotEmpty)
         '-i ${_shQ(identityFile)}',
-      if (safeUser.isEmpty) target else '$safeUser@$target',
+      if (user.isEmpty) target else '$user@$target',
     ];
     // Set the arguments to execute the ssh command in the default terminal.
     // Strip the extension as x-terminal-emulator may point to a .wrapper
@@ -225,9 +229,12 @@ mixin _BackendLaunchOps {
     if (identityFile != null && identityFile.startsWith('-')) {
       return Future.value(const ProcResult(1, '', 'invalid identity file'));
     }
-    final safeUser = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$').hasMatch(user)
-        ? user
-        : '';
+    // Same policy as connectSsh: empty means "no explicit login",
+    // a non-empty invalid login name is an error, not a silent drop.
+    if (user.isNotEmpty &&
+        !RegExp(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$').hasMatch(user)) {
+      return Future.value(const ProcResult(1, '', 'invalid ssh user'));
+    }
     final target = host ?? 'localhost';
     final hasPass = askpassScript != null && askpassScript.isNotEmpty;
     final env = hasPass
@@ -252,7 +259,7 @@ mixin _BackendLaunchOps {
         ],
         '-p',
         sshPort,
-        if (safeUser.isEmpty) target else '$safeUser@$target',
+        if (user.isEmpty) target else '$user@$target',
         'true',
       ], environment: env),
     );

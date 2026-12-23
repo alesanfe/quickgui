@@ -318,6 +318,31 @@ void main() {
     );
   }
 
+  // A non-empty user that is not a plain login name must be rejected,
+  // not silently dropped — connecting as a *different* account than the
+  // one typed is worse than failing. Empty stays valid ("no explicit
+  // login").
+  for (final badUser in ['evil;id', 'a|b', r'$(whoami)', '1root', 'a b']) {
+    test('connectSsh rejects user "$badUser" before the shell', () async {
+      final runner = FakeProcessRunner({});
+      final r = await QuickemuBackend(
+        runner,
+      ).connectSsh(terminalEmulator: 'xterm', user: badUser, sshPort: '22');
+      expect(r.exitCode, isNot(0));
+      expect(r.stderr, contains('invalid ssh user'));
+      expect(runner.calls, isEmpty, reason: 'user must never reach sh -c');
+    });
+  }
+
+  test('probeSsh rejects a hostile user before spawning', () async {
+    final runner = FakeProcessRunner({});
+    final r = await QuickemuBackend(
+      runner,
+    ).probeSsh(user: 'evil;id', sshPort: '22');
+    expect(r.exitCode, isNot(0));
+    expect(runner.calls, isEmpty);
+  });
+
   test('forgetSshHostKey rejects a non-numeric port', () async {
     final runner = FakeProcessRunner({});
     final r = await QuickemuBackend(runner).forgetSshHostKey('22 -F /etc/x');
