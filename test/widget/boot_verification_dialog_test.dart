@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/application/boot_verification_runner.dart';
-import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/presentation/details/boot_verification_dialog.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';

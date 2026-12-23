@@ -2,7 +2,6 @@
 // fakes — launch wiring, serial evidence, firmware override restore,
 // cancel semantics and the stable-verdict overwrite rule.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

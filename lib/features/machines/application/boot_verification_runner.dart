@@ -195,7 +195,7 @@ class BootVerificationRunner {
         if (confRestoreValue == null) {
           _configStore.delete(confPath, confRestoreKey!);
         } else {
-          _configStore.write(confPath, confRestoreKey!, confRestoreValue!);
+          _configStore.write(confPath, confRestoreKey!, confRestoreValue);
         }
       } catch (_) {
         /* best-effort restore — the evidence dir keeps the original */
