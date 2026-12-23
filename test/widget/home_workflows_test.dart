@@ -830,11 +830,20 @@ void main() {
         ),
       );
       await tester.tap(find.text('open'));
-      for (var i = 0; i < 6; i++) {
+      // State-based wait, not fixed iterations: the dialog loads the
+      // conf through real async IO, and under suite load six 80ms
+      // rounds are not a promise. Poll until the editor field shows
+      // the loaded conf (non-empty) with a generous ceiling.
+      var loaded = false;
+      for (var i = 0; i < 40 && !loaded; i++) {
         await flush(tester);
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 80)),
         );
+        final field = tester.widgetList<TextField>(find.byType(TextField));
+        loaded =
+            field.isNotEmpty &&
+            (field.first.controller?.text.isNotEmpty ?? false);
       }
       await flush(tester);
       // No edits yet — the preview button only appears while dirty.
