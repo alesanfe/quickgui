@@ -88,7 +88,3 @@ See `../release/artifact-support-matrix.md` → *Portable artifacts*.
 
 *If quickemu changes a stable surface, this doc and
 `capability_manifest.json` change in the same commit.*
-EOF
-MARKER
-</antml :parameter>
-PLACEHOLDER_NOT_USED
