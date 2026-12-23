@@ -10,10 +10,6 @@
 </div>
 
 
-<p align="center">
-  &nbsp;<a href="https://wimpysworld.io/discord" target="_blank"><img alt="Discord" src="https://img.shields.io/discord/712850672223125565?style=for-the-badge&logo=discord&logoColor=%23ffffff&label=Discord&labelColor=%234253e8&color=%23e4e2e2"></a>
-</p>
-
 ## Contents
 
 - [Introduction](#introduction)
@@ -27,113 +23,102 @@
 
 # Introduction
 
-Quickgui is a graphical user interface for the [Quickemu](https://github.com/quickemu-project/quickemu) virtual machine manager.
+Quickgui is a graphical user interface for the [Quickemu](https://github.com/alesanfe/quickemu) virtual machine manager.
 Quickgui enables you to create and manage virtual machines from a simple and elegant interface.
 Nearly 1000 operating systems supported including Windows, macOS, BSDs, and 100s of Linux distros. All with automated downloads and configuration.
+
+> **This repository is a ground-up rewrite (version 2.x) forked from
+> [quickemu-project/quickgui](https://github.com/quickemu-project/quickgui).**
+> It is designed to work with the Go implementation of Quickemu at
+> [alesanfe/quickemu](https://github.com/alesanfe/quickemu), which speaks the
+> versioned JSON contract this application requires. **The original Bash
+> quickemu from quickemu-project will not work** — it does not emit the v1
+> JSON envelope. See
+> [Backend compatibility](docs/backend-integration/BACKEND_COMPATIBILITY.md).
 
 # Features
 
 - Discover and download **nearly 1000 operating systems** powered by `quickget`
 - Create virtual machines with **sensible, hardware-optimised defaults** powered by `quickemu`
-- Start, stop and delete VMs from the **Manager** screen
-- Reconnect to a running guest with **SPICE** or open a shell with **SSH**
+- Start, stop, pause, snapshot, clone, back up and delete VMs from the **Machines** screen
+- Automated, hands-free provisioning workflows from the **Automation** screen
+- Reconnect to a running guest with **SPICE** or open a shell with **SSH** — credentials stay in the system keyring
 - Host/guest **port mapping display** for SPICE and SSH
-- Available for **Linux and macOS**, packaged as .deb, .rpm, AppImage, zip and Nix flake
+- Operation centre with typed errors, cancellation and retry for long-running tasks
+- Available for **Linux and macOS**
 
 # Installation
 
-Quickgui depends on Quickemu. Most package managers will automatically install Quickemu when you install Quickgui.
+## Requirements
 
-If you don't have Quickemu installed then go and follow the Quickemu installation steps for your operating system:
+### 1. The Quickemu backend (required)
 
-- [**Quickemu Installation**](https://github.com/quickemu-project/quickemu/wiki/01-Installation)
+Quickgui 2.x drives Quickemu through a versioned JSON contract
+(`--capabilities` + `--format json` envelopes). That contract is implemented
+by the Go rewrite of Quickemu — **the upstream Bash quickemu does not emit it
+and is not compatible with this application**.
 
-## Debian
-
-A .deb package is available for Debian on our [release page](https://github.com/quickemu-project/quickgui/releases).
-
-- Download the latest .deb package
-- Install it with `apt-get install ./quickgui-1.2.10+1-linux.deb`
-
-## Fedora
-
-A .rpm package is available for Fedora on our [release page](https://github.com/quickemu-project/quickgui/releases).
-
-## NixOS
-
-### Flake
-
-[![FlakeHub](https://img.shields.io/endpoint?url=https://flakehub.com/f/quickemu-project/quickgui/badge)](https://flakehub.com/flake/quickemu-project/quickgui)
-
-Stable releases of Quickgui are published to FlakeHub for NixOS users. See the Quickemu flake on FlakeHub for more details:
-
-- <https://flakehub.com/flake/quickemu-project/quickgui>
-
-### Nixpkgs
-
-Add Quickgui to your `systemPackages`. For example:
-
-```nix
-systemPackages = with pkgs; [
-  quickgui
-];
-```
-
-## Ubuntu
-
-Ubuntu users can install Quickgui using the [.deb package described above for Debian](#debian) or from our PPA.
+Build and install the backend (requires Go):
 
 ```shell
-sudo apt-add-repository ppa:flexiondotorg/quickemu
-sudo apt-get update
-sudo apt-get install quickgui
+git clone https://github.com/alesanfe/quickemu.git
+cd quickemu
+go run ./tools/dev build
 ```
 
-## Other Linux
+Then put the compiled entry points on your `PATH`:
 
-We provide an AppImage and a pre-compiled binary of Quickemu in a .zip file.
+```shell
+export PATH="$PWD/bin:$PATH"
+```
 
-### AppImage
+The binaries are `quickemu`, `quickget`, `quickgetc` and `quickreport`.
+See the [backend repository](https://github.com/alesanfe/quickemu) for
+packaged install options and system requirements (QEMU, KVM, `swtpm`…).
 
-The AppImage should work on most Linux distributions.
+Minimum supported backend: quickemu **>= 4.9.8** emitting the v1 JSON
+envelope — see
+[Backend compatibility](docs/backend-integration/BACKEND_COMPATIBILITY.md).
 
-* [Download](https://github.com/quickemu-project/quickgui/releases) the latest AppImage.
-* `chmod +x quickgui-1.2.10+1-linux.AppImage`
-* `./quickgui-1.2.10+1-linux.AppImage`
+### 2. Flutter (build time)
 
-### Pre-compiled binary
+Flutter **>= 3.47.2 < 4.0.0** with Linux or macOS desktop support enabled.
+See <https://docs.flutter.dev/get-started/install>.
 
-* [Download](https://github.com/quickemu-project/quickgui/releases) the latest .zip file.
-* `unzip quickgui-1.2.10+1-linux.zip`
-* `cd quickgui-1.2.10+1-linux`
-* `chmod +x quickgui`
-* `./quickgui`
+## Prebuilt packages
 
-## macOS
+There are no prebuilt releases of this fork yet — the .deb/.rpm/AppImage/dmg
+packages published under `quickemu-project/quickgui` are the **upstream 1.x
+application**, a different product that is not compatible with this backend.
+Build from source as described below.
 
-A .dmg is available for both Apple Silicon (`-macos-arm64`) and Intel
-(`-macos-x64`) on our [release page](https://github.com/quickemu-project/quickgui/releases).
+## Building from source
 
-* Download the .dmg matching your Mac, open it and drag Quickgui to Applications.
-* The image is unsigned — Gatekeeper will warn on first launch; right-click → **Open** to allow it.
+### Linux
 
-Linux arm64 builds (`-linux-arm64`) of the AppImage, .deb, .rpm and .zip are published alongside the x64 ones.
+```shell
+git clone https://github.com/alesanfe/quickgui.git
+cd quickgui
+flutter pub get
+flutter config --enable-linux-desktop
+flutter build linux --release
+```
 
-# Building from source
+The compiled application is in `build/linux/x64/release/bundle/`.
+Optionally, native packages (.deb, .rpm, AppImage, zip) can be produced with
+[fastforge](https://pub.dev/packages/fastforge):
 
-To compile the Quickgui yourself:
+```shell
+dart pub global activate fastforge
+fastforge package --platform=linux --targets=deb,rpm,appimage,zip
+```
 
-* [Install Flutter](https://docs.flutter.dev/get-started/install/linux/desktop)
-* `git clone https://github.com/quickemu-project/quickgui.git`
-* `cd quickgui`
-* `flutter pub get`
-* `flutter config --enable-linux-desktop`
-* `flutter build linux --release`
+### macOS
 
-## Macos
-This requires flutter to be installed as well as xcode development for macos and cocoapods.
-```bash
-git clone https://github.com/quickemu-project/quickgui.git
+This requires Flutter, Xcode development tools and CocoaPods.
+
+```shell
+git clone https://github.com/alesanfe/quickgui.git
 cd quickgui
 flutter pub get
 flutter config --enable-macos-desktop
@@ -167,13 +152,13 @@ open ./build/macos/Build/Products/Release/quickgui.app
 Some guests need a few extra steps after their first boot:
 
 - **macOS guests**: macOS Ventura and newer require a host CPU with SSE 4.2 and
-  AVX2 support. See the [Quickemu documentation](https://github.com/quickemu-project/quickemu/wiki/04-Advanced-quickemu-configuration)
+  AVX2 support. See the [backend documentation](https://github.com/alesanfe/quickemu)
   for details.
 - **Linux guests**: install the SPICE guest tools inside the VM for clipboard
   sharing and automatic display resizing, e.g. `sudo apt install spice-agent`
   on Debian/Ubuntu.
-- **Windows guests**: see the Quickemu wiki for post-install drivers and
-  tooling.
+- **Windows guests**: see the backend documentation for post-install drivers
+  and tooling.
 - When the download is complete, click the "Dismiss" button.
 
 <div align="center">
