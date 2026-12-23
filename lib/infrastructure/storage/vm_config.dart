@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -193,21 +194,37 @@ class VmConfigFileStore implements VmConfigStore {
     final raf = File(lockPath).openSync(mode: FileMode.write);
     var locked = false;
     // Dart's lockSync is a non-blocking fcntl: contention throws
-    // FileSystemException(EAGAIN) instead of waiting. Retry on a
-    // bounded deadline — conf writes are sub-millisecond, so 5s is
-    // far beyond real contention; a timeout or a filesystem without
-    // locking degrades to the previous unserialized behaviour.
-    // Stopwatch (monotonic), not a wall-clock deadline — a clock jump
-    // (NTP sync, suspend/resume) mid-retry would otherwise spin the
-    // loop for the whole skew instead of the intended 5s bound.
+    // FileSystemException instead of waiting. Two error families must
+    // not be treated alike:
+    //
+    // - Contention (EAGAIN/EACCES/ENOLCK): a live holder is inside
+    //   its critical section — or was descheduled there under load,
+    //   which can outlast any short deadline. fcntl locks release
+    //   themselves when the holder dies, so waiting is safe and a
+    //   generous budget is correct: degrading to an unserialized
+    //   write because a machine was busy is how keys get lost.
+    // - Anything else (EINVAL/ENOTSUP/…): the filesystem cannot take
+    //   the lock at all; retrying changes nothing, so degrade to the
+    //   previous unserialized behaviour immediately.
+    //
+    // Backoff is jittered so lockstep contenders do not convoy, and
+    // the Stopwatch is monotonic — a wall-clock jump (NTP sync,
+    // suspend/resume) mid-retry must not stretch the budget.
     final sw = Stopwatch()..start();
+    final jitter = Random();
+    var attempt = 0;
     while (!locked) {
       try {
         raf.lockSync();
         locked = true;
-      } on FileSystemException {
-        if (sw.elapsed > const Duration(seconds: 5)) break;
-        sleep(const Duration(milliseconds: 10));
+      } on FileSystemException catch (e) {
+        if (!_isLockContention(e)) break;
+        if (sw.elapsed > const Duration(seconds: 15)) break;
+        final backoff = 10 + attempt * 5;
+        sleep(
+          Duration(milliseconds: jitter.nextInt(backoff.clamp(10, 120)) + 5),
+        );
+        attempt++;
       }
     }
     try {
@@ -216,6 +233,34 @@ class VmConfigFileStore implements VmConfigStore {
       if (locked) raf.unlockSync();
       raf.closeSync();
     }
+  }
+
+  /// True when a failed [RandomAccessFile.lockSync] means "someone
+  /// else holds it" rather than "this filesystem cannot lock". POSIX
+  /// reports contention as EACCES or EAGAIN (ENOLCK when the kernel
+  /// lock table is full — transient, also worth retrying); the
+  /// numbers differ between Linux and macOS, so both sets count as
+  /// contention. An unknown error code is treated as contention too:
+  /// the worst outcome of a wrong guess in that direction is a
+  /// delayed write, while a wrong guess in the other direction is a
+  /// silently unserialized one.
+  static bool _isLockContention(FileSystemException e) {
+    final code = e.osError?.errorCode;
+    if (code == null) return true;
+    const linuxContention = {11, 13, 37}; // EAGAIN, EACCES, ENOLCK
+    const macosContention = {35, 13, 77}; // EAGAIN, EACCES, ENOLCK
+    if (linuxContention.contains(code) || macosContention.contains(code)) {
+      return true;
+    }
+    // ENOTSUP/EOPNOTSUPP/ENOSYS/EINVAL: the filesystem will never
+    // take this lock — no point retrying. On Darwin ENOTSUP (45) and
+    // EOPNOTSUPP (102) are distinct errno values, unlike Linux.
+    const linuxUnsupported = {95, 38, 22};
+    const macosUnsupported = {45, 102, 78, 22};
+    if (linuxUnsupported.contains(code) || macosUnsupported.contains(code)) {
+      return false;
+    }
+    return true;
   }
 
   @override
