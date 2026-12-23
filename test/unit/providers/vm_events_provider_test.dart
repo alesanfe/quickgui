@@ -68,6 +68,29 @@ void main() {
     return seqs;
   }
 
+  /// Condition-based variant of [collect] for positive expectations:
+  /// waits until every seq in [want] has been observed, bounded by a
+  /// generous timeout. Fixed windows are not a synchronization
+  /// guarantee under full-suite load — file-watch delivery and the
+  /// provider's async init hops compete with a dozen other isolates.
+  Future<List<int>> collectUntil(
+    ProviderContainer c,
+    List<int> want, {
+    int timeoutMs = 5000,
+  }) async {
+    final seqs = <int>[];
+    final sub = c.listen(vmEventsProvider, (_, next) {
+      final e = next.asData?.value;
+      if (e != null) seqs.add(e.seq);
+    });
+    addTearDown(sub.close);
+    final sw = Stopwatch()..start();
+    while (!want.every(seqs.contains) && sw.elapsedMilliseconds < timeoutMs) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    return seqs;
+  }
+
   Map<String, int> storedCursors() {
     final raw = prefs.store[prefVmEventCursors];
     if (raw is! String) return const {};
@@ -118,36 +141,41 @@ void main() {
   });
 
   test('live appends emit and advance the persisted cursor', () async {
-    journal.writeAsStringSync('${_ev(1, 'vm.started')}\n');
+    // Cursor preloaded at 0: the journal is never "first sight", so
+    // emission depends only on seq > cursor and cannot race provider
+    // initialisation. (First-sight suppression is timing-sensitive by
+    // design and has its own dedicated tests above.)
+    prefs.store[prefVmEventCursors] = jsonEncode({journal.path: 0});
     final c = container();
     addTearDown(c.dispose);
-    expect(await collect(c, 300), isEmpty);
 
     journal.writeAsStringSync(
       '${_ev(2, 'vm.stopped')}\n',
       mode: FileMode.append,
       flush: true,
     );
-    expect(await collect(c, 500), [2]);
+    expect(await collectUntil(c, [2]), [2]);
     await waitForCursor(journal.path, 2);
     expect(storedCursors()[journal.path], 2);
   });
 
   test('a restart resumes from the persisted cursor', () async {
-    journal.writeAsStringSync('${_ev(1, 'vm.started')}\n');
+    // Same determinism preloading as the sibling test: seqs above the
+    // cursor emit regardless of when provider init finishes.
+    prefs.store[prefVmEventCursors] = jsonEncode({journal.path: 0});
     final c1 = container();
-    expect(await collect(c1, 300), isEmpty);
     journal.writeAsStringSync(
       '${_ev(2, 'vm.stopped')}\n',
       mode: FileMode.append,
       flush: true,
     );
-    expect(await collect(c1, 500), [2]);
+    expect(await collectUntil(c1, [2]), [2]);
     await waitForCursor(journal.path, 2);
     c1.dispose();
 
     // "Restart": new container, same prefs — only seqs above the
-    // persisted cursor may surface.
+    // persisted cursor may surface. The replay path covers seq 3
+    // whether it landed before or after the new watch starts.
     journal.writeAsStringSync(
       '${_ev(3, 'vm.started')}\n',
       mode: FileMode.append,
@@ -155,7 +183,7 @@ void main() {
     );
     final c2 = container();
     addTearDown(c2.dispose);
-    expect(await collect(c2), [3]);
+    expect(await collectUntil(c2, [3]), [3]);
   });
 
   /// Registers [extra] as a library pool dir (STO-04) and returns a

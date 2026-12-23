@@ -76,6 +76,19 @@ class _ResizingScreendumpBackend extends FakeVirtualizationBackend {
 /// complete (FakeAsync zone), so all file setup lives in setUp and
 /// assertions use synchronous existsSync/listSync. Real IO the widget
 /// performs (readAsBytes, writeAsBytes) is drained via runAsync.
+
+/// Byte length of the first .gif in [dir], or -1 when none exists.
+/// Used as a stability probe: writeAsBytes is not atomic, so a .gif
+/// whose size is non-zero and unchanged across two drain rounds is
+/// complete, while a partial write is still growing.
+int _firstGifSize(Directory dir) {
+  if (!dir.existsSync()) return -1;
+  for (final f in dir.listSync().whereType<File>()) {
+    if (f.path.endsWith('.gif')) return f.lengthSync();
+  }
+  return -1;
+}
+
 void main() {
   setUpAll(TestLocalizationsDelegate.preload);
 
@@ -155,17 +168,19 @@ void main() {
     // load ten rounds need not be enough, and when the encoder is
     // fast the extra budget is never spent.
     final vmRecordings = Directory(p.join(pool.path, 'x', 'recordings'));
+    // writeAsBytes is not atomic: the .gif appears before its content
+    // lands, so existence alone is not a safe sync point. Wait until
+    // the same non-zero size is observed in two consecutive drains —
+    // a finished write is stable, a partial one is still growing.
+    var lastSize = -1;
     for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump(const Duration(milliseconds: 40));
-      if (vmRecordings.existsSync() &&
-          vmRecordings.listSync().whereType<File>().any(
-            (f) => f.path.endsWith('.gif'),
-          )) {
-        break;
-      }
+      final size = _firstGifSize(vmRecordings);
+      if (size > 0 && size == lastSize) break;
+      lastSize = size;
     }
 
     expect(
@@ -257,20 +272,19 @@ void main() {
     expect(find.textContaining('VM folder'), findsOneWidget);
     await tester.tap(find.textContaining('VM folder'));
     await tester.pump();
-    // Same load-dependent encode drain as the sibling scenario: poll
-    // for the artifact instead of spending a fixed number of rounds.
+    // Same stable-size drain as the sibling scenario: the artifact
+    // must be complete, not merely present — writeAsBytes is not
+    // atomic and a partial GIF fails to decode.
     final vmRecordings = Directory(p.join(pool.path, 'x', 'recordings'));
+    var lastSize = -1;
     for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump(const Duration(milliseconds: 40));
-      if (vmRecordings.existsSync() &&
-          vmRecordings.listSync().whereType<File>().any(
-            (f) => f.path.endsWith('.gif'),
-          )) {
-        break;
-      }
+      final size = _firstGifSize(vmRecordings);
+      if (size > 0 && size == lastSize) break;
+      lastSize = size;
     }
 
     final gifs = vmRecordings
