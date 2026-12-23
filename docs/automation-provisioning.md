@@ -210,6 +210,19 @@ with `Open` kept as the external escape hatch.
   (`machine.boot`, `allow_visual_install`, `allow_pw_auth`) have
   safe defaults.
 
+## Known limitations
+
+- **Start-gate scope**: the concurrency cap and RAM preflight
+  (QGUI-P0-021) govern starts initiated by quickgui itself — the
+  manager, the details page, the post-download button and the
+  wizard's start-after-download. An automation run boots its VM
+  *inside* the `quickprovision` engine's own process tree: the GUI
+  spawns the engine as a black box and cannot intercept starts it
+  does not perform, so a provisioning run can exceed the configured
+  simultaneous-start cap. Hardening this is a cross-repo decision —
+  either the engine enforces the cap itself, or the contract grows a
+  "request start" round-trip so the GUI stays the admission point.
+
 ## Retention policy (AUT-SEC-004)
 
 - **Profiles** (`automation-profiles/*.toml`, mode 0600) persist until
