@@ -408,9 +408,19 @@ void main() {
     testWidgets('renders application and backend versions', (tester) async {
       backend.backendVersion = '4.9.7';
       await open(tester, const SettingsPage(), fullPage: true);
-      // '2.0.0' in the About tile ('Version {0} — Powered by Quickemu')
-      // and '4.9.7' in the Backend version tile. The About section sits
-      // below the fold of the settings ListView — scroll it into view.
+      // '4.9.7' in the Backend version tile (Quickemu section),
+      // '2.0.0' in the About tile ('Version {0} — Powered by
+      // Quickemu') at the bottom. Since the vms section grew they
+      // never share a viewport, and slivers deflate children outside
+      // the cache extent — each one must be scrolled into view before
+      // its assertion.
+      await tester.scrollUntilVisible(
+        find.textContaining('Backend version'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('4.9.7'), findsWidgets);
       await tester.scrollUntilVisible(
         find.textContaining('Powered by Quickemu'),
         400,
@@ -420,7 +430,6 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.textContaining('2.0.0'), findsWidgets);
-      expect(find.textContaining('4.9.7'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 

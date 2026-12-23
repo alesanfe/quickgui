@@ -7700,3 +7700,9 @@ msgstr "The system disk of {0} is encrypted with a random key file. Rotation rew
 
 msgid "Warning"
 msgstr "Warning"
+
+msgid "Not enough memory available on the host for this machine and the configured reserve."
+msgstr "Not enough memory available on the host for this machine and the configured reserve."
+
+msgid "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
+msgstr "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."

@@ -7704,3 +7704,9 @@ msgstr ""
 
 msgid "Warning"
 msgstr ""
+
+msgid "Not enough memory available on the host for this machine and the configured reserve."
+msgstr ""
+
+msgid "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
+msgstr ""

@@ -7700,3 +7700,9 @@ msgstr "El disco de sistema de {0} está cifrado con un archivo de clave aleator
 
 msgid "Warning"
 msgstr "Advertencia"
+
+msgid "Not enough memory available on the host for this machine and the configured reserve."
+msgstr "No hay suficiente memoria disponible en el host para esta máquina y la reserva configurada."
+
+msgid "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
+msgstr "Ya se está ejecutando el máximo configurado de máquinas simultáneas. Detén una primero, o sube el límite en Configuración."

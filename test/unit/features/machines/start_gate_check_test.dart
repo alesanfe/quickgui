@@ -7,8 +7,8 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/vm_start_gate.dart';
 import 'package:test/test.dart';
 
-import '../../support/fakes/fake_host_probe.dart';
-import '../../support/fakes/fake_virtualization_backend.dart';
+import '../../../support/fakes/fake_host_probe.dart';
+import '../../../support/fakes/fake_virtualization_backend.dart';
 
 void main() {
   late FakeVirtualizationBackend backend;
@@ -21,7 +21,7 @@ void main() {
 
   Map<String, dynamic> inventory(List<(String, String, String?)> rows) => {
     for (final (name, state, ram) in rows)
-      name: {'vm': name, 'state': state, if (ram != null) 'ram': ram},
+      name: {'vm': name, 'state': state, 'ram': ?ram},
   };
 
   test('allows when nothing runs and memory is plentiful', () async {
