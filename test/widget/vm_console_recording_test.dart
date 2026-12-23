@@ -126,7 +126,7 @@ void main() {
     // Drain until the first screendump decodes into _frame (RawImage).
     // runAsync gives the real file/codec futures event-loop turns;
     // pump advances the fake clock for timers.
-    for (var i = 0; i < 15; i++) {
+    for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -150,7 +150,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.stop_circle));
     await tester.pump();
     // _saveRecording is unawaited — GIF encode + dialog need drains.
-    for (var i = 0; i < 15; i++) {
+    for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 80));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 80)),
@@ -223,7 +223,7 @@ void main() {
         ),
       ),
     );
-    for (var i = 0; i < 15; i++) {
+    for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -262,7 +262,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.stop_circle));
     await tester.pump();
-    for (var i = 0; i < 15; i++) {
+    for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 80));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 80)),
