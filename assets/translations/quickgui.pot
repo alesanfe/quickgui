@@ -7710,3 +7710,63 @@ msgstr ""
 
 msgid "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
 msgstr ""
+
+msgid "Boot verified up to: {0}"
+msgstr ""
+
+msgid "Bootloader"
+msgstr ""
+
+msgid "Boots the machine as a temporary test and collects the milestones it reaches (firmware, bootloader, kernel, installer, login, desktop). Evidence and the verdict are saved inside the machine folder."
+msgstr ""
+
+msgid "Cancel verification"
+msgstr ""
+
+msgid "Evidence saved in {0}"
+msgstr ""
+
+msgid "Guest did not complete boot: {0}"
+msgstr ""
+
+msgid "Host failure: {0}"
+msgstr ""
+
+msgid "Kernel"
+msgstr ""
+
+msgid "Legacy BIOS"
+msgstr ""
+
+msgid "Login"
+msgstr ""
+
+msgid "Maximum duration"
+msgstr ""
+
+msgid "No boot evidence was detected"
+msgstr ""
+
+msgid "Observing — {0}s of {1}s"
+msgstr ""
+
+msgid "Requests an ACPI shutdown once the verdict is in."
+msgstr ""
+
+msgid "Shut down the machine when finished"
+msgstr ""
+
+msgid "Start verification"
+msgstr ""
+
+msgid "Verification boot — {0}"
+msgstr ""
+
+msgid "Verification boot…"
+msgstr ""
+
+msgid "Verification cancelled — no verdict recorded"
+msgstr ""
+
+msgid "{0} minutes"
+msgstr ""

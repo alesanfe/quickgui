@@ -7706,3 +7706,63 @@ msgstr "Not enough memory available on the host for this machine and the configu
 
 msgid "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
 msgstr "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
+
+msgid "Boot verified up to: {0}"
+msgstr "Boot verified up to: {0}"
+
+msgid "Bootloader"
+msgstr "Bootloader"
+
+msgid "Boots the machine as a temporary test and collects the milestones it reaches (firmware, bootloader, kernel, installer, login, desktop). Evidence and the verdict are saved inside the machine folder."
+msgstr "Boots the machine as a temporary test and collects the milestones it reaches (firmware, bootloader, kernel, installer, login, desktop). Evidence and the verdict are saved inside the machine folder."
+
+msgid "Cancel verification"
+msgstr "Cancel verification"
+
+msgid "Evidence saved in {0}"
+msgstr "Evidence saved in {0}"
+
+msgid "Guest did not complete boot: {0}"
+msgstr "Guest did not complete boot: {0}"
+
+msgid "Host failure: {0}"
+msgstr "Host failure: {0}"
+
+msgid "Kernel"
+msgstr "Kernel"
+
+msgid "Legacy BIOS"
+msgstr "Legacy BIOS"
+
+msgid "Login"
+msgstr "Login"
+
+msgid "Maximum duration"
+msgstr "Maximum duration"
+
+msgid "No boot evidence was detected"
+msgstr "No boot evidence was detected"
+
+msgid "Observing — {0}s of {1}s"
+msgstr "Observing — {0}s of {1}s"
+
+msgid "Requests an ACPI shutdown once the verdict is in."
+msgstr "Requests an ACPI shutdown once the verdict is in."
+
+msgid "Shut down the machine when finished"
+msgstr "Shut down the machine when finished"
+
+msgid "Start verification"
+msgstr "Start verification"
+
+msgid "Verification boot — {0}"
+msgstr "Verification boot — {0}"
+
+msgid "Verification boot…"
+msgstr "Verification boot…"
+
+msgid "Verification cancelled — no verdict recorded"
+msgstr "Verification cancelled — no verdict recorded"
+
+msgid "{0} minutes"
+msgstr "{0} minutes"

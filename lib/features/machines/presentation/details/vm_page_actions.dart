@@ -132,6 +132,11 @@ extension on _VmPageState {
               _menuHeader(context.t('Power')),
               _menuItem('restart', context.t('Restart'), active),
               _menuItem('kill', context.t('Kill'), active),
+              _menuItem(
+                'verify-boot',
+                context.t('Verification boot…'),
+                !active,
+              ),
               _menuHeader(context.t('Input')),
               _menuItem('send-keys', context.t('Send keys…'), active),
               _menuItem('type', context.t('Type text…'), active),

@@ -15,6 +15,7 @@ import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/tracked_backend_provider.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 
+import 'package:quickgui/features/machines/presentation/details/boot_verification_dialog.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_connection_view.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_health_card.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
@@ -230,6 +231,13 @@ class _VmPageState extends ConsumerState<VmPage> {
         );
         if (arg == null || arg.isEmpty || !context.mounted) return;
         await _run(['--$cmd', arg], confirm: true);
+      case 'verify-boot':
+        await showBootVerificationDialog(
+          context,
+          vmName: widget.vmName,
+          vmDir: p.withoutExtension(_confPath),
+          confPath: _confPath,
+        );
       case 'kill':
         await _run(['--kill'], confirm: true);
       case 'publicdir':

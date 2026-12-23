@@ -7706,3 +7706,63 @@ msgstr "No hay suficiente memoria disponible en el host para esta máquina y la 
 
 msgid "The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings."
 msgstr "Ya se está ejecutando el máximo configurado de máquinas simultáneas. Detén una primero, o sube el límite en Configuración."
+
+msgid "Boot verified up to: {0}"
+msgstr "Arranque verificado hasta: {0}"
+
+msgid "Bootloader"
+msgstr "Gestor de arranque"
+
+msgid "Boots the machine as a temporary test and collects the milestones it reaches (firmware, bootloader, kernel, installer, login, desktop). Evidence and the verdict are saved inside the machine folder."
+msgstr "Arranca la máquina como una prueba temporal y recoge los hitos que alcanza (firmware, gestor de arranque, kernel, instalador, login, escritorio). La evidencia y el veredicto se guardan dentro de la carpeta de la máquina."
+
+msgid "Cancel verification"
+msgstr "Cancelar verificación"
+
+msgid "Evidence saved in {0}"
+msgstr "Evidencia guardada en {0}"
+
+msgid "Guest did not complete boot: {0}"
+msgstr "El invitado no completó el arranque: {0}"
+
+msgid "Host failure: {0}"
+msgstr "Fallo del host: {0}"
+
+msgid "Kernel"
+msgstr "Kernel"
+
+msgid "Legacy BIOS"
+msgstr "BIOS heredada"
+
+msgid "Login"
+msgstr "Login"
+
+msgid "Maximum duration"
+msgstr "Duración máxima"
+
+msgid "No boot evidence was detected"
+msgstr "No se detectó evidencia de arranque"
+
+msgid "Observing — {0}s of {1}s"
+msgstr "Observando — {0}s de {1}s"
+
+msgid "Requests an ACPI shutdown once the verdict is in."
+msgstr "Solicita un apagado ACPI cuando el veredicto esté listo."
+
+msgid "Shut down the machine when finished"
+msgstr "Apagar la máquina al terminar"
+
+msgid "Start verification"
+msgstr "Iniciar verificación"
+
+msgid "Verification boot — {0}"
+msgstr "Arranque de verificación — {0}"
+
+msgid "Verification boot…"
+msgstr "Arranque de verificación…"
+
+msgid "Verification cancelled — no verdict recorded"
+msgstr "Verificación cancelada — no se registró veredicto"
+
+msgid "{0} minutes"
+msgstr "{0} minutos"
