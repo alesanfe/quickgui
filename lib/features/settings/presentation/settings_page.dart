@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
-import 'package:quickgui/infrastructure/settings/api_token_store.dart';
+import 'package:quickgui/infrastructure/secrets/api_token_store.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';

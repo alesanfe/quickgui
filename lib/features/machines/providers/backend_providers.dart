@@ -8,7 +8,7 @@ import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/application/ports/vm_config_store.dart';
 import 'package:quickgui/infrastructure/process/system_process_runner.dart';
-import 'package:quickgui/infrastructure/settings/api_token_store.dart';
+import 'package:quickgui/infrastructure/secrets/api_token_store.dart';
 import 'package:quickgui/infrastructure/quickemu/api/quickemu_api_client.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_backend.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
