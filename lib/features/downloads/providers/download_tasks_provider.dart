@@ -8,8 +8,14 @@ import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
+import 'package:quickgui/features/machines/application/start_gate_check.dart';
+import 'package:quickgui/core/result/result.dart';
+import 'package:quickgui/features/machines/application/start_vm.dart';
+import 'package:quickgui/features/machines/domain/vm_start_gate.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
@@ -42,6 +48,7 @@ class DownloadTasks {
     Map<String, String> configuration = const {},
     List<String> flags = const [],
     String? directory,
+    bool startAfter = false,
   }) {
     // STO-04: an explicit pool directory wins over the primary working
     // directory — both the quickget cwd and the post-download conf
@@ -183,6 +190,9 @@ class DownloadTasks {
           const OperationState.succeeded(null),
           output: output,
         );
+        if (startAfter) {
+          unawaited(_startAfterDownload(vmName));
+        }
       } catch (error) {
         activity.update(
           operation,
@@ -192,5 +202,58 @@ class DownloadTasks {
       }
     }());
     return operation;
+  }
+
+  /// Wizard "start after download": the completion is unattended, so
+  /// admission control cannot be a dialog — a blocked or failed start
+  /// surfaces as its own activity operation with the gate reason,
+  /// next to the succeeded download it belongs to.
+  Future<void> _startAfterDownload(String vmName) async {
+    final activity = ref.read(activityProvider.notifier);
+    final startOp = activity.start(OperationKind.start, vmName);
+    try {
+      await ref.read(uiPreferencesProvider.notifier).ensureLoaded();
+      final limits = ref.read(uiPreferencesProvider);
+      final decision =
+          await StartGateCheck(
+            ref.read(backendProvider),
+            ref.read(hostProbeProvider),
+          ).evaluate(
+            vmName,
+            maxRunning: limits.maxRunningVms,
+            reserveMb: limits.hostRamReserveMb,
+          );
+      if (!decision.allowed) {
+        activity.update(
+          startOp,
+          OperationState.failed(
+            code: 'vm.start_blocked',
+            message: switch (decision.reason) {
+              StartBlockReason.cap => 'The configured maximum of simultaneous machines is already running.',
+              StartBlockReason.memory => 'Not enough memory available on the host for this machine and the configured reserve.',
+              null => 'Start blocked.',
+            },
+          ),
+        );
+        return;
+      }
+      final result = await StartVm(ref.read(backendProvider))(vmName);
+      if (result is Err) {
+        activity.update(
+          startOp,
+          OperationState.failed(
+            code: 'vm.start_failed',
+            message: result.failure.message,
+          ),
+        );
+        return;
+      }
+      activity.update(startOp, const OperationState.succeeded(null));
+    } catch (error) {
+      activity.update(
+        startOp,
+        OperationState.failed(code: 'vm.start_failed', message: '$error'),
+      );
+    }
   }
 }

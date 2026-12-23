@@ -10,6 +10,11 @@ import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
+import 'package:quickgui/features/activity/domain/app_operation.dart';
+import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
+
+import '../../../support/fakes/fake_host_probe.dart';
 import '../../../support/fakes/fake_preferences_repository.dart';
 import '../../../support/fakes/fake_process.dart';
 import '../../../support/fakes/fake_virtualization_backend.dart';
@@ -32,6 +37,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         backendProvider.overrideWithValue(backend),
+        hostProbeProvider.overrideWithValue(FakeHostProbe()),
         preferencesRepositoryProvider.overrideWithValue(preferences),
       ],
     );
@@ -49,6 +55,20 @@ void main() {
     for (var i = 0; i < times; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 30));
     }
+  }
+
+  /// Polls the activity history until a matching entry lands — the
+  /// gated startAfter chain is several async hops deep, so a fixed
+  /// drain count is a load-sensitive guess.
+  Future<void> untilHistory(
+    ProviderContainer c,
+    bool Function(OperationHistoryEntry) test,
+  ) async {
+    for (var i = 0; i < 60; i++) {
+      if (c.read(activityProvider).history.any(test)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    fail('history never gained the expected entry');
   }
 
   test('streams curl progress, succeeds and records history', () async {
@@ -240,6 +260,70 @@ void main() {
 
     final installed = gated.store[prefNewlyInstalledVms]! as List<Object?>;
     expect(installed, containsAll(['ubuntu-24.04', 'debian-12']));
+  });
+
+  test('startAfter starts the machine through the gate on success', () async {
+    backend.jsonResponses['start'] = const {'success': true};
+    container
+        .read(downloadTasksProvider)
+        .start(os: 'ubuntu', release: '24.04', startAfter: true);
+    File('${directory.path}/ubuntu-24.04.conf')
+        .writeAsStringSync('guest_os="linux"\nram="1G"\n');
+    process.finish(0);
+    await drain(8);
+
+    // The download succeeded and a follow-up start reached the backend.
+    expect(backend.jsonCalls.where((c) => c.first == 'start'), isNotEmpty);
+    await untilHistory(container, (e) => e.kind == OperationKind.start);
+    final startOps = container
+        .read(activityProvider)
+        .history
+        .where((o) => o.kind == OperationKind.start);
+    expect(startOps.first.status, OperationStatus.succeeded);
+  });
+
+  test('startAfter surfaces a gate block in the activity feed', () async {
+    backend.inventoryResult = VmInventory({
+      for (final n in ['a', 'b', 'c', 'd'])
+        n: {'vm': n, 'state': 'running', 'ram': '4G'},
+    });
+    backend.jsonResponses['start'] = const {'success': true};
+    container
+        .read(downloadTasksProvider)
+        .start(os: 'ubuntu', release: '24.04', startAfter: true);
+    File('${directory.path}/ubuntu-24.04.conf')
+        .writeAsStringSync('guest_os="linux"\nram="1G"\n');
+    process.finish(0);
+    await drain(8);
+
+    // Cap saturated: the start never reaches the backend and the op
+    // reports the block.
+    expect(backend.jsonCalls.where((c) => c.first == 'start'), isEmpty);
+    await untilHistory(container, (e) => e.kind == OperationKind.start);
+    final startOps = container
+        .read(activityProvider)
+        .history
+        .where((o) => o.kind == OperationKind.start);
+    expect(startOps.first.status, OperationStatus.failed);
+    expect(startOps.first.failureCode, 'vm.start_blocked');
+  });
+
+  test('no startAfter means no start op after the download', () async {
+    backend.jsonResponses['start'] = const {'success': true};
+    container.read(downloadTasksProvider).start(os: 'ubuntu', release: '24.04');
+    File('${directory.path}/ubuntu-24.04.conf')
+        .writeAsStringSync('guest_os="linux"\n');
+    process.finish(0);
+    await drain(8);
+
+    expect(backend.jsonCalls.where((c) => c.first == 'start'), isEmpty);
+    expect(
+      container
+          .read(activityProvider)
+          .history
+          .where((o) => o.kind == OperationKind.start),
+      isEmpty,
+    );
   });
 }
 

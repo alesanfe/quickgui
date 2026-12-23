@@ -443,6 +443,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
           release: _version!.version,
           edition: _option?.option ?? '',
           configuration: _confOverrides,
+          startAfter: _startAfter,
         );
     // Creation handed off — the draft has served its purpose. The
     // check-json above is also the revalidation the persistence
