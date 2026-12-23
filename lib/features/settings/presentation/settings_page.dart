@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
-import 'package:quickgui/infrastructure/secrets/api_token_store.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
@@ -121,12 +120,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       text: await prefs.getAs<String>(prefQuickemuApiEndpoint) ?? '',
     );
     final token = TextEditingController(
-      text:
-          await ApiTokenStore(
-            prefs,
-            secrets: ref.read(secretStoreProvider),
-          ).read() ??
-          '',
+      text: await ref.read(apiTokenStoreProvider).read() ?? '',
     );
     if (!mounted) return;
     final ok = await showDialog<bool>(
@@ -175,10 +169,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     if (ok != true) return;
     await prefs.set(prefQuickemuApiEndpoint, endpoint.text.trim());
-    await ApiTokenStore(
-      prefs,
-      secrets: ref.read(secretStoreProvider),
-    ).write(token.text);
+    await ref.read(apiTokenStoreProvider).write(token.text);
     ref.invalidate(apiServiceProvider);
   }
 

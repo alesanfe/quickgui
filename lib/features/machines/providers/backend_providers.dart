@@ -8,7 +8,6 @@ import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
 import 'package:quickgui/features/machines/application/ports/vm_config_store.dart';
 import 'package:quickgui/infrastructure/process/system_process_runner.dart';
-import 'package:quickgui/infrastructure/secrets/api_token_store.dart';
 import 'package:quickgui/infrastructure/quickemu/api/quickemu_api_client.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_backend.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
@@ -91,10 +90,7 @@ class ApiDiscovery {
 final apiServiceProvider = FutureProvider<ApiDiscovery>((ref) async {
   final prefs = ref.read(preferencesRepositoryProvider);
   final dataDir = await prefs.getAs<String>(prefWorkingDirectory);
-  final token = await ApiTokenStore(
-    prefs,
-    secrets: ref.read(secretStoreProvider),
-  ).read();
+  final token = await ref.read(apiTokenStoreProvider).read();
   final remote = await prefs.getAs<String>(prefQuickemuApiEndpoint);
   for (final transport in ApiEndpointDiscovery().candidates(
     dataDir: dataDir,
