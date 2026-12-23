@@ -7,6 +7,43 @@
 part of 'vm_page.dart';
 
 extension on _VmPageState {
+  /// QGUI-P0-021: the routed details page is outside the manager's
+  /// scan, so the gate facts come from the backend inventory through
+  /// the shared check — same degradation contract everywhere.
+  Future<void> _gatedStart() async {
+    await ref.read(uiPreferencesProvider.notifier).ensureLoaded();
+    if (!mounted) return;
+    final limits = ref.read(uiPreferencesProvider);
+    final decision =
+        await StartGateCheck(
+          ref.read(trackedBackendProvider),
+          ref.read(hostProbeProvider),
+        ).evaluate(
+          widget.vmName,
+          maxRunning: limits.maxRunningVms,
+          reserveMb: limits.hostRamReserveMb,
+          confRam: ref.read(vmConfigStoreProvider).read(_confPath, 'ram'),
+        );
+    if (!mounted) return;
+    if (decision.allowed) {
+      await _run([]);
+      return;
+    }
+    await showMessageDialog(
+      context,
+      title: context.t('Cannot start the machine'),
+      message: switch (decision.reason) {
+        StartBlockReason.cap => context.t(
+          'The configured maximum of simultaneous machines is already running. Stop one first, or raise the limit in Settings.',
+        ),
+        StartBlockReason.memory => context.t(
+          'Not enough memory available on the host for this machine and the configured reserve.',
+        ),
+        null => '',
+      },
+    );
+  }
+
   Widget _actions() {
     final state = _status.state ?? 'unknown';
     final active = state == 'running' || state == 'paused';
@@ -30,7 +67,7 @@ extension on _VmPageState {
           FilledButton.icon(
             onPressed: _busy || active || !_allowed('start')
                 ? null
-                : () => _run([]),
+                : _gatedStart,
             icon: const Icon(Icons.play_arrow),
             label: Text(context.t('Start')),
           ),

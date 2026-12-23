@@ -186,6 +186,22 @@ extension on _SettingsPageState {
           '${prefs.idlePauseMinutes} min',
           () => prefsCtl.setIdlePauseMinutes(defaults.idlePauseMinutes),
         ),
+      if (prefs.maxRunningVms != defaults.maxRunningVms)
+        (
+          _SettingsScope.vms,
+          context.t('Maximum running machines'),
+          prefs.maxRunningVms == 0
+              ? context.t('No limit')
+              : '${prefs.maxRunningVms}',
+          () => prefsCtl.setMaxRunningVms(defaults.maxRunningVms),
+        ),
+      if (prefs.hostRamReserveMb != defaults.hostRamReserveMb)
+        (
+          _SettingsScope.vms,
+          context.t('Host memory reserve'),
+          '${prefs.hostRamReserveMb} MiB',
+          () => prefsCtl.setHostRamReserveMb(defaults.hostRamReserveMb),
+        ),
       if (prefs.fontScale != defaults.fontScale)
         (
           _SettingsScope.vms,
