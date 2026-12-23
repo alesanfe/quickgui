@@ -7592,3 +7592,42 @@ msgstr "Diagnósticos del sistema para adjuntar a informes de errores"
 
 msgid "View every shortcut the app offers"
 msgstr "Ver todos los atajos que ofrece la aplicación"
+
+msgid "Discard draft"
+msgstr "Descartar borrador"
+
+msgid "Draft restored from your previous session"
+msgstr "Borrador restaurado de tu sesión anterior"
+
+msgid "Draft restored — the catalogue changed, review the system selection"
+msgstr "Borrador restaurado — el catálogo cambió; revisa la selección del sistema"
+
+msgid "Recently modified"
+msgstr "Modificadas recientemente"
+
+msgid "Sort by CPU cores"
+msgstr "Ordenar por núcleos de CPU"
+
+msgid "Sort by OS"
+msgstr "Ordenar por sistema operativo"
+
+msgid "Sort by RAM"
+msgstr "Ordenar por RAM"
+
+msgid "Sort by disk size"
+msgstr "Ordenar por tamaño de disco"
+
+msgid "Sort: by CPU cores"
+msgstr "Orden: por núcleos de CPU"
+
+msgid "Sort: by OS"
+msgstr "Orden: por sistema operativo"
+
+msgid "Sort: by RAM"
+msgstr "Orden: por RAM"
+
+msgid "Sort: by disk size"
+msgstr "Orden: por tamaño de disco"
+
+msgid "Sort: recently modified"
+msgstr "Orden: modificadas recientemente"

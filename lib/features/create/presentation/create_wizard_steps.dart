@@ -12,7 +12,10 @@ extension on _CreateWizardPageState {
     title: Text(context.t('Origin')),
     content: RadioGroup<bool>(
       groupValue: _import,
-      onChanged: (v) => setState(() => _import = v ?? false),
+      onChanged: (v) {
+        setState(() => _import = v ?? false);
+        _persistDraft();
+      },
       child: Column(
         children: [
           RadioListTile<bool>(
@@ -98,6 +101,7 @@ extension on _CreateWizardPageState {
                 );
               }
             });
+            _persistDraft();
           },
         ),
         const SizedBox(height: 8),
@@ -134,27 +138,36 @@ extension on _CreateWizardPageState {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       TextFormField(
-        key: ValueKey('w-ram-${_profile.id}'),
+        key: ValueKey('w-ram-${_profile.id}-$_draftEpoch'),
         initialValue: _ram.value,
-        onChanged: (v) => setState(() => _ram = SizeInput.dirty(v, true)),
+        onChanged: (v) {
+          setState(() => _ram = SizeInput.dirty(v, true));
+          _persistDraftSoon();
+        },
         decoration: InputDecoration(
           labelText: context.t('RAM'),
           errorText: context.sizeError(_ram.displayError),
         ),
       ),
       TextFormField(
-        key: ValueKey('w-cores-${_profile.id}'),
+        key: ValueKey('w-cores-${_profile.id}-$_draftEpoch'),
         initialValue: _cores.value,
-        onChanged: (v) => setState(() => _cores = CpuCoresInput.dirty(v)),
+        onChanged: (v) {
+          setState(() => _cores = CpuCoresInput.dirty(v));
+          _persistDraftSoon();
+        },
         decoration: InputDecoration(
           labelText: context.t('CPU cores'),
           errorText: context.cpuCoresError(_cores.displayError),
         ),
       ),
       TextFormField(
-        key: ValueKey('w-disk-${_profile.id}'),
+        key: ValueKey('w-disk-${_profile.id}-$_draftEpoch'),
         initialValue: _disk.value,
-        onChanged: (v) => setState(() => _disk = SizeInput.dirty(v, true)),
+        onChanged: (v) {
+          setState(() => _disk = SizeInput.dirty(v, true));
+          _persistDraftSoon();
+        },
         decoration: InputDecoration(
           labelText: context.t('Disk size'),
           errorText: context.sizeError(_disk.displayError),
@@ -170,7 +183,10 @@ extension on _CreateWizardPageState {
         SwitchListTile(
           title: Text(context.t('Start the machine after creation')),
           value: _startAfter,
-          onChanged: (v) => setState(() => _startAfter = v),
+          onChanged: (v) {
+            setState(() => _startAfter = v);
+            _persistDraft();
+          },
         ),
         ListTile(
           title: Text(context.t('Display viewer')),
@@ -191,7 +207,10 @@ extension on _CreateWizardPageState {
                 child: Text(context.t('No viewer')),
               ),
             ],
-            onChanged: (v) => setState(() => _viewer = v ?? ''),
+            onChanged: (v) {
+              setState(() => _viewer = v ?? '');
+              _persistDraft();
+            },
           ),
         ),
       ],

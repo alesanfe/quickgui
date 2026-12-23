@@ -7592,3 +7592,42 @@ msgstr "System diagnostics to attach to bug reports"
 
 msgid "View every shortcut the app offers"
 msgstr "View every shortcut the app offers"
+
+msgid "Discard draft"
+msgstr "Discard draft"
+
+msgid "Draft restored from your previous session"
+msgstr "Draft restored from your previous session"
+
+msgid "Draft restored — the catalogue changed, review the system selection"
+msgstr "Draft restored — the catalogue changed, review the system selection"
+
+msgid "Recently modified"
+msgstr "Recently modified"
+
+msgid "Sort by CPU cores"
+msgstr "Sort by CPU cores"
+
+msgid "Sort by OS"
+msgstr "Sort by OS"
+
+msgid "Sort by RAM"
+msgstr "Sort by RAM"
+
+msgid "Sort by disk size"
+msgstr "Sort by disk size"
+
+msgid "Sort: by CPU cores"
+msgstr "Sort: by CPU cores"
+
+msgid "Sort: by OS"
+msgstr "Sort: by OS"
+
+msgid "Sort: by RAM"
+msgstr "Sort: by RAM"
+
+msgid "Sort: by disk size"
+msgstr "Sort: by disk size"
+
+msgid "Sort: recently modified"
+msgstr "Sort: recently modified"

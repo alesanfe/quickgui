@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:formz/formz.dart';
@@ -18,6 +20,7 @@ import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/catalog/presentation/version_selection.dart';
 import 'package:quickgui/features/create/presentation/import_image.dart';
 import 'package:quickgui/features/create/domain/artifact_probe.dart';
+import 'package:quickgui/features/create/domain/wizard_draft.dart';
 import 'package:quickgui/features/create/presentation/museum_metadata_card.dart';
 import 'package:quickgui/features/downloads/providers/download_tasks_provider.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
@@ -59,14 +62,39 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
   /// transition targets this container; Tab then walks in naturally.
   final _stepFocus = FocusNode(debugLabel: 'create-wizard-step');
 
+  /// QGUI-P0-017: bumped every time a draft is restored or discarded —
+  /// the resource TextFormFields key on it, because `initialValue`
+  /// only applies at construction and a restored draft must rebuild
+  /// them rather than fight their already-committed text.
+  var _draftEpoch = 0;
+
+  /// Restoration bookkeeping: set once a draft was applied so the
+  /// banner can offer the discard action, plus whether catalogue
+  /// re-resolution dropped anything (the catalogue changed since the
+  /// draft was saved).
+  var _draftRestored = false;
+  var _draftCatalogMismatch = false;
+
+  /// Debounce for the keystroke-driven inputs — discrete choices
+  /// persist immediately, text edits persist 400ms after the last one.
+  Timer? _draftDebounce;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restoreDraft());
+  }
+
   @override
   void dispose() {
+    _draftDebounce?.cancel();
     _stepFocus.dispose();
     super.dispose();
   }
 
   void _goToStep(int step) {
     setState(() => _step = step);
+    _persistDraft();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _stepFocus.requestFocus();
     });
@@ -139,6 +167,156 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     _applyProfileDefaults(p);
   }
 
+  // ---- QGUI-P0-017: draft persistence ----
+
+  WizardDraft get _draft => WizardDraft(
+    step: _step,
+    importImage: _import,
+    osCode: _os?.code,
+    version: _version?.version,
+    option: _option?.option,
+    profileId: _profile.id,
+    profileAuto: _profileAuto,
+    ram: _ram.value,
+    cores: _cores.value,
+    disk: _disk.value,
+    viewer: _viewer,
+    startAfter: _startAfter,
+    savedAt: DateTime.now().toUtc(),
+  );
+
+  /// Immediate persist for discrete choices (origin, os/version,
+  /// profile, viewer, toggles, step moves). Best-effort: a failed
+  /// prefs write must never break the wizard itself.
+  void _persistDraft() {
+    unawaited(
+      ref
+          .read(preferencesRepositoryProvider)
+          .set(prefCreateWizardDraft, _draft.encode())
+          .catchError((_) {}),
+    );
+  }
+
+  /// Debounced persist for the keystroke-driven resource inputs —
+  /// one write per editing pause instead of one per character.
+  void _persistDraftSoon() {
+    _draftDebounce?.cancel();
+    _draftDebounce = Timer(const Duration(milliseconds: 400), _persistDraft);
+  }
+
+  Future<void> _clearDraft() async {
+    _draftDebounce?.cancel();
+    try {
+      await ref
+          .read(preferencesRepositoryProvider)
+          .remove(prefCreateWizardDraft);
+    } catch (_) {
+      /* best-effort — a stuck draft is a nuisance, not a failure */
+    }
+  }
+
+  /// Discard affordance from the restored-draft banner: wipes the
+  /// stored draft AND resets the in-memory state, so "discard" never
+  /// means "keep editing the draft I just threw away".
+  Future<void> _discardDraft() async {
+    await _clearDraft();
+    if (!mounted) return;
+    setState(() {
+      _draftEpoch++;
+      _draftRestored = false;
+      _draftCatalogMismatch = false;
+      _step = 0;
+      _import = false;
+      _importDone = false;
+      _os = null;
+      _version = null;
+      _option = null;
+      _profile = vmProfiles.first;
+      _profileAuto = true;
+      _applyProfileDefaults(_profile);
+      _viewer = '';
+      _startAfter = true;
+    });
+  }
+
+  /// Restores the persisted draft if one exists. Catalogue selections
+  /// serialize as codes and must re-resolve against the CURRENT
+  /// catalogue — that is how catalogue changes are detected: a code
+  /// that no longer resolves drops out of the restored state (with
+  /// the mismatch banner) instead of resurrecting a stale download.
+  Future<void> _restoreDraft() async {
+    final String? raw;
+    try {
+      raw = await ref
+          .read(preferencesRepositoryProvider)
+          .getAs<String>(prefCreateWizardDraft);
+    } catch (_) {
+      return; // prefs unreadable — start blank
+    }
+    if (raw == null || !mounted) return;
+    final draft = WizardDraft.tryDecode(raw);
+    if (draft == null) {
+      // Corrupt or future-schema draft — drop it so it does not
+      // shadow every future session.
+      await _clearDraft();
+      return;
+    }
+
+    var mismatch = false;
+    OperatingSystem? os;
+    Version? version;
+    Option? option;
+    if (draft.osCode != null) {
+      final catalogueFuture = ref.read(osCatalogueProvider);
+      final catalogue = catalogueFuture == null
+          ? null
+          : await catalogueFuture.catchError((_) => <OperatingSystem>[]);
+      if (!mounted) return;
+      if (catalogue == null) {
+        // No backend/catalogue at all — the selection cannot be
+        // re-validated, so it cannot be honestly restored either.
+        mismatch = true;
+      } else {
+        os = catalogue.where((e) => e.code == draft.osCode).firstOrNull;
+        if (os == null) {
+          mismatch = true;
+        } else if (draft.version != null) {
+          version = os.versions
+              .where((v) => v.version == draft.version)
+              .firstOrNull;
+          if (version == null) {
+            mismatch = true;
+          } else if (draft.option != null && draft.option!.isNotEmpty) {
+            option = version.options
+                .where((o) => o.option == draft.option)
+                .firstOrNull;
+            if (option == null) mismatch = true;
+          }
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _draftEpoch++;
+      _draftRestored = true;
+      _draftCatalogMismatch = mismatch;
+      _step = draft.step;
+      _import = draft.importImage;
+      _os = os;
+      _version = version;
+      _option = option;
+      _profile =
+          vmProfiles.where((p) => p.id == draft.profileId).firstOrNull ??
+          vmProfiles.first;
+      _profileAuto = draft.profileAuto;
+      _ram = SizeInput.pure(draft.ram, true);
+      _cores = CpuCoresInput.pure(draft.cores);
+      _disk = SizeInput.pure(draft.disk, true);
+      _viewer = draft.viewer;
+      _startAfter = draft.startAfter;
+    });
+  }
+
   Future<void> _pickOs() async {
     final selection = await Navigator.of(context).push<OperatingSystem>(
       MaterialPageRoute(
@@ -166,6 +344,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
         _option = null;
       }
     });
+    _persistDraft();
   }
 
   Future<void> _pickVersion() async {
@@ -183,6 +362,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
       _option = selection.item2;
       _refreshRecommendedProfile();
     });
+    _persistDraft();
   }
 
   /// Guarded entry — the flow below awaits prefs/probes/backend calls
@@ -264,6 +444,11 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
           edition: _option?.option ?? '',
           configuration: _confOverrides,
         );
+    // Creation handed off — the draft has served its purpose. The
+    // check-json above is also the revalidation the persistence
+    // contract demands before start: a draft restored against a
+    // changed catalogue can never launch a stale download unchecked.
+    unawaited(_clearDraft());
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(context.t('Download started — track it in Activity')),
@@ -294,43 +479,72 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     ];
     return Scaffold(
       appBar: AppBar(title: Text(context.t('Create a virtual machine'))),
-      body: Focus(
-        focusNode: _stepFocus,
-        child: Stepper(
-          currentStep: _step,
-          onStepContinue: () {
-            if (_step == steps.length - 1) {
-              _finish();
-            } else if (_stepValid(_step)) {
-              _goToStep(_step + 1);
-            }
-          },
-          onStepCancel: _step == 0 ? null : () => _goToStep(_step - 1),
-          controlsBuilder: (context, details) => Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Row(
-              children: [
-                FilledButton(
-                  onPressed: _checking || !_stepValid(_step)
-                      ? null
-                      : details.onStepContinue,
-                  child: Text(
-                    _step == steps.length - 1
-                        ? context.t('Create')
-                        : context.t('Continue'),
-                  ),
+      body: Column(
+        children: [
+          if (_draftRestored)
+            MaterialBanner(
+              content: Text(
+                _draftCatalogMismatch
+                    ? context.t(
+                        'Draft restored — the catalogue changed, review the system selection',
+                      )
+                    : context.t('Draft restored from your previous session'),
+              ),
+              leading: const Icon(Icons.restore),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    setState(() => _draftRestored = false);
+                  },
+                  child: Text(context.t('Keep editing')),
                 ),
-                const SizedBox(width: 8),
-                if (details.onStepCancel != null)
-                  TextButton(
-                    onPressed: details.onStepCancel,
-                    child: Text(context.t('Back')),
-                  ),
+                TextButton(
+                  onPressed: _discardDraft,
+                  child: Text(context.t('Discard draft')),
+                ),
               ],
             ),
+          Expanded(
+            child: Focus(
+              focusNode: _stepFocus,
+              child: Stepper(
+                currentStep: _step,
+                onStepContinue: () {
+                  if (_step == steps.length - 1) {
+                    _finish();
+                  } else if (_stepValid(_step)) {
+                    _goToStep(_step + 1);
+                  }
+                },
+                onStepCancel: _step == 0 ? null : () => _goToStep(_step - 1),
+                controlsBuilder: (context, details) => Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Row(
+                    children: [
+                      FilledButton(
+                        onPressed: _checking || !_stepValid(_step)
+                            ? null
+                            : details.onStepContinue,
+                        child: Text(
+                          _step == steps.length - 1
+                              ? context.t('Create')
+                              : context.t('Continue'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (details.onStepCancel != null)
+                        TextButton(
+                          onPressed: details.onStepCancel,
+                          child: Text(context.t('Back')),
+                        ),
+                    ],
+                  ),
+                ),
+                steps: steps,
+              ),
+            ),
           ),
-          steps: steps,
-        ),
+        ],
       ),
     );
   }

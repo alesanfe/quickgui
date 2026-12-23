@@ -7596,3 +7596,42 @@ msgstr ""
 
 msgid "View every shortcut the app offers"
 msgstr ""
+
+msgid "Discard draft"
+msgstr ""
+
+msgid "Draft restored from your previous session"
+msgstr ""
+
+msgid "Draft restored — the catalogue changed, review the system selection"
+msgstr ""
+
+msgid "Recently modified"
+msgstr ""
+
+msgid "Sort by CPU cores"
+msgstr ""
+
+msgid "Sort by OS"
+msgstr ""
+
+msgid "Sort by RAM"
+msgstr ""
+
+msgid "Sort by disk size"
+msgstr ""
+
+msgid "Sort: by CPU cores"
+msgstr ""
+
+msgid "Sort: by OS"
+msgstr ""
+
+msgid "Sort: by RAM"
+msgstr ""
+
+msgid "Sort: by disk size"
+msgstr ""
+
+msgid "Sort: recently modified"
+msgstr ""

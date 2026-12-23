@@ -114,4 +114,104 @@ void main() {
       reason: 'focus stranded on the removed Back button',
     );
   });
+
+  group('QGUI-P0-017 draft persistence', () {
+    String draftJson({
+      int step = 2,
+      bool importImage = false,
+      String? osCode,
+      String? version,
+      String ram = '8G',
+      String disk = '128G',
+    }) {
+      final osPart = osCode == null ? '' : '"os":"$osCode",';
+      final versionPart = version == null ? '' : '"version":"$version",';
+      return '{"v":1,"step":$step,"import":$importImage,$osPart$versionPart'
+          '"profile":"linux","profileAuto":false,"ram":"$ram","cores":"6",'
+          '"disk":"$disk","viewer":"","startAfter":true,'
+          '"savedAt":"2026-01-02T03:04:05.000Z"}';
+    }
+
+    testWidgets('discrete choices persist the draft to preferences', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(preferences.store['createWizardDraft'], isNull);
+      await tester.tap(find.text('Import a disk image'));
+      await tester.pump();
+      // The write is unawaited — let the microtask queue flush.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final stored = preferences.store['createWizardDraft'] as String?;
+      expect(stored, isNotNull);
+      expect(stored, contains('"import":true'));
+    });
+
+    testWidgets('a stored draft restores state and shows the banner', (
+      tester,
+    ) async {
+      preferences.store['createWizardDraft'] = draftJson();
+      await open(tester);
+      // Restoration is async (prefs + catalogue) — drain microtasks.
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(
+        find.text('Draft restored from your previous session'),
+        findsOneWidget,
+      );
+      expect(find.text('Discard draft'), findsOneWidget);
+    });
+
+    testWidgets('a draft whose OS left the catalogue flags the mismatch', (
+      tester,
+    ) async {
+      // The harness catalogue is empty — any osCode fails to resolve.
+      preferences.store['createWizardDraft'] = draftJson(
+        osCode: 'ubuntu',
+        version: '24.04',
+      );
+      await open(tester);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(
+        find.text(
+          'Draft restored — the catalogue changed, review the system selection',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('discard wipes the stored draft and resets the wizard', (
+      tester,
+    ) async {
+      preferences.store['createWizardDraft'] = draftJson();
+      await open(tester);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.tap(find.text('Discard draft'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(preferences.store['createWizardDraft'], isNull);
+      expect(find.text('Discard draft'), findsNothing);
+    });
+
+    testWidgets('corrupt drafts are dropped instead of half-restored', (
+      tester,
+    ) async {
+      preferences.store['createWizardDraft'] = '{broken json';
+      await open(tester);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      // No banner, no crash — and the corrupt value is cleared so it
+      // does not shadow every future session.
+      expect(find.text('Discard draft'), findsNothing);
+      expect(preferences.store['createWizardDraft'], isNull);
+    });
+  });
 }
