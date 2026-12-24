@@ -1,3 +1,12 @@
+// Every test in this file spawns the CLI as a fresh `dart <script>`
+// process — VM startup plus kernel compilation of the entrypoint costs
+// seconds per spawn even unloaded, and the multi-spawn cases chain
+// several. Under full-suite parallel load the default 30s test timeout
+// is genuinely insufficient (the test logic itself is sound — isolated
+// runs finish in a fraction of the budget).
+@Timeout.factor(3)
+library;
+
 // Integration test for bin/quickgui_cli.dart (PLAT-07 first slice).
 // Runs the real script through the Dart VM against temp pool dirs —
 // self-skips when no `dart` binary is reachable.

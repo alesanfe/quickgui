@@ -56,12 +56,27 @@ void main() {
     }
   });
 
-  test('50 batched writes commit atomically under 500ms', () {
+  test('50 batched writes commit atomically in one pass', () {
     // writeAll performs one read-modify-commit pass for the whole map —
     // the pattern callers use for multi-key edits — instead of paying the
     // temp+backup+rename cost per key. The guardrail catches a regression
-    // to the per-key path (~seconds for 50 keys), not scheduler jitter on
-    // shared CI hosts.
+    // to the per-key path, and it must do so WITHOUT an absolute wall-clock
+    // budget: measured evidence shows the same correct code costing ~17ms
+    // isolated and ~2400ms under a sustained full-suite load spike, with a
+    // low spread that the instability skip cannot catch — an absolute
+    // budget cannot distinguish a regression from a loaded host.
+    //
+    // The ratio is load-invariant: a one-key writeAll is the SAME
+    // read-modify-commit pass with minimal CPU, so scheduler pressure
+    // multiplies both measurements equally. Batched-50 should cost a
+    // small multiple (more keys, same IO structure); a regression to
+    // per-key writes costs ~50 passes — the ratio explodes past any
+    // plausible load noise.
+    final baseline = reportPerf(
+      'conf-writeAll-1',
+      () => store.writeAll(conf, {'key_0': 'baseline'}),
+      runs: 3,
+    );
     final stats = reportPerf(
       'conf-writeAll-50',
       () => store.writeAll(conf, {
@@ -69,16 +84,15 @@ void main() {
       }),
       runs: 3,
     );
-    // Honour the framework's own instability contract (perf_stats.dart):
-    // when the spread exceeds 50% the minimum is noise, and "a
-    // borderline assert is inconclusive rather than a regression".
-    // Measured evidence: isolated in the same container this op costs
-    // ~17ms — under full-suite parallel load the same code measured
-    // min=913ms spread=313%. A genuine per-key regression is slow in
-    // EVERY sample (low spread), so it still fails here.
-    if (!stats.unstable) {
-      expect(stats.minMs, lessThan(500));
-    }
     expect(store.read(conf, 'key_49'), 'new_49');
+    if (stats.unstable || baseline.unstable) return; // noise — inconclusive
+    final floor = baseline.minMs < 1 ? 1 : baseline.minMs;
+    expect(
+      stats.minMs / floor,
+      lessThan(8),
+      reason: 'batched-50 cost ${stats.minMs}ms vs one-pass baseline '
+          '${baseline.minMs}ms — a per-key regression ratio is ~50x, '
+          'load multiplies both equally',
+    );
   });
 }

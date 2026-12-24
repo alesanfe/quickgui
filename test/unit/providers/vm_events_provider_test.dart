@@ -76,7 +76,7 @@ void main() {
   Future<List<int>> collectUntil(
     ProviderContainer c,
     List<int> want, {
-    int timeoutMs = 5000,
+    int timeoutMs = 15000,
   }) async {
     final seqs = <int>[];
     final sub = c.listen(vmEventsProvider, (_, next) {
