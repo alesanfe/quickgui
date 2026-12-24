@@ -95,9 +95,8 @@ Future<bool?> showConfValidationDialog(
   );
 }
 
-/// Runs the semantic validator over [entries] plus duplicate-key
-/// detection from the parsed document, and gates on the result through
-/// [showConfValidationDialog]. Returns true when the save may proceed
+/// Gates the save on the shared validation dialog over precomputed
+/// [issues]. Returns true when the save may proceed
 /// (no issues, or the user chose to save anyway).
 ///
 /// Shared so the editor and the settings page cannot drift apart on

@@ -15,7 +15,7 @@
 /// possibly intentional (save deserves a confirmation, not a veto).
 library;
 
-import 'vm_sorting.dart' show parseSizeMb, parseCpuCores;
+import 'vm_sorting.dart' show parseCpuCores, parseSizeMb;
 
 enum ConfIssueSeverity { error, warning }
 
@@ -429,7 +429,6 @@ List<ConfIssue> validateConfEntries(
           ConfIssueSeverity.warning,
           'quoting.embedded_quote',
           key: e.key,
-          params: const [],
         ),
       );
     }

@@ -438,7 +438,7 @@ extension on _ManagerState {
     if (!mounted || free == null) return true;
     final needed = ramMb * 1024 * 1024;
     if (free >= needed) return true;
-    return showConfirmDialog(
+    return await showConfirmDialog(
       context,
       title: context.t('Low disk space for suspend'),
       message: context.t(
