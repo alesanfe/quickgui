@@ -7985,3 +7985,23 @@ msgstr "Actualizaciones visuales en pausa"
 
 msgid "{0} operation(s) finished while paused"
 msgstr "{0} operación(es) terminaron durante la pausa"
+msgid "Could not capture the frame"
+msgstr "No se pudo capturar el fotograma"
+
+msgid "Enable clipboard sync?"
+msgstr "¿Activar la sincronización del portapapeles?"
+
+msgid "Enable sync"
+msgstr "Activar sincronización"
+
+msgid "Save a screenshot…"
+msgstr "Guardar una captura de pantalla…"
+
+msgid "Save screenshot"
+msgstr "Guardar captura de pantalla"
+
+msgid "View-only display — refreshes every 2 s. The mouse is unavailable; type with the field below."
+msgstr "Pantalla de solo visualización: se actualiza cada 2 s. El ratón no está disponible; escribe con el campo inferior."
+
+msgid "While sync is on, software inside the guest can replace your host clipboard at any moment — whatever you copied is silently lost, and pasted content may come from the guest rather than from you.\n\nTyping into the guest always asks first either way. Avoid copying passwords or sensitive data while sync is enabled."
+msgstr "Mientras la sincronización esté activa, el software dentro del invitado puede reemplazar tu portapapeles del anfitrión en cualquier momento: lo que copiaste se pierde silenciosamente y el contenido pegado puede provenir del invitado en lugar de ti.\n\nEscribir en el invitado siempre pide confirmación de todos modos. Evita copiar contraseñas o datos sensibles mientras la sincronización esté activada."

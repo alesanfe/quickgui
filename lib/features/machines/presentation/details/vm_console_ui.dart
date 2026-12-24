@@ -72,10 +72,17 @@ extension on _VmConsolePageState {
         ],
       ),
       // Clipboard sync + paste (QG-005).
+      // Paste is the safe direction — an explicit user action that
+      // already confirms before typing — so it must NOT be coupled to
+      // the passive sync toggle: what needs consent is the guest
+      // silently writing the host clipboard, not the user choosing to
+      // type their own clipboard into the guest. The gate matches the
+      // type field's: paste types through sendkey/HMP, which works in
+      // screendump mode exactly like the text below.
       LabeledIconButton(
         icon: Icons.paste,
         label: context.t('Paste clipboard into guest'),
-        onPressed: _vncActive && _clipboardSync ? _pasteClipboard : null,
+        onPressed: _running ? _pasteClipboard : null,
       ),
       IconButton(
         tooltip: _clipboardSync
@@ -88,10 +95,7 @@ extension on _VmConsolePageState {
               ? context.t('Clipboard sync: on')
               : context.t('Clipboard sync: off'),
         ),
-        onPressed: () {
-          setState(() => _clipboardSync = !_clipboardSync);
-          _savePref(prefConsoleClipboardSync, _clipboardSync);
-        },
+        onPressed: _toggleClipboardSync,
       ),
       // DISP-04: guest resolution follows the window via the agent.
       IconButton(
@@ -112,6 +116,16 @@ extension on _VmConsolePageState {
                 if (_autoResize) _lastRequestedSize = Size.zero;
               }
             : null,
+      ),
+      // QGUI-P1-024: user-controlled still capture — nothing is written
+      // until the save picker confirms a destination ("no auto-save").
+      IconButton(
+        tooltip: context.t('Save a screenshot…'),
+        icon: labeledIcon(
+          const Icon(Icons.photo_camera_outlined),
+          context.t('Save a screenshot…'),
+        ),
+        onPressed: _frame != null ? _takeScreenshot : null,
       ),
       // DISP-07: record the framebuffer to an animated GIF.
       IconButton(
@@ -242,6 +256,52 @@ extension on _VmConsolePageState {
               visualDensity: VisualDensity.compact,
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// QGUI-P1-024 headless/degraded visibility: screendump mode is a
+  /// read-only picture of the guest — without this banner nothing
+  /// explains why clicking the console does nothing and the keyboard
+  /// capture is off. Typing still works through the field below
+  /// (sendkey needs no display server), so the message says exactly
+  /// what is and is not available.
+  Widget _viewOnlyBanner(BuildContext context) {
+    return Positioned(
+      top: 8,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.visibility_outlined, size: 18),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Text(
+                    context.t(
+                      'View-only display — refreshes every 2 s. The mouse '
+                      'is unavailable; type with the field below.',
+                    ),
+                    softWrap: true,
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.t('Dismiss'),
+                  icon: labeledIcon(
+                    const Icon(Icons.close, size: 18),
+                    context.t('Dismiss'),
+                  ),
+                  onPressed: () => setState(() => _viewOnlyDismissed = true),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -523,6 +583,69 @@ extension on _VmConsolePageState {
         ),
       ),
     );
+  }
+
+  /// QGUI-P1-024 clipboard policy: enabling sync is a privacy-relevant
+  /// decision, so the first enable shows exactly what the guest gains
+  /// — once, persisted, never a per-toggle nag. Disabling never asks.
+  Future<void> _toggleClipboardSync() async {
+    if (_clipboardSync) {
+      setState(() => _clipboardSync = false);
+      unawaited(_savePref(prefConsoleClipboardSync, false));
+      return;
+    }
+    final prefs = ref.read(preferencesRepositoryProvider);
+    bool acked;
+    try {
+      acked = await prefs.getAs<bool>(prefConsoleClipboardAcked) ?? false;
+    } catch (_) {
+      // Unreadable preference store — the safe direction is asking
+      // again, never assuming consent.
+      acked = false;
+    }
+    if (!mounted) return;
+    if (!acked) {
+      final enable = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(dialogContext.t('Enable clipboard sync?')),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Text(
+              dialogContext.t(
+                'While sync is on, software inside the guest can replace '
+                'your host clipboard at any moment — whatever you copied '
+                'is silently lost, and pasted content may come from the '
+                'guest rather than from you.\n\n'
+                'Typing into the guest always asks first either way. '
+                'Avoid copying passwords or sensitive data while sync '
+                'is enabled.',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(dialogContext.t('Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(dialogContext.t('Enable sync')),
+            ),
+          ],
+        ),
+      );
+      if (enable != true || !mounted) return;
+      try {
+        await prefs.set(prefConsoleClipboardAcked, true);
+      } catch (_) {
+        // A lost ack only re-asks on the next enable — it must not
+        // veto the consent the user just gave.
+      }
+      if (!mounted) return;
+    }
+    setState(() => _clipboardSync = true);
+    unawaited(_savePref(prefConsoleClipboardSync, true));
   }
 
   void _typeText() {

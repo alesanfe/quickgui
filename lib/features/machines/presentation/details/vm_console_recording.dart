@@ -15,6 +15,53 @@ const _recMaxWidth = 640;
 const _recordingsKeep = 10;
 
 extension on _VmConsolePageState {
+  /// QGUI-P1-024 screenshot policy — "no auto-save": the framebuffer is
+  /// already in memory (VNC stream or screendump, both modes), so a
+  /// still capture needs no backend round-trip and writes NOTHING until
+  /// the user picks a destination. This is deliberately separate from
+  /// `quickemu --screenshot`, whose timestamped file lands in the VM
+  /// directory whether the user wants it or not.
+  Future<void> _takeScreenshot() async {
+    final frame = _frame;
+    if (frame == null) return;
+    try {
+      final data = await frame.toByteData();
+      if (data == null || !mounted) return;
+      final width = frame.width;
+      final height = frame.height;
+      final rgba = data.buffer.asUint8List();
+      // PNG encode of a full-resolution frame is CPU-heavy and
+      // `Future(fn)` would still run it on the UI isolate — this one
+      // really leaves: plain bytes + dimensions cross the isolate
+      // boundary, the image construction happens inside.
+      final bytes = await Isolate.run<Uint8List>(() {
+        final shot = img.Image.fromBytes(
+          width: width,
+          height: height,
+          bytes: rgba.buffer,
+          numChannels: 4,
+        );
+        return img.encodePng(shot);
+      });
+      if (!mounted) return;
+      final target = await FilePicker.saveFile(
+        dialogTitle: context.t('Save screenshot'),
+        fileName: '${widget.vm}-console.png',
+        bytes: bytes,
+        mimeType: 'image/png',
+      );
+      if (target == null || !mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t('Saved to {0}', args: ['$target']))),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t('Could not capture the frame'))),
+      );
+    }
+  }
+
   /// Toggles frame capture: periodic ui.Image→img.Image snapshots
   /// (downscaled) while recording; on stop encodes an animated GIF via
   /// the `image` package and asks where to save it.

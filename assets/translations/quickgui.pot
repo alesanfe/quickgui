@@ -7989,3 +7989,24 @@ msgstr ""
 
 msgid "{0} operation(s) finished while paused"
 msgstr ""
+
+msgid "Could not capture the frame"
+msgstr ""
+
+msgid "Enable clipboard sync?"
+msgstr ""
+
+msgid "Enable sync"
+msgstr ""
+
+msgid "Save a screenshot…"
+msgstr ""
+
+msgid "Save screenshot"
+msgstr ""
+
+msgid "View-only display — refreshes every 2 s. The mouse is unavailable; type with the field below."
+msgstr ""
+
+msgid "While sync is on, software inside the guest can replace your host clipboard at any moment — whatever you copied is silently lost, and pasted content may come from the guest rather than from you.\n\nTyping into the guest always asks first either way. Avoid copying passwords or sensitive data while sync is enabled."
+msgstr ""

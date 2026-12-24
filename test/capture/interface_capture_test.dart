@@ -11434,13 +11434,13 @@ void main() {
         await t.pump(const Duration(milliseconds: 200));
       }
     },
-    // 466 — console toolbar 'Clipboard sync' toggled off (default
-    // on): sync_disabled icon, 'Clipboard sync: off' label and the
-    // paste button disables.
-    '466_console_clip_sync_off': (t) async {
+    // 466 — console toolbar 'Clipboard sync' first enable: sync is
+    // opt-in, so enabling shows the privacy consent dialog explaining
+    // the guest-to-host overwrite risk before anything turns on.
+    '466_console_clip_sync_consent': (t) async {
       await _drainVnc(t, rounds: 4);
-      await t.tap(find.byTooltip('Clipboard sync: on'));
-      for (var i = 0; i < 4; i++) {
+      await t.tap(find.byTooltip('Clipboard sync: off'));
+      for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 200));
       }
     },

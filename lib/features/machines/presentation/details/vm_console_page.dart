@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:clock/clock.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -112,13 +113,19 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
   final _recFrames = <img.Image>[];
 
   // Clipboard (QG-005).
-  bool _clipboardSync = true;
+  // Opt-in default — see _loadPrefs for why sync never starts implicit.
+  bool _clipboardSync = false;
 
   // Fullscreen (QG-003).
   bool _fullscreen = false;
   bool _dropping = false;
   bool _overlayVisible = true;
   Timer? _overlayTimer;
+
+  // QGUI-P1-024: session dismissal of the view-only explanation —
+  // the banner is the only thing telling the user why direct input
+  // is dead in screendump mode, so it returns on the next visit.
+  bool _viewOnlyDismissed = false;
 
   // Reconnection (QG-006).
   static const _reconnectPolicy = ReconnectPolicy();
@@ -172,7 +179,12 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
     if (!mounted) return;
     setState(() {
       _prefGrab = grab ?? true;
-      _clipboardSync = clip ?? true;
+      // Clipboard sync is opt-in, never implicit: the consent dialog
+      // only gates explicit enables, so a default-on would mean most
+      // users sync without ever having been told the guest can write
+      // their clipboard. Users who relied on the old default re-enable
+      // once — this time informed.
+      _clipboardSync = clip ?? false;
       _scaleMode = consoleScaleModeParse(scale);
       _autoResize = ar ?? false;
       _guestDpi = dpi;
@@ -618,6 +630,12 @@ class _VmConsolePageState extends ConsumerState<VmConsolePage>
                     if (_vncState == VncConnectionState.reconnecting ||
                         _vncState == VncConnectionState.starting)
                       _reconnectBanner(context),
+                    if (!_vncActive &&
+                        _running &&
+                        _frame != null &&
+                        !_viewOnlyDismissed &&
+                        !_fullscreen)
+                      _viewOnlyBanner(context),
                     if (_dropping) _dropOverlay(context, scheme),
                   ],
                 ),

@@ -4,8 +4,8 @@
 
 | | Embedded console | External viewer (`spicy`) |
 |---|---|---|
-| Display | QEMU `screendump` screenshots (~2 s poll) | Real-time SPICE video |
-| Input | `sendkey` chords + typed text | Full keyboard/mouse/pointer grab |
+| Display | VNC live stream when the VM publishes one, QEMU `screendump` (~2 s poll) otherwise | Real-time SPICE video |
+| Input | Full keyboard/mouse over VNC (with grab and `Ctrl+Alt+G` release); `sendkey` chords + typed text in screendump mode | Full keyboard/mouse/pointer grab |
 | Audio/USB | — | Yes |
 | Requires | nothing extra | `spice-gtk` / `spicy` installed |
 
@@ -86,10 +86,36 @@ The console picks the best channel available, in order:
    features (audio, USB redirection, shared clipboard).
 2. **Screendump polling** — otherwise the console polls QEMU
    `screendump` (~2 s): enough for rescue work, GRUB menus and OS
-   installers, still one-way for input via `sendkey` chords.
+   installers, still one-way for input via `sendkey` chords. A
+   **view-only banner** says so in the console itself: the mouse does
+   nothing in this mode and typed input goes through the text field
+   below the display. The banner dismisses for the session.
 
 For full interaction (audio, USB, clipboard) use **Open external
 viewer** — `spicy`/SPICE remains the most complete path.
+
+## Clipboard policy and screenshots
+
+Two directions, two rules:
+
+- **Host → guest** (paste button) types your host clipboard into the
+  guest — available whenever the machine runs (it uses the same
+  `sendkey` path as the type field, so it works even in view-only
+  screendump mode) and always asks first when the text spans several
+  lines. It is an explicit action, so it needs no opt-in.
+- **Guest → host** (clipboard sync toggle) is **off by default** and
+  the first enable shows exactly what you are accepting: while sync
+  is on, software inside the guest can replace your host clipboard
+  at any moment — whatever you copied is silently lost. The consent
+  is remembered; disabling never asks. Avoid copying passwords or
+  sensitive data while sync is enabled.
+
+The **screenshot button** encodes the current framebuffer to PNG in
+memory and asks where to save it — nothing is written anywhere until
+you pick a destination (unlike `quickemu --screenshot`, which drops a
+timestamped file into the VM directory whether you want it or not).
+Recording to GIF/video follows the same save-picker rule, or the
+rotating `<vm>/recordings/` folder when you choose it explicitly.
 
 ## Encrypted remote SPICE (TLS)
 

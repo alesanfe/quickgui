@@ -92,6 +92,11 @@ const String prefConsoleKeyboardGrab = 'consoleKeyboardGrab';
 /// Console: synchronise clipboard between host and guest (RFB cut text).
 const String prefConsoleClipboardSync = 'consoleClipboardSync';
 
+/// Console: the user has seen the clipboard-sync privacy warning —
+/// enabling sync without the warning requires this acknowledgement
+/// exactly once, not on every toggle.
+const String prefConsoleClipboardAcked = 'consoleClipboardAcked';
+
 /// Console scale mode prefix — stored per VM as `'$prefConsoleScaleMode<vm>'`.
 const String prefConsoleScaleMode = 'consoleScaleMode_';
 
