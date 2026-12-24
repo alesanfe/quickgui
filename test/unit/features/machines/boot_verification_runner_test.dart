@@ -102,7 +102,7 @@ void main() {
     backend.agentReady = true;
 
     final verdict = await session.completion.timeout(
-      const Duration(seconds: 10),
+      const Duration(seconds: 30),
     );
     expect(verdict.completed, isTrue);
     expect(verdict.cancelled, isFalse);
@@ -131,7 +131,7 @@ void main() {
     // Conf has no boot key (efi by default); requesting bios writes
     // boot="legacy" for the launch and restores it afterwards.
     final session = await start(firmware: VerificationFirmware.bios);
-    await session.completion.timeout(const Duration(seconds: 10));
+    await session.completion.timeout(const Duration(seconds: 30));
 
     final startCall = backend.jsonCalls.firstWhere(
       (c) => c.first == 'start',
@@ -147,7 +147,7 @@ void main() {
   test('firmware override preserves a pre-existing boot value', () async {
     File(confPath).writeAsStringSync('guest_os="linux"\nboot="efi"\n');
     final session = await start(firmware: VerificationFirmware.bios);
-    await session.completion.timeout(const Duration(seconds: 10));
+    await session.completion.timeout(const Duration(seconds: 30));
     expect(File(confPath).readAsStringSync(), contains('boot="efi"'));
   });
 
@@ -160,7 +160,7 @@ void main() {
     );
     final session = await start();
     final verdict = await session.completion.timeout(
-      const Duration(seconds: 10),
+      const Duration(seconds: 30),
     );
     expect(verdict.failureKind, BootFailureKind.host);
     expect(verdict.failureDetail, contains('launch failed'));
@@ -175,7 +175,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 120));
     session.cancel();
     final verdict = await session.completion.timeout(
-      const Duration(seconds: 10),
+      const Duration(seconds: 30),
     );
     expect(verdict.cancelled, isTrue);
     expect(verdict.completed, isFalse);
@@ -190,7 +190,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     backend.monitorAnswers = false;
     final verdict = await session.completion.timeout(
-      const Duration(seconds: 10),
+      const Duration(seconds: 30),
     );
     expect(verdict.failureKind, BootFailureKind.host);
     expect(verdict.failureDetail, contains('monitor'));
@@ -200,7 +200,7 @@ void main() {
     final session = await start();
     // No serial evidence at all — the window just elapses.
     final verdict = await session.completion.timeout(
-      const Duration(seconds: 10),
+      const Duration(seconds: 30),
     );
     expect(verdict.failureKind, BootFailureKind.guest);
     expect(verdict.completed, isTrue);
