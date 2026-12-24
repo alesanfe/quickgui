@@ -190,36 +190,44 @@ class VmConfigFileStore implements VmConfigStore {
   /// support degrades to the previous unserialized behaviour rather
   /// than failing the write.
   static void _mutate(String confPath, void Function() fn) {
-    final lockPath = '${_resolve(File(confPath)).path}.lock';
+    final resolved = _resolve(File(confPath));
+    final lockPath = '${resolved.path}.lock';
     final raf = File(lockPath).openSync(mode: FileMode.write);
     var locked = false;
-    // Dart's lockSync is a non-blocking fcntl: contention throws
-    // FileSystemException instead of waiting. Two error families must
-    // not be treated alike:
+    // The lock is taken BLOCKING: the kernel queues the waiter until
+    // the holder releases or dies — fcntl locks never outlive the
+    // holder, so waiting cannot deadlock on a stale lock. A retry
+    // budget was the wrong shape for this: contention never lasts
+    // (critical sections are milliseconds), yet under full-suite load
+    // the non-blocking loop still degraded and concurrent writers
+    // collided on the staging file. With a blocking acquisition there
+    // is no budget to exhaust and no convoy of lockstep contenders.
     //
-    // - Contention (EAGAIN/EACCES/ENOLCK): a live holder is inside
-    //   its critical section — or was descheduled there under load,
-    //   which can outlast any short deadline. fcntl locks release
-    //   themselves when the holder dies, so waiting is safe and a
-    //   generous budget is correct: degrading to an unserialized
-    //   write because a machine was busy is how keys get lost.
-    // - Anything else (EINVAL/ENOTSUP/…): the filesystem cannot take
-    //   the lock at all; retrying changes nothing, so degrade to the
-    //   previous unserialized behaviour immediately.
+    // Errors still split into the same two families:
     //
-    // Backoff is jittered so lockstep contenders do not convoy, and
-    // the Stopwatch is monotonic — a wall-clock jump (NTP sync,
-    // suspend/resume) mid-retry must not stretch the budget.
+    // - Contention-family (ENOLCK when the kernel lock table is full,
+    //   or any unknown errno — safest direction): transient, worth a
+    //   generous retry budget. EAGAIN/EACCES cannot occur here at
+    //   all — a blocking request never reports contention.
+    // - Anything else (EINVAL/ENOTSUP/ENOSYS/…): the filesystem
+    //   cannot take the lock; retrying changes nothing, so degrade
+    //   to the best-effort unserialized write immediately. Even
+    //   degraded, the per-process staging file keeps the write
+    //   atomic — never corrupted, never spuriously failed.
+    //
+    // Backoff is jittered, and the Stopwatch is monotonic — a
+    // wall-clock jump (NTP sync, suspend/resume) mid-retry must not
+    // stretch the budget.
     final sw = Stopwatch()..start();
     final jitter = Random();
     var attempt = 0;
     while (!locked) {
       try {
-        raf.lockSync();
+        raf.lockSync(FileLock.blockingExclusive);
         locked = true;
       } on FileSystemException catch (e) {
         if (!_isLockContention(e)) break;
-        if (sw.elapsed > const Duration(seconds: 15)) break;
+        if (sw.elapsed > const Duration(seconds: 30)) break;
         final backoff = 10 + attempt * 5;
         sleep(
           Duration(milliseconds: jitter.nextInt(backoff.clamp(10, 120)) + 5),
@@ -228,10 +236,37 @@ class VmConfigFileStore implements VmConfigStore {
       }
     }
     try {
+      // Stale staging files are only ever orphans: the lock holder
+      // is the only writer inside the critical section, so nothing
+      // matching the staging prefix can be in flight right now.
+      // (A crashed writer never cleans up — without the sweep the
+      // per-process names would accumulate.)
+      if (locked) _sweepStagingOrphans(resolved);
       fn();
     } finally {
       if (locked) raf.unlockSync();
       raf.closeSync();
+    }
+  }
+
+  /// Best-effort deletion of orphaned staging files beside [file] —
+  /// every `<conf>.quickgui-tmp*` that no live writer can own. Only
+  /// ever called with the mutation lock held.
+  static void _sweepStagingOrphans(File file) {
+    final prefix = '${p.basename(file.path)}.quickgui-tmp';
+    try {
+      for (final entry in file.parent.listSync()) {
+        if (entry is! File) continue;
+        if (!p.basename(entry.path).startsWith(prefix)) continue;
+        try {
+          entry.deleteSync();
+        } on FileSystemException {
+          // Orphan cleanup is best-effort — a write must never fail
+          // because a stale temp could not be removed.
+        }
+      }
+    } on FileSystemException {
+      // Unreadable sibling directory: same best-effort contract.
     }
   }
 
@@ -377,12 +412,23 @@ class VmConfigFileStore implements VmConfigStore {
     return log.existsSync() ? log.readAsLinesSync() : const [];
   }
 
+  /// Per-process staging file for one atomic write. The name carries
+  /// the pid plus a random suffix: even when the mutation lock cannot
+  /// serialize (filesystem without flock), concurrent writers stage
+  /// into *different* files — verification can never read another
+  /// writer's bytes, and the atomic rename always lands the writer's
+  /// own verified content. The worst degraded outcome is a lost key
+  /// (last-writer-wins), never a corrupted conf or a spurious
+  /// verification failure.
+  static File _stagingFile(File file) =>
+      File('${file.path}.quickgui-tmp.$pid.${Random().nextInt(0x7fffffff)}');
+
   /// Synchronous wrapper used by [write] and `key="value"` editing paths.
   /// The atomic pipeline is cheap enough to run synchronously: confs are
   /// small and the rename happens on the local filesystem.
   static void unawaitedWrite(String confPath, String content) {
     final file = _resolve(File(confPath));
-    final tmp = File('${file.path}.quickgui-tmp');
+    final tmp = _stagingFile(file);
     try {
       tmp.writeAsStringSync(content, flush: true);
       // String round-trip verification: a lone surrogate encodes to
@@ -398,7 +444,7 @@ class VmConfigFileStore implements VmConfigStore {
   /// pass through a UTF-8 decode/encode round-trip.
   static void unawaitedWriteBytes(String confPath, List<int> bytes) {
     final file = _resolve(File(confPath));
-    final tmp = File('${file.path}.quickgui-tmp');
+    final tmp = _stagingFile(file);
     try {
       tmp.writeAsBytesSync(bytes, flush: true);
       _commitStaged(file, tmp, () {
