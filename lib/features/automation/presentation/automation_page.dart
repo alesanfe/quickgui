@@ -535,6 +535,8 @@ class _AutomationPageState extends ConsumerState<AutomationPage>
     // The dir can be deleted between exists() and list() — a missing
     // pool must not abort the scan (same contract as vm_library).
     try {
+      // asyncscan:deliberate — user-triggered flow, no widget test
+      // pumps it; see test/architecture/no_async_scan_io_test.dart.
       await for (final e in root.list(followLinks: false)) {
         if (e is File && e.path.endsWith('.conf')) {
           // Strip only the trailing suffix — replaceAll would also eat

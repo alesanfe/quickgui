@@ -8028,3 +8028,36 @@ msgstr ""
 
 msgid "{0}: \"{1}\" writes to a host file — the guest output lands outside the virtual machine."
 msgstr ""
+
+msgid "Could not restore the backup: {0}"
+msgstr ""
+
+msgid "Machines stored there are hidden until the location can be read again — nothing has been deleted"
+msgstr ""
+
+msgid "Manage pools"
+msgstr ""
+
+msgid "Storage pool unavailable: {0}"
+msgstr ""
+
+msgid "{0} storage pools unavailable"
+msgstr ""
+
+msgid "{0} — location unavailable; its machines are hidden until it can be read again"
+msgstr ""
+
+msgid "{0}: \"{1}\" holds credentials (keys, tokens) — sharing it hands them to the guest verbatim."
+msgstr ""
+
+msgid "{0}: \"{1}\" is a symbolic link — the guest will see wherever it resolves to, which may not be what you meant to share."
+msgstr ""
+
+msgid "{0}: \"{1}\" is a system directory — sharing it exposes host system files to the guest with full access."
+msgstr ""
+
+msgid "{0}: \"{1}\" is your whole home directory — everything in it, including credentials and documents, becomes visible to the guest. Share a narrower folder instead."
+msgstr ""
+
+msgid "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."
+msgstr ""

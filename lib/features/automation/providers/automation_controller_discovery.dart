@@ -179,6 +179,8 @@ class _AutomationDiscovery {
       // froze the UI on large workdirs.
       // ignore: avoid_slow_async_io
       if (await root.exists()) {
+        // asyncscan:deliberate — user-triggered flow, no widget test
+        // pumps it; see test/architecture/no_async_scan_io_test.dart.
         await for (final e in root.list(followLinks: false)) {
           if (e is Directory) vmDirs.add(e.path);
         }

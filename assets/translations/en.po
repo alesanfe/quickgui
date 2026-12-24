@@ -8024,3 +8024,36 @@ msgstr "{0}: \"{1}\" shares host filesystem with the guest — software inside t
 
 msgid "{0}: \"{1}\" writes to a host file — the guest output lands outside the virtual machine."
 msgstr "{0}: \"{1}\" writes to a host file — the guest output lands outside the virtual machine."
+
+msgid "Could not restore the backup: {0}"
+msgstr "Could not restore the backup: {0}"
+
+msgid "Machines stored there are hidden until the location can be read again — nothing has been deleted"
+msgstr "Machines stored there are hidden until the location can be read again — nothing has been deleted"
+
+msgid "Manage pools"
+msgstr "Manage pools"
+
+msgid "Storage pool unavailable: {0}"
+msgstr "Storage pool unavailable: {0}"
+
+msgid "{0} storage pools unavailable"
+msgstr "{0} storage pools unavailable"
+
+msgid "{0} — location unavailable; its machines are hidden until it can be read again"
+msgstr "{0} — location unavailable; its machines are hidden until it can be read again"
+
+msgid "{0}: \"{1}\" holds credentials (keys, tokens) — sharing it hands them to the guest verbatim."
+msgstr "{0}: \"{1}\" holds credentials (keys, tokens) — sharing it hands them to the guest verbatim."
+
+msgid "{0}: \"{1}\" is a symbolic link — the guest will see wherever it resolves to, which may not be what you meant to share."
+msgstr "{0}: \"{1}\" is a symbolic link — the guest will see wherever it resolves to, which may not be what you meant to share."
+
+msgid "{0}: \"{1}\" is a system directory — sharing it exposes host system files to the guest with full access."
+msgstr "{0}: \"{1}\" is a system directory — sharing it exposes host system files to the guest with full access."
+
+msgid "{0}: \"{1}\" is your whole home directory — everything in it, including credentials and documents, becomes visible to the guest. Share a narrower folder instead."
+msgstr "{0}: \"{1}\" is your whole home directory — everything in it, including credentials and documents, becomes visible to the guest. Share a narrower folder instead."
+
+msgid "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."
+msgstr "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."

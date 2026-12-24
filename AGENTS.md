@@ -226,3 +226,18 @@ and the app crashes on startup.
   pid: util-linux `/usr/bin/kill` without `--` kills the caller itself;
   the bash builtin accepts the wrong form and hides the bug in
   interactive testing.
+- Real async IO streams never drain inside `testWidgets`/FakeAsync —
+  `await for` over `Directory.list()` in a provider scan path leaves
+  the provider in perpetual loading, and every `pumpAndSettle` in a
+  widget test that mounts the shell times out (the loading UI animates
+  forever). Use `listSync` in scan paths (as the manager's own scanner
+  already does); the symptom is `pumpAndSettle timed out` with
+  `transientCallbackCount` stuck at 1. Diagnose with a manual pump loop
+  printing `binding.hasScheduledFrame`/`transientCallbackCount`, and
+  compare against a `git archive HEAD` pristine tree — not a clone,
+  which the mount's ownership blocks.
+- Docker Desktop recovery: when overlay2 starts failing with
+  `read-only file system` and the engine then refuses to boot
+  (`wsl-bootstrap ... mkfs: exit status 1`), a full `wsl --shutdown`
+  plus Docker Desktop restart brought the daemon back with images
+  intact — try it before any destructive data reset.
