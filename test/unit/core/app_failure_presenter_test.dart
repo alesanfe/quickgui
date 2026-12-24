@@ -10,12 +10,13 @@ void main() {
   const presenter = AppFailurePresenter();
 
   group('AppFailurePresenter', () {
-    test('passes AppFailure through unchanged', () {
-      const f = AppFailure(
+    test('passes a stamped AppFailure through as the same instance', () {
+      final f = AppFailure(
         AppFailureKind.timeout,
         'BACKEND_TIMEOUT',
         'Timed out.',
         retryable: true,
+        timestamp: DateTime.utc(2026, 1, 2, 3, 4, 5),
       );
       expect(presenter.present(f), same(f));
     });
@@ -116,6 +117,36 @@ void main() {
       final line = f.toReportLine();
       expect(line, contains('code=UNEXPECTED_ERROR'));
       expect(line, isNot(contains('StackTrace')));
+    });
+
+    test('presentation stamps the failure time (QGUI-P0-035)', () {
+      final before = DateTime.now().toUtc();
+      final f = presenter.present(Exception('boom'));
+      final after = DateTime.now().toUtc();
+      expect(f.timestamp, isNotNull);
+      expect(
+        f.timestamp!.isBefore(before) || f.timestamp!.isAfter(after),
+        isFalse,
+        reason:
+            'the stamp is the moment the error surfaced — the '
+            'diagnostically meaningful time a report can be anchored to',
+      );
+      // And the report line carries it — an exported diagnostic
+      // without a time anchor is nearly useless in triage.
+      expect(f.toReportLine(), contains('at='));
+    });
+
+    test('a pre-stamped failure keeps its original timestamp', () {
+      const original = AppFailure(AppFailureKind.internal, 'X', 'x');
+      final stamped = original.stamped(DateTime.utc(2026, 1, 2, 3, 4, 5));
+      final f = presenter.present(stamped);
+      expect(
+        f.timestamp,
+        DateTime.utc(2026, 1, 2, 3, 4, 5),
+        reason:
+            'an existing stamp is evidence — never overwritten by '
+            'a later presentation pass',
+      );
     });
   });
 }

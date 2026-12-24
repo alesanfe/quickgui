@@ -41,7 +41,15 @@ class AppFailurePresenter {
     String? operation,
     bool? retryable,
   }) {
-    final base = _classify(error, localize, retryable);
+    var base = _classify(error, localize, retryable);
+    // QGUI-P0-035 "error id, timestamp": the failure surface and
+    // reports display when the error happened — presentation time is
+    // that moment to within milliseconds, and construction sites are
+    // const-unable to stamp it themselves. An already-stamped failure
+    // passes through as the identical instance.
+    if (base.timestamp == null) {
+      base = base.stamped(DateTime.now().toUtc());
+    }
     if (vm == null && operation == null) return base;
     return AppFailure(
       base.kind,
@@ -56,6 +64,7 @@ class AppFailurePresenter {
       partialChanges: base.partialChanges,
       suggestion: base.suggestion,
       cause: base.cause,
+      timestamp: base.timestamp,
     );
   }
 

@@ -48,6 +48,7 @@ class AppFailure implements Exception {
     this.partialChanges = false,
     this.suggestion,
     this.cause,
+    this.timestamp,
   });
 
   /// Family used for icons, filtering and suggested remediation.
@@ -87,6 +88,13 @@ class AppFailure implements Exception {
 
   /// Underlying exception/error for log correlation.
   final Object? cause;
+
+  /// When the failure surfaced, UTC. Nullable for const construction
+  /// sites; the presenter stamps it at presentation time when
+  /// absent — the moment an error reaches the user is the diagnostically
+  /// meaningful one, and it is what reports and the failure surface
+  /// display (QGUI-P0-035 "error id, timestamp").
+  final DateTime? timestamp;
 
   /// Map a `VmConfigWriteException`-style file failure to a typed error.
   factory AppFailure.fileWrite(
@@ -162,12 +170,32 @@ class AppFailure implements Exception {
   /// Short one-line summary for activity tiles/log lines.
   String get summary => '$code: $userMessage';
 
+  /// Copy carrying [at] as the timestamp — the presenter funnels
+  /// every surfaced failure through this when construction sites left
+  /// the field unset. All other fields are preserved verbatim.
+  AppFailure stamped(DateTime at) => AppFailure(
+    kind,
+    code,
+    userMessage,
+    technical: technical,
+    vm: vm,
+    operation: operation,
+    phase: phase,
+    exitCode: exitCode,
+    retryable: retryable,
+    partialChanges: partialChanges,
+    suggestion: suggestion,
+    cause: cause,
+    timestamp: at,
+  );
+
   /// Safe report line with technical detail but no stack trace — callers
   /// keep `cause` for internal logs, never in user reports.
   String toReportLine() {
     final parts = <String>[
       'code=$code',
       'kind=${kind.name}',
+      if (timestamp != null) 'at=${timestamp!.toIso8601String()}',
       if (vm != null) 'vm=$vm',
       if (operation != null) 'operation=$operation',
       if (phase != null) 'phase=$phase',

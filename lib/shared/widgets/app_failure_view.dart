@@ -58,6 +58,26 @@ class AppFailureView extends StatelessWidget {
                       context.t('Affected: {0}', args: [affected]),
                       style: textTheme.bodySmall,
                     ),
+                  // QGUI-P0-035 "error id, timestamp": the stable code
+                  // is what a report can be searched by, and the
+                  // timestamp anchors it in time — both small-print,
+                  // never the primary message.
+                  Text(
+                    [
+                      failure.code,
+                      if (failure.timestamp != null)
+                        failure.timestamp!
+                            .toLocal()
+                            .toString()
+                            .split('.')
+                            .first,
+                    ].join(' · '),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                    ),
+                  ),
                   if (failure.partialChanges)
                     Text(
                       context.t(
