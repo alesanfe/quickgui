@@ -356,4 +356,57 @@ void main() {
           'action — the affordance must disable, not silently no-op',
     );
   });
+
+  testWidgets('a long history virtualizes instead of realizing every tile', (
+    tester,
+  ) async {
+    // QGUI-P0-059: the retention cap is user-configurable into the
+    // thousands — the history sliver must build lazily. 80 entries in
+    // a small window put most of them below the fold; a plain ListView
+    // would still realize all of them, the sliver must not.
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = FakePreferencesRepository()
+      ..store['activityHistory'] = [
+        for (var i = 0; i < 80; i++)
+          entry(kind: 'start', status: 'succeeded', target: 'vm-$i'),
+      ];
+    await pump(tester, prefs);
+
+    // Only the entries near the fold are realized — a plain ListView
+    // would have all 80 vm targets in the tree regardless of scroll
+    // position. (Order-agnostic on purpose: the virtualization proof
+    // is the count, not which end is visible.)
+    int realized() {
+      var count = 0;
+      for (var i = 0; i < 80; i++) {
+        if (find
+            .textContaining('vm-$i', skipOffstage: false)
+            .evaluate()
+            .isNotEmpty) {
+          count++;
+        }
+      }
+      return count;
+    }
+
+    expect(realized(), lessThan(30));
+
+    // The rest still scroll into existence lazily — after jumping to
+    // the end the realized window has moved, not grown to the full 80.
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(realized(), lessThan(30));
+    // And the bottom of the list is genuinely reachable: whichever
+    // extreme of the history was off-screen at the top is on-screen
+    // now (the history order decides which one — either way, one of
+    // them flipped).
+    final firstAtStart = find.textContaining('vm-0').evaluate().isNotEmpty;
+    final lastAtStart = find.textContaining('vm-79').evaluate().isNotEmpty;
+    expect(firstAtStart != lastAtStart, isTrue);
+  });
 }

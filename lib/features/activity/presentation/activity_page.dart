@@ -286,63 +286,93 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
               ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            // ACT-002: a dead --op-watch stream pauses live progress —
-            // say so instead of letting tiles look silently frozen.
-            if (activity.degradedStreams.isNotEmpty) ...[
-              _streamDegradedBanner(activity.degradedStreams),
-              const SizedBox(height: 12),
-            ],
-            if (_frozen != null) ...[
-              _visualFreezeBanner(live),
-              const SizedBox(height: 12),
-            ],
-            // The whole filter bar hides on an empty history — disabled
-            // controls still read as dead weight above the empty-state
-            // call to action (VISTA-036).
-            if (all.isNotEmpty) _searchField(),
-            if (all.isNotEmpty) const SizedBox(height: 12),
-            _filterChips(
-              all,
-              tabs,
-              kinds,
-              targets,
-              origins,
-              requiresActionCount,
-            ),
-            const SizedBox(height: 16),
-            if (_tab == _StatusTab.running || _tab == _StatusTab.all) ...[
-              if (visibleActive.isNotEmpty)
-                SectionHeader(context.t('In progress'), prominent: true),
-              for (final op in visibleActive) OperationTile(op: op),
-              if (visibleActive.isNotEmpty) const SizedBox(height: 16),
-            ],
-            if (filtered.isNotEmpty || visibleActive.isNotEmpty)
-              SectionHeader(
-                context.t('History'),
-                prominent: true,
-                // Bulk retry for failed operations that can be
-                // re-dispatched without user confirmation — destructive
-                // ones keep their per-entry confirm (QG-014).
-                trailing: _retryableFailed(all).isEmpty
-                    ? null
-                    : TextButton.icon(
-                        icon: const Icon(Icons.replay, size: 18),
-                        label: Text(
-                          context.t(
-                            'Retry all ({0})',
-                            args: ['${_retryableFailed(all).length}'],
-                          ),
+        // QGUI-P0-059: the history is the one unbounded part of this
+        // page — users can raise the retention cap into the thousands,
+        // and a plain ListView would realize every tile up front. The
+        // bounded chrome (banners, filters, the handful of in-progress
+        // operations) stays in a box adapter; the history entries are
+        // a lazily-built sliver.
+        body: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ACT-002: a dead --op-watch stream pauses live
+                    // progress — say so instead of letting tiles look
+                    // silently frozen.
+                    if (activity.degradedStreams.isNotEmpty) ...[
+                      _streamDegradedBanner(activity.degradedStreams),
+                      const SizedBox(height: 12),
+                    ],
+                    if (_frozen != null) ...[
+                      _visualFreezeBanner(live),
+                      const SizedBox(height: 12),
+                    ],
+                    // The whole filter bar hides on an empty history —
+                    // disabled controls still read as dead weight above
+                    // the empty-state call to action (VISTA-036).
+                    if (all.isNotEmpty) _searchField(),
+                    if (all.isNotEmpty) const SizedBox(height: 12),
+                    _filterChips(
+                      all,
+                      tabs,
+                      kinds,
+                      targets,
+                      origins,
+                      requiresActionCount,
+                    ),
+                    const SizedBox(height: 16),
+                    if (_tab == _StatusTab.running ||
+                        _tab == _StatusTab.all) ...[
+                      if (visibleActive.isNotEmpty)
+                        SectionHeader(
+                          context.t('In progress'),
+                          prominent: true,
                         ),
-                        onPressed: _retryAllFailed,
+                      for (final op in visibleActive) OperationTile(op: op),
+                      if (visibleActive.isNotEmpty) const SizedBox(height: 16),
+                    ],
+                    if (filtered.isNotEmpty || visibleActive.isNotEmpty)
+                      SectionHeader(
+                        context.t('History'),
+                        prominent: true,
+                        // Bulk retry for failed operations that can be
+                        // re-dispatched without user confirmation —
+                        // destructive ones keep their per-entry confirm
+                        // (QG-014).
+                        trailing: _retryableFailed(all).isEmpty
+                            ? null
+                            : TextButton.icon(
+                                icon: const Icon(Icons.replay, size: 18),
+                                label: Text(
+                                  context.t(
+                                    'Retry all ({0})',
+                                    args: ['${_retryableFailed(all).length}'],
+                                  ),
+                                ),
+                                onPressed: _retryAllFailed,
+                              ),
                       ),
+                    if (filtered.isEmpty && visibleActive.isEmpty)
+                      _emptyState(),
+                  ],
+                ),
               ),
-            if (filtered.isEmpty && visibleActive.isEmpty)
-              _emptyState()
+            ),
+            if (filtered.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                sliver: SliverList.builder(
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) =>
+                      _HistoryTile(entry: filtered[index]),
+                ),
+              )
             else
-              for (final e in filtered) _HistoryTile(entry: e),
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
           ],
         ),
       ),
