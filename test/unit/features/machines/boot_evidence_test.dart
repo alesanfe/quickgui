@@ -83,8 +83,8 @@ void main() {
   });
 
   group('mergeBootEvidence', () {
-    final t1 = DateTime.utc(2024, 1, 1);
-    final t2 = DateTime.utc(2024, 6, 1);
+    final t1 = DateTime.utc(2024);
+    final t2 = DateTime.utc(2024, 6);
 
     test('no evidence at all returns null', () {
       expect(mergeBootEvidence(), isNull);
@@ -145,11 +145,11 @@ void main() {
     test('evidence older than the conf mtime is stale', () {
       final s = BootEvidenceSummary(
         verdict: BootEvidenceVerdict.verified,
-        testedAt: DateTime.utc(2024, 1, 1),
+        testedAt: DateTime.utc(2024),
         source: BootEvidenceSource.verificationBoot,
       );
-      expect(s.isStale(DateTime.utc(2024, 2, 1)), isTrue);
-      expect(s.isStale(DateTime.utc(2023, 12, 1)), isFalse);
+      expect(s.isStale(DateTime.utc(2024, 2)), isTrue);
+      expect(s.isStale(DateTime.utc(2023, 12)), isFalse);
     });
 
     test('unknown timestamps are never stale', () {
@@ -158,10 +158,10 @@ void main() {
         testedAt: null,
         source: BootEvidenceSource.verificationBoot,
       );
-      expect(s.isStale(DateTime.utc(2024, 2, 1)), isFalse);
+      expect(s.isStale(DateTime.utc(2024, 2)), isFalse);
       final s2 = BootEvidenceSummary(
         verdict: BootEvidenceVerdict.verified,
-        testedAt: DateTime.utc(2024, 1, 1),
+        testedAt: DateTime.utc(2024),
         source: BootEvidenceSource.verificationBoot,
       );
       expect(s2.isStale(null), isFalse);

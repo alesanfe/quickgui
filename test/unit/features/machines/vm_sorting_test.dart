@@ -69,9 +69,9 @@ void main() {
 
     DateTime? Function(String) ts(Map<String, DateTime> map) =>
         (vm) => map[vm];
-    final t1 = DateTime.utc(2024, 1, 1);
-    final t2 = DateTime.utc(2024, 6, 1);
-    final t3 = DateTime.utc(2024, 12, 1);
+    final t1 = DateTime.utc(2024);
+    final t2 = DateTime.utc(2024, 6);
+    final t3 = DateTime.utc(2024, 12);
 
     test('created sorts newest-first with unknowns last', () {
       final result = sorted(

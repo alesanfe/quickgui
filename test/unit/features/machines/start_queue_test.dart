@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
@@ -151,7 +149,7 @@ void main() {
   });
 
   test('a machine already running completes without launching', () async {
-    backend.inventoryResult = VmInventory({
+    backend.inventoryResult = const VmInventory({
       'queued-vm': {'vm': 'queued-vm', 'state': 'running', 'ram': '1G'},
     });
     final op = enqueue();
@@ -163,7 +161,7 @@ void main() {
 
   test('a machine that vanishes fails with vm.gone', () async {
     // Empty inventory: the machine is not registered anywhere.
-    backend.inventoryResult = VmInventory(const {});
+    backend.inventoryResult = const VmInventory({});
     final op = enqueue();
     await drain(6);
     expect(container.read(startQueueProvider), isEmpty);
@@ -172,7 +170,7 @@ void main() {
   });
 
   test('memory-blocked head stays queued across ticks', () async {
-    backend.inventoryResult = VmInventory({
+    backend.inventoryResult = const VmInventory({
       'queued-vm': {'vm': 'queued-vm', 'state': 'stopped', 'ram': '8G'},
     });
     // Host has 4G available — an 8G guest can never fit under the
@@ -189,7 +187,7 @@ void main() {
   });
 
   test('failed launch surfaces as a failed operation', () async {
-    backend.inventoryResult = VmInventory({
+    backend.inventoryResult = const VmInventory({
       'queued-vm': {'vm': 'queued-vm', 'state': 'stopped', 'ram': '1G'},
     });
     probe.availableMemoryBytes = 64 * 1024 * 1024 * 1024;
