@@ -136,7 +136,7 @@ class DiagnosticsPage extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${context.t('Error')}: $error'),
+              Text(presentedFailureMessage(context, error)),
               const SizedBox(height: 12),
               FilledButton.tonalIcon(
                 icon: const Icon(Icons.refresh, size: 18),

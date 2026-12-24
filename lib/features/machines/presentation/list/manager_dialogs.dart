@@ -78,7 +78,7 @@ class _TrashDialogState extends State<_TrashDialog> {
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-          ? Text('${context.t('Error')}: $_error')
+          ? Text(_error!)
           : _items.isEmpty
           ? Text(context.t('The trash is empty.'))
           : ListView(
@@ -198,7 +198,7 @@ class _BackupsDialogState extends State<_BackupsDialog> {
           : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_error != null) Text('${context.t('Error')}: $_error'),
+                if (_error != null) Text(_error!),
                 if (_items.isEmpty)
                   Text(context.t('No backups for this machine.'))
                 else

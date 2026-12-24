@@ -20,6 +20,7 @@ import 'package:quickgui/features/settings/providers/ui_preferences_providers.da
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
+import 'package:quickgui/core/errors/app_failure_presenter.dart';
 
 final downloadTasksProvider = Provider<DownloadTasks>(DownloadTasks.new);
 
@@ -237,8 +238,11 @@ class DownloadTasks {
       } catch (error) {
         activity.update(
           operation,
-          OperationState.failed(code: 'download.failed', message: '$error'),
-          output: output,
+          OperationState.failed(
+            code: 'download.failed',
+            message: appFailurePresenter.present(error).userMessage,
+          ),
+          output: output.isEmpty ? '$error' : output,
         );
       }
     }());
@@ -328,7 +332,11 @@ class DownloadTasks {
     } catch (error) {
       activity.update(
         startOp,
-        OperationState.failed(code: 'vm.start_failed', message: '$error'),
+        OperationState.failed(
+          code: 'vm.start_failed',
+          message: appFailurePresenter.present(error).userMessage,
+        ),
+        output: '$error',
       );
     }
   }

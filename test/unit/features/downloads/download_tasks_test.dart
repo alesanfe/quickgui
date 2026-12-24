@@ -170,7 +170,11 @@ void main() {
 
     final failed = op.state as OperationFailed<Object?>;
     expect(failed.code, 'download.failed');
-    expect(failed.message, contains('quickget missing'));
+    // P0-035: the tile message is presented user-facing text, never
+    // the raw exception; the technical detail rides the output
+    // channel (empty process output here, so the exception is it).
+    expect(failed.message, isNot(contains('quickget missing')));
+    expect(op.output, contains('quickget missing'));
   });
 
   test('download history stays capped instead of growing forever', () async {

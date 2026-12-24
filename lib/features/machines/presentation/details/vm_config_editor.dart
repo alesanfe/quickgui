@@ -25,6 +25,8 @@ import 'package:quickgui/infrastructure/storage/conf_document.dart';
 
 import 'vm_config_diff_dialog.dart';
 
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
+
 class VmConfigEditorDialog extends ConsumerStatefulWidget {
   final String vmName;
   final String confPath;
@@ -242,7 +244,7 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
         setState(
           () => _error = context.t(
             'Could not save configuration: {0}',
-            args: ['$e'],
+            args: [presentedFailureMessage(context, e)],
           ),
         );
       }
@@ -366,8 +368,8 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       if (mounted) {
         setState(
           () => _error = context.t(
-            'Could not save configuration: {0}',
-            args: ['$e'],
+            'Could not restore the backup: {0}',
+            args: [presentedFailureMessage(context, e)],
           ),
         );
       }

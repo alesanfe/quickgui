@@ -99,7 +99,10 @@ class _VmPageState extends ConsumerState<VmPage> {
     } catch (error) {
       if (mounted) {
         setState(
-          () => _status = VmInspection({'state': 'unknown', 'error': '$error'}),
+          () => _status = VmInspection({
+            'state': 'unknown',
+            'error': presentedFailureMessage(context, error),
+          }),
         );
       }
     }

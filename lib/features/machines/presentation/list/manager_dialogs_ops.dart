@@ -164,7 +164,7 @@ class _HotplugDialogState extends State<_HotplugDialog> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text('${context.t('Error')}: $_error'),
+              child: Text(_error!),
             ),
           Row(
             children: [
@@ -343,7 +343,7 @@ class _MoveRenameDialogState extends State<_MoveRenameDialog> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text('${context.t('Error')}: $_error'),
+              child: Text(_error!),
             ),
           TextField(
             controller: _dirCtrl,

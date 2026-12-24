@@ -54,7 +54,10 @@ extension on _ManagerState {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.t('Unable to load configuration: {0}', args: ['$e']),
+              context.t(
+                'Unable to load configuration: {0}',
+                args: [presentedFailureMessage(context, e)],
+              ),
             ),
           ),
         );
@@ -251,7 +254,10 @@ extension on _ManagerState {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.t('Could not save configuration: {0}', args: ['$e']),
+              context.t(
+                'Could not save configuration: {0}',
+                args: [presentedFailureMessage(context, e)],
+              ),
             ),
           ),
         );

@@ -69,7 +69,7 @@ class _VmSnapshotsViewState extends ConsumerState<VmSnapshotsView> {
   VirtualizationBackend get _backend => ref.read(trackedBackendProvider);
   List<SnapshotEntry>? _snapshots;
   List<SnapshotEntry> _tree = const [];
-  Object? _error;
+  String? _error;
   bool _busy = false;
 
   @override
@@ -90,7 +90,7 @@ class _VmSnapshotsViewState extends ConsumerState<VmSnapshotsView> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e);
+      setState(() => _error = presentedFailureMessage(context, e));
     }
   }
 
@@ -120,7 +120,7 @@ class _VmSnapshotsViewState extends ConsumerState<VmSnapshotsView> {
   @override
   Widget build(BuildContext context) {
     if (_error != null) {
-      return Center(child: Text('${context.t('Error')}: $_error'));
+      return Center(child: Text(_error!));
     }
     final snapshots = _snapshots;
     final tag = _tagController.text.trim();

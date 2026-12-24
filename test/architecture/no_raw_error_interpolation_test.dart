@@ -30,6 +30,21 @@ void main() {
     r"""Text\s*\(\s*[^)]*\b(?:e|error|err|exception|ex)\.toString\(\)""",
   );
 
+  // Nested-quote and args-array shapes escape the adjacency regex:
+  // `Text('${context.t('Error')}: $e')` hides the interpolation behind
+  // the inner quotes of the nested call, and `args: ['$e']` bakes the
+  // raw exception into a translated template. The invariant that
+  // actually matters: an error variable is never interpolated on a
+  // line that builds translated user-facing text. `$errorCount` and
+  // `$emuName` are safe — the word boundary excludes them.
+  final errorVar = RegExp(r"""\$(?:e|error|err|exception|ex)\b""");
+  bool buildsUserText(String line) {
+    final t = line.trimLeft();
+    return line.contains('context.t(') ||
+        t.startsWith('args:') ||
+        t.startsWith('Text(');
+  }
+
   test('no raw exception interpolation reaches widget text', () {
     final offenders = <String>[];
     for (final f in dartFiles) {
@@ -37,7 +52,9 @@ void main() {
       final lines = src.split('\n');
       for (var i = 0; i < lines.length; i++) {
         final line = lines[i];
-        if (banned.hasMatch(line) || bannedToString.hasMatch(line)) {
+        if (banned.hasMatch(line) ||
+            bannedToString.hasMatch(line) ||
+            (errorVar.hasMatch(line) && buildsUserText(line))) {
           offenders.add('${f.path}:${i + 1}: ${line.trim()}');
         }
       }
@@ -73,6 +90,30 @@ void main() {
     // …and must not fire on safe shapes.
     expect(banned.hasMatch(r"Text('$name')"), isFalse);
     expect(banned.hasMatch("Text(context.t('Failed'))"), isFalse);
+    // The nested-quote/args invariant fires on the shapes that escaped
+    // the adjacency regex, and stays silent on presented messages and
+    // non-error lookalikes.
+    expect(
+      errorVar.hasMatch(r"Text('${context.t('Error')}: $error')") &&
+          buildsUserText(r"Text('${context.t('Error')}: $error')"),
+      isTrue,
+      reason: 'guard failed to match the nested-quote shape',
+    );
+    expect(
+      errorVar.hasMatch(r"args: ['$e']") && buildsUserText(r"args: ['$e']"),
+      isTrue,
+      reason: 'guard failed to match the args-array shape',
+    );
+    expect(
+      errorVar.hasMatch(r"context.t('{0} invalid', args: ['$errorCount'])"),
+      isFalse,
+      reason: 'guard false-positives on errorCount interpolation',
+    );
+    expect(
+      errorVar.hasMatch('args: [presentedFailureMessage(context, error)]'),
+      isFalse,
+      reason: 'guard false-positives on presented messages',
+    );
   });
 
   /// TEST-001: `markTestSkipped` only annotates — it does NOT abort the

@@ -29,7 +29,9 @@ extension on _VmSnapshotsViewState {
       showProcessOutputDialog(context, [results]);
       await _load();
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) {
+        setState(() => _error = presentedFailureMessage(context, error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -174,7 +176,9 @@ extension on _VmSnapshotsViewState {
       showProcessOutputDialog(context, [r]);
       await _load();
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) {
+        setState(() => _error = presentedFailureMessage(context, error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -202,7 +206,9 @@ extension on _VmSnapshotsViewState {
         context,
       ).showSnackBar(SnackBar(content: Text(context.t('Snapshots verified'))));
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) {
+        setState(() => _error = presentedFailureMessage(context, error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -343,7 +349,9 @@ extension on _VmSnapshotsViewState {
       showProcessOutputDialog(context, [r]);
       await _load();
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) {
+        setState(() => _error = presentedFailureMessage(context, error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

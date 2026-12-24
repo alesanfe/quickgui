@@ -8,6 +8,7 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
+import 'package:quickgui/core/errors/app_failure_presenter.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
@@ -391,7 +392,17 @@ class ActivityController extends Notifier<ActivityState> {
     } catch (error) {
       update(
         operation,
-        OperationState.failed(code: 'backend.exception', message: '$error'),
+        // QGUI-P0-035/038: an untyped exception must not leak its raw
+        // text into the user-facing message — the record carries the
+        // presented classification (identity-localized here; the
+        // caller that catches the rethrow re-presents fully localized
+        // anyway) and the raw detail moves to the output channel,
+        // which is exactly where the detail view surfaces it.
+        OperationState.failed(
+          code: 'backend.exception',
+          message: appFailurePresenter.present(error).userMessage,
+        ),
+        output: '$error',
       );
       rethrow;
     }

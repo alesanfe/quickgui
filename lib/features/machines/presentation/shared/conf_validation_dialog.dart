@@ -139,7 +139,16 @@ Future<ConfValidationFacts> assembleConfValidationFacts(
     vmDir: vmDir,
     pathExists: (raw) {
       final resolved = p.isAbsolute(raw) ? raw : p.join(vmDir, raw);
-      return File(resolved).existsSync();
+      return FileSystemEntity.typeSync(resolved) !=
+          FileSystemEntityType.notFound;
+    },
+    homeDirectory: probe.homeDirectory,
+    pathIsSymlink: (raw) {
+      final resolved = p.isAbsolute(raw) ? raw : p.join(vmDir, raw);
+      // followLinks: false — the entity itself, not its target. A
+      // symlink whose target is missing still reports as a link.
+      return FileSystemEntity.typeSync(resolved, followLinks: false) ==
+          FileSystemEntityType.link;
     },
   );
 }

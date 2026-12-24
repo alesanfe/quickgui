@@ -260,7 +260,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('Error'), findsWidgets);
+    // QGUI-P0-035: the failure surfaces through the presenter — a
+    // localized, actionable message, never the raw exception text.
+    expect(
+      find.text('The application is in an unexpected state.'),
+      findsWidgets,
+    );
+    expect(find.textContaining('backend blew up'), findsNothing);
   });
 
   testWidgets('snapshot header shows the total memory-state size', (

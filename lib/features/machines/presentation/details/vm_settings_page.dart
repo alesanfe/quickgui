@@ -31,6 +31,7 @@ import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 part 'vm_settings_form.dart';
 part 'vm_settings_nav.dart';
 

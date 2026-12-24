@@ -123,6 +123,7 @@ import 'package:quickgui/shared/widgets/labeled_icon.dart';
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 import 'package:quickgui/shared/components/atoms/destructive_button.dart';
 import 'package:quickgui/shared/components/molecules/dense_menu_item.dart';
+import 'package:quickgui/features/machines/presentation/shared/pool_manager_dialog.dart';
 
 /// VM manager page.
 
@@ -400,11 +401,11 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
                       vm == null
                   ? _buildVmList()
                   : _detailsPane(vm);
-              final banner = _backendBanner();
-              if (banner == null) return content;
+              final banners = [?_backendBanner(), ?_unavailablePoolsBanner()];
+              if (banners.isEmpty) return content;
               return Column(
                 children: [
-                  banner,
+                  ...banners,
                   Expanded(child: content),
                 ],
               );

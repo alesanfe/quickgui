@@ -254,7 +254,10 @@ extension on _VmSettingsPageState {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.t('Could not save configuration: {0}', args: ['$error']),
+              context.t(
+                'Could not save configuration: {0}',
+                args: [presentedFailureMessage(context, error)],
+              ),
             ),
           ),
         );

@@ -17,6 +17,7 @@ import 'package:quickgui/shared/components/molecules/error_retry_tile.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/secret_store_provider.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 
 class VmConnectionView extends ConsumerStatefulWidget {
   const VmConnectionView({required this.vm, required this.confPath, super.key});
@@ -165,8 +166,10 @@ class _VmConnectionViewState extends ConsumerState<VmConnectionView> {
     } catch (error) {
       if (mounted) {
         setState(
-          () =>
-              _message = context.t('Connection failed: {0}', args: ['$error']),
+          () => _message = context.t(
+            'Connection failed: {0}',
+            args: [presentedFailureMessage(context, error)],
+          ),
         );
       }
     } finally {
