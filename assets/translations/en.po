@@ -8069,3 +8069,72 @@ msgstr "The same name exists in more than one storage pool — only the copy in 
 
 msgid "{0} duplicated machine names"
 msgstr "{0} duplicated machine names"
+
+msgid "Automatic backups"
+msgstr "Automatic backups"
+
+msgid "Backup and restore"
+msgstr "Backup and restore"
+
+msgid "Backup written {0} by QuickGUI {1}. Settings absent from the backup are left untouched — restoring never deletes."
+msgstr "Backup written {0} by QuickGUI {1}. Settings absent from the backup are left untouched — restoring never deletes."
+
+msgid "Cannot restore settings"
+msgstr "Cannot restore settings"
+
+msgid "Delete this backup"
+msgstr "Delete this backup"
+
+msgid "Every setting in that backup already applies"
+msgstr "Every setting in that backup already applies"
+
+msgid "Export settings"
+msgstr "Export settings"
+
+msgid "Import settings"
+msgstr "Import settings"
+
+msgid "No automatic backups yet — one is written before every settings restore."
+msgstr "No automatic backups yet — one is written before every settings restore."
+
+msgid "Restore settings"
+msgstr "Restore settings"
+
+msgid "Restore this backup"
+msgstr "Restore this backup"
+
+msgid "Restore {0} settings"
+msgstr "Restore {0} settings"
+
+msgid "Restored {0} settings — the previous configuration is in the automatic backups"
+msgstr "Restored {0} settings — the previous configuration is in the automatic backups"
+
+msgid "Restores a backup file — you pick which settings apply, and the current configuration is snapshotted first"
+msgstr "Restores a backup file — you pick which settings apply, and the current configuration is snapshotted first"
+
+msgid "Select none"
+msgstr "Select none"
+
+msgid "Settings backup files must be 1 MB or smaller"
+msgstr "Settings backup files must be 1 MB or smaller"
+
+msgid "Settings exported"
+msgstr "Settings exported"
+
+msgid "Snapshots taken before every restore"
+msgstr "Snapshots taken before every restore"
+
+msgid "The newest {0} snapshots are kept; older ones are pruned automatically."
+msgstr "The newest {0} snapshots are kept; older ones are pruned automatically."
+
+msgid "Writes your configuration to a file you can carry to another machine — credentials and histories are never included"
+msgstr "Writes your configuration to a file you can carry to another machine — credentials and histories are never included"
+
+msgid "not set → {0}"
+msgstr "not set → {0}"
+
+msgid "unknown date"
+msgstr "unknown date"
+
+msgid "{0} → {1}"
+msgstr "{0} → {1}"

@@ -77,6 +77,27 @@ damaged, the settings page shows the raw file so you can repair it,
 and the automatic `.bak` copies next to the conf keep the last working
 versions.
 
+## Backing up the app configuration
+
+**Settings → Backup and restore** carries your configuration between
+machines and protects it against mistakes.
+
+- **Export settings** writes a portable JSON file with every
+  preference — credentials (the remote-API token) and the operational
+  histories are never included, so the file is safe to store and
+  share.
+- **Import settings** reads a backup back. Nothing applies blindly:
+  a preview lists exactly which settings would change, with the
+  current and incoming values, and you untick anything you want to
+  keep as it is. Restoring never deletes keys the backup does not
+  mention, and a backup written by a newer QuickGUI version is
+  refused with an explanation rather than half-applied.
+- **Automatic backups**: before any restore writes a single key, the
+  current configuration is snapshotted into the app data directory —
+  a restore you regret is itself restorable. The newest five
+  snapshots are kept and older ones pruned automatically; each entry
+  shows its date and size and can be deleted by hand.
+
 ## Protecting secrets
 
 - Shared folders expose host paths to the guest — the settings page

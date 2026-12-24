@@ -68,6 +68,12 @@ class UiPreferencesController extends Notifier<UiPreferences> {
   /// load lands would silently enforce the defaults instead.
   Future<void> ensureLoaded() => _ensureLoaded();
 
+  /// Re-reads every value from the store — the settings-backup
+  /// restore writes keys behind the controller's back, and the
+  /// in-memory cache would otherwise keep the pre-restore values
+  /// until restart (QGUI-P1-063).
+  Future<void> reload() => _load();
+
   Future<void> _mutate(UiPreferences Function(UiPreferences) f) async {
     await _ensureLoaded();
     await _save(f(state));

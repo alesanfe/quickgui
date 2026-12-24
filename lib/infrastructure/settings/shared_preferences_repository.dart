@@ -29,4 +29,8 @@ class SharedPreferencesRepository implements PreferencesRepository {
     final p = await SharedPreferences.getInstance();
     await p.remove(key);
   }
+
+  @override
+  Future<Set<String>> keys() async =>
+      (await SharedPreferences.getInstance()).getKeys();
 }

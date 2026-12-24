@@ -8068,3 +8068,83 @@ msgstr "El mismo nombre existe en más de un pool de almacenamiento — solo se 
 
 msgid "{0} duplicated machine names"
 msgstr "{0} nombres de máquina duplicados"
+
+msgid "Automatic backups"
+msgstr "Copias automáticas"
+
+msgid "Backup and restore"
+msgstr "Copia de seguridad y restauración"
+
+msgid "Backup written {0} by QuickGUI {1}. Settings absent from the backup are left untouched — restoring never deletes."
+msgstr ""
+"Copia escrita el {0} por QuickGUI {1}. Los ajustes ausentes de la copia no"
+"se tocan — restaurar nunca borra."
+
+msgid "Cannot restore settings"
+msgstr "No se puede restaurar la configuración"
+
+msgid "Delete this backup"
+msgstr "Eliminar esta copia"
+
+msgid "Every setting in that backup already applies"
+msgstr "Todos los ajustes de esa copia ya están aplicados"
+
+msgid "Export settings"
+msgstr "Exportar configuración"
+
+msgid "Import settings"
+msgstr "Importar configuración"
+
+msgid "No automatic backups yet — one is written before every settings restore."
+msgstr ""
+"Aún no hay copias automáticas — se escribe una antes de cada restauración."
+
+msgid "Restore settings"
+msgstr "Restaurar configuración"
+
+msgid "Restore this backup"
+msgstr "Restaurar esta copia"
+
+msgid "Restore {0} settings"
+msgstr "Restaurar {0} ajustes"
+
+msgid "Restored {0} settings — the previous configuration is in the automatic backups"
+msgstr ""
+"Se restauraron {0} ajustes — la configuración anterior está en las copias"
+"automáticas"
+
+msgid "Restores a backup file — you pick which settings apply, and the current configuration is snapshotted first"
+msgstr ""
+"Restaura un archivo de copia — tú eliges qué ajustes se aplican, y antes se"
+"guarda una instantánea de la configuración actual"
+
+msgid "Select none"
+msgstr "Seleccionar nada"
+
+msgid "Settings backup files must be 1 MB or smaller"
+msgstr "Las copias de configuración deben ser de 1 MB o menos"
+
+msgid "Settings exported"
+msgstr "Configuración exportada"
+
+msgid "Snapshots taken before every restore"
+msgstr "Instantáneas tomadas antes de cada restauración"
+
+msgid "The newest {0} snapshots are kept; older ones are pruned automatically."
+msgstr ""
+"Se conservan las {0} instantáneas más recientes; las antiguas se eliminan"
+"automáticamente."
+
+msgid "Writes your configuration to a file you can carry to another machine — credentials and histories are never included"
+msgstr ""
+"Escribe tu configuración en un archivo que puedes llevar a otra máquina —"
+"las credenciales y los historiales nunca se incluyen"
+
+msgid "not set → {0}"
+msgstr "sin definir → {0}"
+
+msgid "unknown date"
+msgstr "fecha desconocida"
+
+msgid "{0} → {1}"
+msgstr "{0} → {1}"

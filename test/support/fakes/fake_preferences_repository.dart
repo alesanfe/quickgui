@@ -21,5 +21,8 @@ class FakePreferencesRepository implements PreferencesRepository {
   @override
   Future<void> remove(String key) async => store.remove(key);
 
+  @override
+  Future<Set<String>> keys() async => store.keys.toSet();
+
   Future<T?> getAs<T>(String key) async => store[key] as T?;
 }

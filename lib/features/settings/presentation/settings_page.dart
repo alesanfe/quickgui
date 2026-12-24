@@ -57,11 +57,17 @@ import 'package:quickgui/shared/widgets/shortcuts_dialog.dart';
 import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
+import 'package:quickgui/core/result/result.dart';
+import 'package:quickgui/features/settings/application/settings_backup_usecases.dart';
+import 'package:quickgui/features/settings/application/load_settings.dart';
+import 'package:quickgui/features/settings/domain/settings_backup.dart';
+import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 
 part 'settings_panels.dart';
 part 'settings_sections.dart';
 part 'settings_report.dart';
 part 'settings_updates.dart';
+part 'settings_backup_panel.dart';
 
 /// Full settings section: appearance, language and application
 /// behaviour (refresh interval, preferred viewer, notifications,
@@ -375,6 +381,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         (_vmsSection(), _SettingsScope.vms),
         (_quickemuSection(), null),
         (_behaviourSection(), _SettingsScope.behaviour),
+        (_backupSection(), null),
         (_aboutSection(), null),
       ])
         (section.$1, scope, section.$2),
