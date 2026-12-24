@@ -11,6 +11,13 @@ abstract class HostProbe {
   /// Whether the app can create files in [path].
   Future<bool> canWriteToDirectory(String path);
 
+  /// Whether [path] names a directory that can be read right now —
+  /// false for an unmounted removable drive, a network mount that is
+  /// down or a broken symlink. QGUI-P0-062 keeps this behind the probe
+  /// so library reconciliation never touches the filesystem directly
+  /// (and tests can fake an unavailable pool without one).
+  Future<bool> directoryExists(String path);
+
   /// A writable directory to fall back to when the current one is
   /// read-only (e.g. an AppImage mount point).
   String get fallbackWorkingDirectory;

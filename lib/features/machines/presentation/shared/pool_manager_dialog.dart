@@ -121,7 +121,14 @@ class PoolManagerDialog extends ConsumerWidget {
               ListTile(
                 dense: true,
                 leading: Icon(
-                  pool.primary ? Icons.star_outline : Icons.folder_outlined,
+                  !pool.available
+                      ? Icons.warning_amber_outlined
+                      : pool.primary
+                      ? Icons.star_outline
+                      : Icons.folder_outlined,
+                  color: pool.available
+                      ? null
+                      : Theme.of(context).colorScheme.error,
                 ),
                 title: Text(
                   pool.primary
@@ -129,8 +136,20 @@ class PoolManagerDialog extends ConsumerWidget {
                       : pool.name,
                 ),
                 subtitle: Text(
-                  pool.path,
-                  style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                  pool.available
+                      ? pool.path
+                      // QGUI-P0-062: the honest state — the machines are
+                      // not deleted, the location cannot be read right
+                      // now (unmounted drive, network mount down).
+                      : context.t(
+                          '{0} — location unavailable; its machines are '
+                          'hidden until it can be read again',
+                          args: [pool.path],
+                        ),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: pool.available ? 'monospace' : null,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: Row(

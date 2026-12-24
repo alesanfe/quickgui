@@ -32,6 +32,17 @@ class FakeHostProbe implements HostProbe {
   @override
   Future<bool> canWriteToDirectory(String path) async =>
       writable && !unwritableDirs.contains(path);
+
+  /// Per-path existence denials — QGUI-P0-062 pool availability. The
+  /// default is true everywhere: harnesses use fake paths that never
+  /// exist on the real filesystem, so a real check would flag every
+  /// pool unavailable in every fixture. Tests that exercise the
+  /// unavailable-pool surface name the missing dirs explicitly.
+  Set<String> missingDirs = const {};
+
+  @override
+  Future<bool> directoryExists(String path) async =>
+      !missingDirs.contains(path);
   @override
   String get fallbackWorkingDirectory => fallbackDir;
   @override

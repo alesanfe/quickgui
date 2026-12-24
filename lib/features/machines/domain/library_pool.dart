@@ -12,7 +12,12 @@ import 'package:path/path.dart' as p;
 /// by-path so pool lists dedupe naturally.
 @immutable
 class LibraryPool {
-  const LibraryPool({required this.path, this.freeBytes, this.primary = false});
+  const LibraryPool({
+    required this.path,
+    this.freeBytes,
+    this.primary = false,
+    this.available = true,
+  });
 
   /// Absolute directory the pool scans.
   final String path;
@@ -22,6 +27,14 @@ class LibraryPool {
 
   /// True for the configured working directory (creation default).
   final bool primary;
+
+  /// QGUI-P0-062: false when the pool directory cannot be read — an
+  /// unmounted removable drive, a network mount that is down, a broken
+  /// symlink. The registration is kept and surfaced instead of dropped
+  /// silently: the machines are not gone, the location is unavailable,
+  /// and a transient mount failure must never look like an empty
+  /// library.
+  final bool available;
 
   /// Display name — the directory's basename.
   String get name => p.basename(path);

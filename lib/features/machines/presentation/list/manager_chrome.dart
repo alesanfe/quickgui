@@ -61,6 +61,45 @@ extension on _ManagerState {
     );
   }
 
+  /// QGUI-P0-062: unavailable-pool banner — a registered pool whose
+  /// directory cannot be read (unmounted drive, network mount down)
+  /// hides its machines from the library. Surface that instead of
+  /// letting the library look emptier than it is; the action opens
+  /// the pool manager, where the registration can be removed or the
+  /// mount problem understood.
+  Widget? _unavailablePoolsBanner() {
+    final pools = ref.watch(libraryPoolsProvider).asData?.value;
+    if (pools == null) return null;
+    final unavailable = [
+      for (final pool in pools)
+        if (!pool.available) pool,
+    ];
+    if (unavailable.isEmpty) return null;
+    final scheme = Theme.of(context).colorScheme;
+    final names = unavailable.map((pool) => pool.name).join(', ');
+    return Material(
+      color: scheme.tertiary.withValues(alpha: 0.12),
+      child: NoticeBanner(
+        icon: Icons.warning_amber_outlined,
+        color: scheme.tertiary,
+        title: unavailable.length == 1
+            ? context.t('Storage pool unavailable: {0}', args: [names])
+            : context.t(
+                '{0} storage pools unavailable',
+                args: ['${unavailable.length}'],
+              ),
+        subtitle: context.t(
+          'Machines stored there are hidden until the location can be '
+          'read again — nothing has been deleted',
+        ),
+        action: TextButton(
+          onPressed: () => PoolManagerDialog.show(context),
+          child: Text(context.t('Manage pools')),
+        ),
+      ),
+    );
+  }
+
   /// App-bar actions — select/view/tags/refresh/trash plus the
   /// responsive new-machine button and sort menu (compact modes keep
   /// the same actions as icon+tooltip, M-12).

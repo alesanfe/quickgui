@@ -44,8 +44,10 @@ class LibraryMachine {
 }
 
 /// STO-04: every pool the library scans — the resolved primary working
-/// directory plus registered extras. Existing, deduplicated dirs only;
-/// a removed-but-still-configured dir simply drops out of the list.
+/// directory plus registered extras. Deduplicated by normalized path.
+/// QGUI-P0-062: a pool whose directory cannot be read stays in the
+/// list flagged unavailable (see [LibraryPool.available]) instead of
+/// dropping out silently.
 final libraryPoolsProvider = FutureProvider<List<LibraryPool>>((ref) async {
   final probe = ref.watch(hostProbeProvider);
   final directory = await probe.workingDirectory();
@@ -58,12 +60,19 @@ final libraryPoolsProvider = FutureProvider<List<LibraryPool>>((ref) async {
   final primaryNorm = p.normalize(primary);
   final pools = <LibraryPool>[];
   for (final path in libraryPoolPaths(primary, parseLibraryDirPref(raw))) {
-    if (!Directory(path).existsSync()) continue;
+    // QGUI-P0-062: an unreadable pool is kept in the list flagged
+    // unavailable rather than dropped — dropping it would make its
+    // machines vanish from the library with no explanation, and a
+    // transient mount failure must not look like data loss. The check
+    // goes through the probe so this layer keeps no dart:io dependency
+    // of its own.
+    final available = await probe.directoryExists(path);
     pools.add(
       LibraryPool(
         path: path,
-        freeBytes: await probe.freeSpaceBytes(path),
+        freeBytes: available ? await probe.freeSpaceBytes(path) : null,
         primary: path == primaryNorm,
+        available: available,
       ),
     );
   }
@@ -141,11 +150,20 @@ final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
   ];
   final confs = <(String, File)>[]; // (pool root, conf file)
   for (final pool in pools) {
+    // QGUI-P0-062: an unavailable pool is surfaced in the pool list —
+    // there is nothing to scan in it, and attempting the listing
+    // would only error-tolerate what the flag already knows.
+    if (!pool.available) continue;
     // libraryPoolsProvider resolves once — a pool deleted afterwards
     // stays in the list until prefs change. Its machines simply drop
     // out of the library; an unlistable dir must not sink the scan.
+    // listSync instead of the async stream: the sync call also works
+    // inside testWidgets/FakeAsync, where real async IO never gets
+    // drained — the stream version leaves this provider in perpetual
+    // loading there (the rest of the scan is sync IO for the same
+    // reason, mirroring the manager's own scanner).
     try {
-      await for (final entry in Directory(pool.path).list(followLinks: false)) {
+      for (final entry in Directory(pool.path).listSync(followLinks: false)) {
         if (entry is File && entry.path.endsWith('.conf')) {
           confs.add((pool.path, entry));
         }

@@ -120,6 +120,10 @@ class SystemHostProbe implements HostProbe {
       host_platform.isWritableDirectory(path);
 
   @override
+  Future<bool> directoryExists(String path) async =>
+      Directory(path).existsSync();
+
+  @override
   String get fallbackWorkingDirectory =>
       host_platform.fallbackWorkingDirectory();
 
