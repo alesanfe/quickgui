@@ -40,4 +40,5 @@ Send — each character is translated to a QEMU `sendkey` event.
 Click **Stop** → *Shutdown* (graceful ACPI) or *Kill* (force). Next
 steps: [snapshots](howto-console-snapshots.md),
 [importing existing VMs](howto-import.md),
-[automated unattended installs](howto-automation.md).
+[automated unattended installs](howto-automation.md),
+[activity, retries and recovery](howto-activity-recovery.md).
