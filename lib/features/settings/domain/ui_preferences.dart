@@ -18,6 +18,8 @@ class UiPreferences {
     this.activityMaxEntries = 100,
     this.maxRunningVms = 4,
     this.hostRamReserveMb = 2048,
+    this.closeToTray = false,
+    this.initialView = 'home',
   });
 
   /// Machines list refresh period (seconds).
@@ -75,6 +77,14 @@ class UiPreferences {
   /// a new guest's worst-case allocation.
   final int hostRamReserveMb;
 
+  /// QGUI-P1-064: closing the window hides it to the system tray
+  /// instead of quitting — honoured only when a tray is present.
+  final bool closeToTray;
+
+  /// QGUI-P1-064: page the app opens on — one of [initialViewChoices];
+  /// read once at startup, so changes apply to the next launch.
+  final String initialView;
+
   UiPreferences copyWith({
     int? refreshIntervalSeconds,
     String? preferredViewer,
@@ -92,6 +102,8 @@ class UiPreferences {
     int? activityMaxEntries,
     int? maxRunningVms,
     int? hostRamReserveMb,
+    bool? closeToTray,
+    String? initialView,
   }) => UiPreferences(
     refreshIntervalSeconds:
         refreshIntervalSeconds ?? this.refreshIntervalSeconds,
@@ -110,5 +122,18 @@ class UiPreferences {
     activityMaxEntries: activityMaxEntries ?? this.activityMaxEntries,
     maxRunningVms: maxRunningVms ?? this.maxRunningVms,
     hostRamReserveMb: hostRamReserveMb ?? this.hostRamReserveMb,
+    closeToTray: closeToTray ?? this.closeToTray,
+    initialView: initialView ?? this.initialView,
   );
 }
+
+/// Pages the initial-view preference may open on — the shell branches
+/// a user would plausibly call "where I left off working". Anything
+/// else (corrupt or hand-edited prefs) falls back to the dashboard.
+const initialViewChoices = ['home', 'machines', 'create', 'activity'];
+
+/// Validated initial view — corrupt values degrade to the dashboard
+/// instead of routing nowhere (QGUI-P1-065's validated-preference
+/// requirement).
+String normalizeInitialView(Object? raw) =>
+    raw is String && initialViewChoices.contains(raw) ? raw : 'home';

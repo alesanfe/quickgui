@@ -131,3 +131,14 @@ const String prefExtraLibraryDirs = 'extraLibraryDirs';
 /// AUT-RUN-004: JSON-encoded list of `vmDir|runId` keys hidden from
 /// the automation "runs found" list (hiding never deletes evidence).
 const String prefAutomationHiddenRuns = 'automationHiddenRuns';
+
+/// QGUI-P1-064: closing the window hides it to the system tray instead
+/// of quitting — the tray menu's Quit remains the real exit. Only
+/// honoured when the tray is actually present: hiding a window with no
+/// tray to restore it would strand the app.
+const String prefCloseToTray = 'closeToTray';
+
+/// QGUI-P1-064: which page the app opens on — one of the values in
+/// `initialViewChoices` (domain/ui_preferences.dart). Read once at
+/// startup; unknown values fall back to the dashboard.
+const String prefInitialView = 'initialView';

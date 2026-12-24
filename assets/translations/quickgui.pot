@@ -8142,3 +8142,15 @@ msgstr ""
 
 msgid "{0} → {1}"
 msgstr ""
+
+msgid "Close to the system tray"
+msgstr ""
+
+msgid "Closing the window hides it instead of quitting — the tray menu Quit remains the real exit. Applies only when a tray is available"
+msgstr ""
+
+msgid "Initial view"
+msgstr ""
+
+msgid "Page the app opens on — applies to the next launch"
+msgstr ""

@@ -10,6 +10,9 @@ import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/app/app.dart';
 import 'package:quickgui/app/app_version.dart';
+import 'package:quickgui/app/router/app_router.dart';
+import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/features/settings/domain/ui_preferences.dart';
 import 'package:quickgui/app/localization/supported_locales.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
@@ -106,6 +109,10 @@ Future<void> bootstrap() async {
     Ok(:final value) => value,
     _ => const SettingsState(),
   };
+  // QGUI-P1-064: the initial view is read once here — the router
+  // needs it synchronously, and a changed preference applies to the
+  // next launch, which the settings tile says honestly.
+  final initialView = normalizeInitialView(await prefs.get(prefInitialView));
   runApp(
     ProviderScope(
       overrides: [
@@ -118,6 +125,7 @@ Future<void> bootstrap() async {
         osCatalogueProvider.overrideWithValue(osCatalogue),
         osIconsProvider.overrideWithValue(osIcons),
         preferencesRepositoryProvider.overrideWithValue(prefs),
+        initialViewProvider.overrideWithValue(initialView),
         initialSettingsProvider.overrideWithValue(initialSettings),
       ],
       child: const App(),

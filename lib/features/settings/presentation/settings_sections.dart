@@ -614,6 +614,46 @@ extension on _SettingsPageState {
           ),
         ),
         (
+          'close window tray minimize quit behaviour',
+          SwitchListTile(
+            title: Text(context.t('Close to the system tray')),
+            subtitle: Text(
+              context.t(
+                'Closing the window hides it instead of quitting — the '
+                'tray menu Quit remains the real exit. Applies only '
+                'when a tray is available',
+              ),
+            ),
+            value: prefs.closeToTray,
+            onChanged: prefsCtl.setCloseToTray,
+          ),
+        ),
+        (
+          'initial view startup page home machines launch',
+          ListTile(
+            title: Text(context.t('Initial view')),
+            subtitle: Text(
+              context.t('Page the app opens on — applies to the next launch'),
+            ),
+            trailing: DropdownButton<String>(
+              value: prefs.initialView,
+              items: [
+                for (final (v, label) in [
+                  ('home', context.t('Home')),
+                  ('machines', context.t('Machines')),
+                  ('create', context.t('Create')),
+                  ('activity', context.t('Activity')),
+                ])
+                  DropdownMenuItem(value: v, child: _boundedText(label)),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                prefsCtl.setInitialView(v);
+              },
+            ),
+          ),
+        ),
+        (
           'activity history retention operations log keep',
           ListTile(
             title: Text(context.t('Activity history retention')),

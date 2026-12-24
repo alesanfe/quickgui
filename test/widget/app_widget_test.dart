@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/app/app.dart';
@@ -21,7 +22,11 @@ import '../support/fakes/fake_virtualization_backend.dart';
 
 void main() {
   setUpAll(TestLocalizationsDelegate.preload);
-  Future<void> pumpApp(WidgetTester tester, SettingsState initial) async {
+  Future<void> pumpApp(
+    WidgetTester tester,
+    SettingsState initial, {
+    List<Override> extraOverrides = const [],
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -36,6 +41,7 @@ void main() {
             FakePreferencesRepository(),
           ),
           initialSettingsProvider.overrideWithValue(initial),
+          ...extraOverrides,
         ],
         child: const App(localizationsDelegate: TestLocalizationsDelegate()),
       ),
@@ -57,6 +63,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Manager), findsOneWidget);
     expect(find.byType(NavigationRail), findsOneWidget);
+  });
+
+  testWidgets('the initial-view preference drives the first route', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      const SettingsState(),
+      extraOverrides: [initialViewProvider.overrideWithValue('machines')],
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(App));
+    final container = ProviderScope.containerOf(context);
+    expect(
+      container.read(appRouterProvider).routeInformationProvider.value.uri.path,
+      '/machines',
+    );
+    expect(find.byType(Manager), findsOneWidget);
   });
 
   testWidgets(

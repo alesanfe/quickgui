@@ -55,6 +55,11 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
       DownloadNotificationPolicy();
   AppTray? _tray;
 
+  /// Whether the system tray actually came up — close-to-tray is only
+  /// honoured when it did: hiding the window with no tray to restore
+  /// it would strand the app invisible with no way back.
+  bool _trayReady = false;
+
   @override
   void initState() {
     super.initState();
@@ -104,6 +109,23 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   /// honest quit/cancel alternatives.
   @override
   Future<void> onWindowClose() async {
+    // QGUI-P1-064 close behaviour: hide to the tray instead of
+    // quitting. The tray menu's Quit stays the real exit, and the
+    // running-machines dialog never applies — nothing is quitting.
+    // Without a working tray the preference degrades to the normal
+    // close rather than stranding the app invisible.
+    final closeToTray =
+        ref.read(uiPreferencesProvider).closeToTray && _trayReady;
+    if (closeToTray) {
+      try {
+        await windowManager.hide();
+        return;
+      } catch (_) {
+        // A hide failure falls through to the normal close path —
+        // worse to keep the user trapped in a window they asked to
+        // close than to quit against the preference.
+      }
+    }
     final running = await _runningVms();
     if (running.isEmpty || !mounted) {
       await windowManager.destroy();
@@ -332,7 +354,8 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
       showLabel: context.t('Show QuickGUI'),
       refreshLabel: context.t('Refresh'),
       quitLabel: context.t('Quit'),
-    )..init().ignore(); // best-effort — failure leaves the app tray-less
+    )..init().then((ready) => _trayReady = ready).ignore();
+    // best-effort — failure leaves the app tray-less
   }
 
   List<({IconData icon, String label, bool badge})> _destinations(

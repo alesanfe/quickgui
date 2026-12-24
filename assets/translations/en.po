@@ -8138,3 +8138,15 @@ msgstr "unknown date"
 
 msgid "{0} → {1}"
 msgstr "{0} → {1}"
+
+msgid "Close to the system tray"
+msgstr "Close to the system tray"
+
+msgid "Closing the window hides it instead of quitting — the tray menu Quit remains the real exit. Applies only when a tray is available"
+msgstr "Closing the window hides it instead of quitting — the tray menu Quit remains the real exit. Applies only when a tray is available"
+
+msgid "Initial view"
+msgstr "Initial view"
+
+msgid "Page the app opens on — applies to the next launch"
+msgstr "Page the app opens on — applies to the next launch"

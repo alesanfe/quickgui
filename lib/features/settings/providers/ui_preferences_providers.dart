@@ -53,6 +53,8 @@ class UiPreferencesController extends Notifier<UiPreferences> {
       ),
       hostRamReserveMb: (await prefs.getAs<int>(prefHostRamReserveMb) ?? 2048)
           .clamp(0, 1 << 20),
+      closeToTray: await prefs.getAs<bool>(prefCloseToTray) ?? false,
+      initialView: normalizeInitialView(await prefs.get(prefInitialView)),
     );
   }
 
@@ -130,6 +132,12 @@ class UiPreferencesController extends Notifier<UiPreferences> {
   Future<void> setHostRamReserveMb(int mb) =>
       _mutate((s) => s.copyWith(hostRamReserveMb: mb.clamp(0, 1 << 20)));
 
+  Future<void> setCloseToTray(bool enabled) =>
+      _mutate((s) => s.copyWith(closeToTray: enabled));
+
+  Future<void> setInitialView(String view) =>
+      _mutate((s) => s.copyWith(initialView: normalizeInitialView(view)));
+
   Future<void> _save(UiPreferences next) async {
     state = next;
     final prefs = ref.read(preferencesRepositoryProvider);
@@ -149,6 +157,8 @@ class UiPreferencesController extends Notifier<UiPreferences> {
     await prefs.set(prefActivityMaxEntries, next.activityMaxEntries);
     await prefs.set(prefMaxRunningVms, next.maxRunningVms);
     await prefs.set(prefHostRamReserveMb, next.hostRamReserveMb);
+    await prefs.set(prefCloseToTray, next.closeToTray);
+    await prefs.set(prefInitialView, next.initialView);
   }
 }
 

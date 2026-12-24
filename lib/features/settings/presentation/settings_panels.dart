@@ -230,6 +230,20 @@ extension on _SettingsPageState {
           context.t('Enabled'),
           () => prefsCtl.setAdvancedConfig(defaults.advancedConfig),
         ),
+      if (prefs.closeToTray != defaults.closeToTray)
+        (
+          _SettingsScope.behaviour,
+          context.t('Close to the system tray'),
+          context.t('Enabled'),
+          () => prefsCtl.setCloseToTray(defaults.closeToTray),
+        ),
+      if (prefs.initialView != defaults.initialView)
+        (
+          _SettingsScope.behaviour,
+          context.t('Initial view'),
+          prefs.initialView,
+          () => prefsCtl.setInitialView(defaults.initialView),
+        ),
       if (!prefs.notifyOnDownloadEnd)
         (
           _SettingsScope.behaviour,

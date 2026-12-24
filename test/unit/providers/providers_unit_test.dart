@@ -184,6 +184,40 @@ void main() {
       expect(s.advancedConfig, isTrue);
     });
 
+    test('loads close-to-tray and a validated initial view', () async {
+      prefs.store[prefCloseToTray] = true;
+      prefs.store[prefInitialView] = 'machines';
+      final c = container();
+      addTearDown(c.dispose);
+      c.read(uiPreferencesProvider);
+      await pumpEventQueue();
+      final s = c.read(uiPreferencesProvider);
+      expect(s.closeToTray, isTrue);
+      expect(s.initialView, 'machines');
+    });
+
+    test('a corrupt initial view falls back to the dashboard', () async {
+      prefs.store[prefInitialView] = 'definitely-not-a-page';
+      final c = container();
+      addTearDown(c.dispose);
+      c.read(uiPreferencesProvider);
+      await pumpEventQueue();
+      expect(c.read(uiPreferencesProvider).initialView, 'home');
+    });
+
+    test('close-to-tray and initial view setters persist', () async {
+      final c = container();
+      addTearDown(c.dispose);
+      final ctrl = c.read(uiPreferencesProvider.notifier);
+      await pumpEventQueue();
+      await ctrl.setCloseToTray(true);
+      await ctrl.setInitialView('activity');
+      expect(prefs.store[prefCloseToTray], isTrue);
+      expect(prefs.store[prefInitialView], 'activity');
+      expect(c.read(uiPreferencesProvider).closeToTray, isTrue);
+      expect(c.read(uiPreferencesProvider).initialView, 'activity');
+    });
+
     test('setters update state and persist', () async {
       final c = container();
       addTearDown(c.dispose);

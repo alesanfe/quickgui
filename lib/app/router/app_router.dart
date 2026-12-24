@@ -12,9 +12,14 @@ import 'package:quickgui/features/machines/presentation/details/vm_page.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_settings_page.dart';
 import 'package:quickgui/features/settings/presentation/settings_page.dart';
 
+/// Page the app opens on (QGUI-P1-064) — overridden at bootstrap with
+/// the persisted preference, since [GoRouter] needs the location
+/// synchronously at construction. Defaults to the dashboard.
+final initialViewProvider = Provider<String>((ref) => 'home');
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
-    initialLocation: '/home',
+    initialLocation: '/${ref.watch(initialViewProvider)}',
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
