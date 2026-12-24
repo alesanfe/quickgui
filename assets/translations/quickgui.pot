@@ -7827,3 +7827,69 @@ msgstr ""
 
 msgid "the guest agent"
 msgstr ""
+
+msgid "Duplicate keys: {0} — bash applies the last occurrence, silently discarding the earlier ones."
+msgstr ""
+
+msgid "No bootable media: the machine needs at least one of disk_img, iso or img — nothing can boot without one."
+msgstr ""
+
+msgid "Save anyway"
+msgstr ""
+
+msgid "arch: \"{0}\" is not a known architecture (x86_64, aarch64)."
+msgstr ""
+
+msgid "cpu_cores: \"{0}\" is not a positive integer — the guest will not start."
+msgstr ""
+
+msgid "cpu_cores: {0} cores exceeds the {1} the host has — expect heavy contention."
+msgstr ""
+
+msgid "disk_size: \"{0}\" is not a size quickemu understands (examples: 32G, 64G)."
+msgstr ""
+
+msgid "display: \"{0}\" is not a display type this quickemu version documents."
+msgstr ""
+
+msgid "ram: \"{0}\" is not a size quickemu understands (examples: 4G, 512M)."
+msgstr ""
+
+msgid "ram: {0} MiB exceeds the host's {1} MiB — the guest cannot be given memory the machine does not have."
+msgstr ""
+
+msgid "ram: {0} MiB is below what virtually any guest needs to boot (128 MiB floor)."
+msgstr ""
+
+msgid "secureboot requires efi=\"on\" — without EFI firmware the secure boot request is a no-op."
+msgstr ""
+
+msgid "{0} problem(s) in this configuration"
+msgstr ""
+
+msgid "{0} warning(s) in this configuration"
+msgstr ""
+
+msgid "{0}: \"{1}\" is not a MAC address (expected six hex pairs, e.g. 52:54:00:ab:cd:ef)."
+msgstr ""
+
+msgid "{0}: \"{1}\" is not a positive pixel count."
+msgstr ""
+
+msgid "{0}: \"{1}\" is not a valid unprivileged port (1024–65535)."
+msgstr ""
+
+msgid "{0}: \"{1}\" is not an on/off spelling quickemu recognises — it will be silently treated as off."
+msgstr ""
+
+msgid "{0}: port {1} is also used by {2} — two devices cannot share one host port."
+msgstr ""
+
+msgid "{0}: the file \"{1}\" does not exist — the machine cannot use it."
+msgstr ""
+
+msgid "{0}: the value embeds double quotes that would break the key=\"value\" round-trip when saved."
+msgstr ""
+
+msgid "{0}: unknown boot-order entries: {1}."
+msgstr ""

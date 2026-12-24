@@ -7823,3 +7823,69 @@ msgstr "Shutdown requested via {0} — waiting, no automatic force."
 
 msgid "the guest agent"
 msgstr "the guest agent"
+
+msgid "Duplicate keys: {0} — bash applies the last occurrence, silently discarding the earlier ones."
+msgstr "Duplicate keys: {0} — bash applies the last occurrence, silently discarding the earlier ones."
+
+msgid "No bootable media: the machine needs at least one of disk_img, iso or img — nothing can boot without one."
+msgstr "No bootable media: the machine needs at least one of disk_img, iso or img — nothing can boot without one."
+
+msgid "Save anyway"
+msgstr "Save anyway"
+
+msgid "arch: \"{0}\" is not a known architecture (x86_64, aarch64)."
+msgstr "arch: \"{0}\" is not a known architecture (x86_64, aarch64)."
+
+msgid "cpu_cores: \"{0}\" is not a positive integer — the guest will not start."
+msgstr "cpu_cores: \"{0}\" is not a positive integer — the guest will not start."
+
+msgid "cpu_cores: {0} cores exceeds the {1} the host has — expect heavy contention."
+msgstr "cpu_cores: {0} cores exceeds the {1} the host has — expect heavy contention."
+
+msgid "disk_size: \"{0}\" is not a size quickemu understands (examples: 32G, 64G)."
+msgstr "disk_size: \"{0}\" is not a size quickemu understands (examples: 32G, 64G)."
+
+msgid "display: \"{0}\" is not a display type this quickemu version documents."
+msgstr "display: \"{0}\" is not a display type this quickemu version documents."
+
+msgid "ram: \"{0}\" is not a size quickemu understands (examples: 4G, 512M)."
+msgstr "ram: \"{0}\" is not a size quickemu understands (examples: 4G, 512M)."
+
+msgid "ram: {0} MiB exceeds the host's {1} MiB — the guest cannot be given memory the machine does not have."
+msgstr "ram: {0} MiB exceeds the host's {1} MiB — the guest cannot be given memory the machine does not have."
+
+msgid "ram: {0} MiB is below what virtually any guest needs to boot (128 MiB floor)."
+msgstr "ram: {0} MiB is below what virtually any guest needs to boot (128 MiB floor)."
+
+msgid "secureboot requires efi=\"on\" — without EFI firmware the secure boot request is a no-op."
+msgstr "secureboot requires efi=\"on\" — without EFI firmware the secure boot request is a no-op."
+
+msgid "{0} problem(s) in this configuration"
+msgstr "{0} problem(s) in this configuration"
+
+msgid "{0} warning(s) in this configuration"
+msgstr "{0} warning(s) in this configuration"
+
+msgid "{0}: \"{1}\" is not a MAC address (expected six hex pairs, e.g. 52:54:00:ab:cd:ef)."
+msgstr "{0}: \"{1}\" is not a MAC address (expected six hex pairs, e.g. 52:54:00:ab:cd:ef)."
+
+msgid "{0}: \"{1}\" is not a positive pixel count."
+msgstr "{0}: \"{1}\" is not a positive pixel count."
+
+msgid "{0}: \"{1}\" is not a valid unprivileged port (1024–65535)."
+msgstr "{0}: \"{1}\" is not a valid unprivileged port (1024–65535)."
+
+msgid "{0}: \"{1}\" is not an on/off spelling quickemu recognises — it will be silently treated as off."
+msgstr "{0}: \"{1}\" is not an on/off spelling quickemu recognises — it will be silently treated as off."
+
+msgid "{0}: port {1} is also used by {2} — two devices cannot share one host port."
+msgstr "{0}: port {1} is also used by {2} — two devices cannot share one host port."
+
+msgid "{0}: the file \"{1}\" does not exist — the machine cannot use it."
+msgstr "{0}: the file \"{1}\" does not exist — the machine cannot use it."
+
+msgid "{0}: the value embeds double quotes that would break the key=\"value\" round-trip when saved."
+msgstr "{0}: the value embeds double quotes that would break the key=\"value\" round-trip when saved."
+
+msgid "{0}: unknown boot-order entries: {1}."
+msgstr "{0}: unknown boot-order entries: {1}."

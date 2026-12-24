@@ -8,6 +8,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/application/conf_sync.dart';
+import 'package:quickgui/features/machines/domain/conf_validation.dart';
+import 'package:quickgui/features/machines/presentation/shared/conf_validation_dialog.dart';
+import 'package:quickgui/infrastructure/storage/conf_document.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/domain/vm_config_value.dart';
 import 'package:quickgui/shared/layout/app_breakpoints.dart';

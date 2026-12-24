@@ -712,6 +712,23 @@ void main() {
   });
 
   group('VmConfigEditorDialog', () {
+    /// Drains the async save pipeline, tapping through the semantic
+    /// validation warning the media-less fixture trips (QGUI-P0-027)
+    /// as soon as the dialog surfaces.
+    Future<void> drainSave(WidgetTester tester, {int rounds = 10}) async {
+      for (var i = 0; i < rounds; i++) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        final saveAnyway = find.text('Save anyway');
+        if (saveAnyway.evaluate().isNotEmpty) {
+          await tester.tap(saveAnyway);
+        }
+      }
+      await flush(tester);
+    }
+
     testWidgets('loads the conf file and saves edits back', (tester) async {
       File('${directory.path}/linux-test.conf')
           .writeAsStringSync(minimalVmConf());
@@ -747,15 +764,9 @@ void main() {
       );
       await tester.tap(find.text('Save'));
       // The atomic save pipeline (temp+verify+backup+rename) is several
-      // real file IOs — give it a larger drain budget than the old single
-      // write needed.
-      for (var i = 0; i < 10; i++) {
-        await flush(tester);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 80)),
-        );
-      }
-      await flush(tester);
+      // real file IOs — drainSave's budget covers it, plus the validation
+      // dialog tap-through.
+      await drainSave(tester);
       expect(
         File('${directory.path}/linux-test.conf').readAsStringSync(),
         contains('ram="8G"'),
@@ -893,13 +904,24 @@ void main() {
       // Simulate an external edit after the editor captured its fingerprint.
       File(confPath).writeAsStringSync(minimalVmConf(ram: '2G'));
       await tester.tap(find.text('Save'));
-      // The conflict check re-reads the file — real IO needs real event
-      // loop time alongside the fake-async pumps.
-      for (var i = 0; i < 4; i++) {
+      // Validation gates BEFORE the conflict check: the media-less
+      // fixture's warning must be tapped through whenever it surfaces,
+      // then the conflict re-read completes and its dialog appears —
+      // the loop is condition-bounded, not fixed-count.
+      for (
+        var i = 0;
+        i < 10 &&
+            find.textContaining('changed outside Quickgui').evaluate().isEmpty;
+        i++
+      ) {
+        await flush(tester);
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 80)),
         );
-        await flush(tester);
+        final saveAnyway = find.text('Save anyway');
+        if (saveAnyway.evaluate().isNotEmpty) {
+          await tester.tap(saveAnyway);
+        }
       }
       expect(find.textContaining('changed outside Quickgui'), findsOneWidget);
       await tester.tap(find.text('Reload from disk'));
@@ -907,15 +929,10 @@ void main() {
       // The editor buffer was replaced by the disk version.
       final field = tester.widget<TextField>(find.byType(TextField).first);
       expect(field.controller?.text, contains('ram="2G"'));
-      // The fingerprint was refreshed, so saving now works silently.
+      // The fingerprint was refreshed, so saving now hits no conflict —
+      // only the validation warning of the media-less fixture.
       await tester.tap(find.text('Save'));
-      for (var i = 0; i < 6; i++) {
-        await flush(tester);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 80)),
-        );
-      }
-      await flush(tester);
+      await drainSave(tester, rounds: 6);
       expect(File(confPath).readAsStringSync(), contains('ram="2G"'));
       expect(tester.takeException(), isNull);
     });
@@ -1016,6 +1033,112 @@ void main() {
       await flush(tester);
       expect(find.text('Discard unsaved changes?'), findsOneWidget);
       expect(find.text('Edit VM: linux-test'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    Future<void> openEditor(WidgetTester tester, String confPath) async {
+      File(confPath).writeAsStringSync(minimalVmConf());
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => VmConfigEditorDialog(
+                vmName: 'linux-test',
+                confPath: confPath,
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      for (var i = 0; i < 6; i++) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      await flush(tester);
+    }
+
+    testWidgets('cancelling the validation dialog aborts the save', (
+      tester,
+    ) async {
+      final confPath = '${directory.path}/linux-test.conf';
+      await openEditor(tester, confPath);
+      final original = File(confPath).readAsStringSync();
+      await tester.tap(find.text('Save'));
+      // minimalVmConf carries no bootable media — the semantic warning
+      // dialog must surface before any write.
+      for (
+        var i = 0;
+        i < 10 && find.text('Save anyway').evaluate().isEmpty;
+        i++
+      ) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      expect(find.text('Save anyway'), findsOneWidget);
+      expect(
+        find.textContaining('warning(s) in this configuration'),
+        findsOneWidget,
+      );
+      // Keep editing — the write must not happen and the editor
+      // stays open.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Keep editing'),
+        ),
+      );
+      await flush(tester);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      expect(File(confPath).readAsStringSync(), original);
+      expect(find.text('Edit VM: linux-test'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('accepting the validation warning completes the save', (
+      tester,
+    ) async {
+      final confPath = '${directory.path}/linux-test.conf';
+      await openEditor(tester, confPath);
+      await tester.enterText(
+        find.byType(TextField).first,
+        '${minimalVmConf()}cpu_cores="2"\n',
+      );
+      await flush(tester);
+      await tester.tap(find.text('Save'));
+      for (
+        var i = 0;
+        i < 10 && find.text('Save anyway').evaluate().isEmpty;
+        i++
+      ) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      expect(find.text('Save anyway'), findsOneWidget);
+      await tester.tap(find.text('Save anyway'));
+      for (
+        var i = 0;
+        i < 10 && find.text('Edit VM: linux-test').evaluate().isNotEmpty;
+        i++
+      ) {
+        await flush(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+      }
+      // The dialog closed and the write landed.
+      expect(File(confPath).readAsStringSync(), contains('cpu_cores="2"'));
       expect(tester.takeException(), isNull);
     });
   });

@@ -90,7 +90,8 @@ void main() {
     expect(
       stats.minMs / floor,
       lessThan(8),
-      reason: 'batched-50 cost ${stats.minMs}ms vs one-pass baseline '
+      reason:
+          'batched-50 cost ${stats.minMs}ms vs one-pass baseline '
           '${baseline.minMs}ms — a per-key regression ratio is ~50x, '
           'load multiplies both equally',
     );

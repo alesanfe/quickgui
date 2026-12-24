@@ -18,6 +18,11 @@ import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 
+import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
+import 'package:quickgui/features/machines/presentation/shared/conf_validation_dialog.dart';
+import 'package:quickgui/features/machines/domain/conf_validation.dart';
+import 'package:quickgui/infrastructure/storage/conf_document.dart';
+
 import 'vm_config_diff_dialog.dart';
 
 class VmConfigEditorDialog extends ConsumerStatefulWidget {
@@ -199,6 +204,29 @@ class _VmConfigEditorDialogState extends ConsumerState<VmConfigEditorDialog> {
       _badLines = const [];
       _error = null;
     });
+    // QGUI-P0-027: semantic validation before persist — the line-format
+    // check above guards syntax, this guards meaning. Errors (unbootable
+    // media, missing files, malformed values) block the save outright;
+    // warnings list themselves and let the user decide — intentional
+    // exotic configs must stay possible.
+    final doc = ConfDocument.parse(_editorController.text);
+    final facts = await assembleConfValidationFacts(
+      ref.read(hostProbeProvider),
+      p.dirname(_conf),
+    );
+    if (!mounted) return;
+    final issues = validateConfEntries(doc.toMap(), facts: facts);
+    if (doc.duplicateKeys.isNotEmpty) {
+      issues.add(
+        ConfIssue(
+          ConfIssueSeverity.warning,
+          'keys.duplicate',
+          params: [doc.duplicateKeys.join(', ')],
+        ),
+      );
+    }
+    if (!await confirmConfSave(context, issues)) return;
+    if (!mounted) return;
     try {
       if (!await _checkExternalChange()) return;
       if (!mounted) return;

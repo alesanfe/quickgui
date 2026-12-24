@@ -200,6 +200,10 @@ void main() {
     await tester.pump();
     store.loads.last.complete('ram="4G"\n');
     await tester.pumpAndSettle();
+    // QGUI-P0-027: the media-less fixture trips the semantic validation
+    // warning before saveRaw — accept it to reach the failing write.
+    await tester.tap(find.text('Save anyway'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining('Could not save configuration:'),
       findsOneWidget,
@@ -417,6 +421,10 @@ void main() {
     await tester.pump();
     // _save() round-trips through loadRaw — feed the pending load.
     store.loads.last.complete('network="qenet:lan1"\n');
+    await tester.pumpAndSettle();
+    // QGUI-P0-027: the media-less fixture trips the semantic validation
+    // warning before the write — accept it.
+    await tester.tap(find.text('Save anyway'));
     await tester.pumpAndSettle();
     expect(store.saves.last, contains('vlan="42"'));
     expect(tester.takeException(), isNull);

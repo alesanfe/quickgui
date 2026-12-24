@@ -208,6 +208,30 @@ extension on _VmSettingsPageState {
             return;
         }
       }
+      // QGUI-P0-027: semantic validation before persist, on the FINAL
+      // merged content — the exact bytes about to be written. The field
+      // validators above catch single-input errors; this catches what
+      // values mean together (bootable media, firmware coherence, port
+      // collisions) and what they mean against the host (overcommit,
+      // missing files).
+      final mergedDoc = ConfDocument.parse(merged);
+      final facts = await assembleConfValidationFacts(
+        ref.read(hostProbeProvider),
+        p.dirname(_confAbs),
+      );
+      if (!mounted) return;
+      final issues = validateConfEntries(mergedDoc.toMap(), facts: facts);
+      if (mergedDoc.duplicateKeys.isNotEmpty) {
+        issues.add(
+          ConfIssue(
+            ConfIssueSeverity.warning,
+            'keys.duplicate',
+            params: [mergedDoc.duplicateKeys.join(', ')],
+          ),
+        );
+      }
+      if (!await confirmConfSave(context, issues)) return;
+      if (!mounted) return;
       await store.saveRaw(_confPath, merged);
       // The store wrote the .conf edit surface — re-migrate so a
       // migrated VM's backend-facing .toml picks the edits up.
