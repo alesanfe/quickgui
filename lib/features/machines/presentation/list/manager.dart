@@ -402,7 +402,11 @@ class _ManagerState extends ConsumerState<Manager> with WidgetsBindingObserver {
                       vm == null
                   ? _buildVmList()
                   : _detailsPane(vm);
-              final banners = [?_backendBanner(), ?_unavailablePoolsBanner()];
+              final banners = [
+                ?_backendBanner(),
+                ?_unavailablePoolsBanner(),
+                ?_shadowedDuplicatesBanner(),
+              ];
               if (banners.isEmpty) return content;
               return Column(
                 children: [

@@ -222,15 +222,78 @@ final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
   // Each machine costs a backend spawn — run them concurrently but
   // bound the fan-out so a large library can't fork-bomb the host.
   final machines = <LibraryMachine>[];
+  final seenNames = <String>{};
   for (var i = 0; i < confs.length; i += 8) {
     final end = i + 8 > confs.length ? confs.length : i + 8;
-    machines.addAll(
-      (await Future.wait(confs.sublist(i, end).map(inspectSafely))).nonNulls,
-    );
+    for (final machine in (await Future.wait(
+      confs.sublist(i, end).map(inspectSafely),
+    )).nonNulls) {
+      // QGUI-P0-062: the same machine name in two pools resolves to
+      // the first pool — the same precedence vmConfPathForProvider
+      // and the manager scan apply, so every surface agrees on which
+      // conf a name means. The shadowed copy is not lost data: it
+      // surfaces through shadowedLibraryVmsProvider with its pools.
+      // (Chunk order preserves pool order, so first-seen here is the
+      // earliest pool.)
+      if (!seenNames.add(machine.name)) continue;
+      machines.add(machine);
+    }
   }
   machines.sort((a, b) => a.name.compareTo(b.name));
   return machines;
 });
+
+/// QGUI-P0-062 — machine names claimed in more than one pool. Every
+/// surface resolves a duplicated name to the first pool (primary
+/// first), so copies in later pools are unreachable by name: they do
+/// not appear in the library, cannot be started and cannot be edited
+/// — without this surface they would be invisible data the user never
+/// learns about. One entry per shadowed copy. The scan mirrors the
+/// library's validity rule (a conf without guest_os is not a machine)
+/// so a broken copy in an earlier pool neither hides a valid later
+/// one nor invents a phantom conflict; it stays cheap by reading one
+/// key per file instead of running per-machine backend inspections.
+final shadowedLibraryVmsProvider =
+    FutureProvider<
+      List<({String name, String winningPool, String shadowedPool})>
+    >((ref) async {
+      final store = ref.watch(vmConfigStoreProvider);
+      final pools = await ref.watch(libraryPoolsProvider.future);
+      final winner = <String, String>{}; // name → pool that owns it
+      final shadowed =
+          <({String name, String winningPool, String shadowedPool})>[];
+      for (final pool in pools) {
+        if (!pool.available) continue;
+        final List<FileSystemEntity> entries;
+        try {
+          entries = Directory(pool.path).listSync(followLinks: false);
+        } on FileSystemException {
+          continue;
+        }
+        for (final entry in entries) {
+          if (entry is! File || !entry.path.endsWith('.conf')) continue;
+          final name = p.basenameWithoutExtension(entry.path);
+          // Only a VALID copy can claim or be shadowed — the library
+          // scan drops confs without a guest_os before they count as
+          // machines, and this surface must agree with it exactly.
+          final guestOs = store.readKeys(entry.path, const [
+            'guest_os',
+          ])['guest_os'];
+          if (guestOs == null || guestOs.isEmpty) continue;
+          final owner = winner[name];
+          if (owner == null) {
+            winner[name] = pool.path;
+          } else {
+            shadowed.add((
+              name: name,
+              winningPool: owner,
+              shadowedPool: pool.path,
+            ));
+          }
+        }
+      }
+      return shadowed;
+    });
 
 /// Newest mtime inside a VM directory — the "Last used" figure shown by
 /// the details pane. Lives here so the directory scan stays off the

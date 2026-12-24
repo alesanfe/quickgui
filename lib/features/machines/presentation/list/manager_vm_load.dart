@@ -320,6 +320,13 @@ extension on _ManagerState {
         if (guestOs == null || guestOs.isEmpty) continue;
         {
           final String name = path.basenameWithoutExtension(entity.path);
+          // QGUI-P0-062: a name already resolved from an earlier pool
+          // keeps it — first pool wins everywhere in the app
+          // (vmConfPathForProvider, the library scan), so the manager
+          // never operates on a different conf than the details page
+          // for the same machine name. Shadowed duplicates surface
+          // through shadowedLibraryVmsProvider instead.
+          if (currentVms.contains(name)) continue;
           currentVms.add(name);
           vmConfFiles[name] = entity.path;
           // QGUI-P0-012: capture the conf mtime in the same pass so

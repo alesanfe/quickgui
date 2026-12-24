@@ -100,6 +100,38 @@ extension on _ManagerState {
     );
   }
 
+  /// QGUI-P0-062: shadowed-duplicate banner — a machine name claimed
+  /// in two pools resolves to the first one everywhere in the app,
+  /// so the copies in later pools are unreachable by name. They are
+  /// not lost data, but the user must learn they exist: renaming or
+  /// moving one copy is the only way to reach both.
+  Widget? _shadowedDuplicatesBanner() {
+    final shadowed = ref.watch(shadowedLibraryVmsProvider).asData?.value;
+    if (shadowed == null || shadowed.isEmpty) return null;
+    final scheme = Theme.of(context).colorScheme;
+    final names = shadowed.map((dup) => dup.name).toSet().join(', ');
+    return Material(
+      color: scheme.tertiary.withValues(alpha: 0.12),
+      child: NoticeBanner(
+        icon: Icons.copy_all_outlined,
+        color: scheme.tertiary,
+        title: shadowed.length == 1
+            ? context.t('Duplicated machine name: {0}', args: [names])
+            : context.t(
+                '{0} duplicated machine names',
+                args: ['${shadowed.length}'],
+              ),
+        subtitle: context.t(
+          'The same name exists in more than one storage pool — only the copy in the first pool can be reached. Rename or move one copy to use both.',
+        ),
+        action: TextButton(
+          onPressed: () => PoolManagerDialog.show(context),
+          child: Text(context.t('Manage pools')),
+        ),
+      ),
+    );
+  }
+
   /// App-bar actions — select/view/tags/refresh/trash plus the
   /// responsive new-machine button and sort menu (compact modes keep
   /// the same actions as icon+tooltip, M-12).

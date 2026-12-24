@@ -218,6 +218,12 @@ and the app crashes on startup.
   not interactive shells — the Docker Desktop daemon is unstable under
   load and recycles shells; never run two verifications in parallel
   (timing-sensitive tests flake from starvation).
+- Copying files back from the container: `docker cp` directly onto a
+  repo path silently fails to overwrite about half the time (Windows
+  path translation) — the file timestamp updates but the content stays
+  stale. The reliable route is `docker cp` to a temp path outside the
+  repo first, then `cp` into place, and verify content with grep/diff
+  before trusting it.
 - Tests with real processes: drain stdout/stderr of every process at
   creation and redirect fixture output to /dev/null — grandchildren
   inherit the pipes and the harness dies with
