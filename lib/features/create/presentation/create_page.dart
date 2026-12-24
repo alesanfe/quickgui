@@ -141,7 +141,12 @@ class _CreatePageState extends ConsumerState<CreatePage> {
         onDragEntered: (_) => setState(() => _dragging = true),
         onDragExited: (_) => setState(() => _dragging = false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          // QGUI-P1-057: zero-duration when the platform asks for
+          // reduced motion — the drag highlight still appears, it
+          // just does not tween.
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 150),
           decoration: BoxDecoration(
             border: _dragging
                 ? Border.all(

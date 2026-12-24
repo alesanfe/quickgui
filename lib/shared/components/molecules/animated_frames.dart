@@ -37,11 +37,29 @@ class _AnimatedFramesState extends State<AnimatedFrames> {
   int _index = 0;
   List<ui.Image> _owned = const [];
 
+  /// QGUI-P1-057 reduce-motion: the flipbook is a continuous
+  /// decorative animation — the one shape the motion budget forbids
+  /// outright. When the platform asks for reduced motion the ring
+  /// freezes on the newest frame instead of cycling; the frames keep
+  /// updating underneath so nothing reads as stale.
+  bool _motionReduced = false;
+
   @override
   void initState() {
     super.initState();
     _owned = List.of(widget.frames);
     _syncTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // MediaQuery is inherited — initState is too early to read it.
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduced != _motionReduced) {
+      _motionReduced = reduced;
+      _syncTimer();
+    }
   }
 
   @override
@@ -68,7 +86,7 @@ class _AnimatedFramesState extends State<AnimatedFrames> {
   void _syncTimer() {
     _timer?.cancel();
     _timer = null;
-    if (widget.frames.length > 1) {
+    if (widget.frames.length > 1 && !_motionReduced) {
       _timer = Timer.periodic(widget.frameInterval, (_) {
         if (mounted) setState(() => _index++);
       });
@@ -91,7 +109,12 @@ class _AnimatedFramesState extends State<AnimatedFrames> {
   @override
   Widget build(BuildContext context) {
     if (widget.frames.isEmpty) return const SizedBox.shrink();
-    final img = widget.frames[_index % widget.frames.length];
+    // Reduced motion pins the newest frame (the last in the ring) —
+    // the thumbnail still reflects current machine output, it just
+    // does not move.
+    final img = _motionReduced
+        ? widget.frames.last
+        : widget.frames[_index % widget.frames.length];
     return RawImage(
       image: img,
       width: widget.width,

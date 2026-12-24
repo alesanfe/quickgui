@@ -94,4 +94,65 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('disableAnimations freezes the flipbook on the newest frame', (
+    tester,
+  ) async {
+    // QGUI-P1-057: the platform reduce-motion flag stops the cycling
+    // timer entirely — no continuous decorative animation — and pins
+    // the newest frame so the thumbnail never reads as stale.
+    final a = await _image(0x777777);
+    final b = await _image(0x888888);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          home: Scaffold(
+            body: AnimatedFrames(
+              frames: [a, b],
+              width: 16,
+              height: 16,
+              frameInterval: const Duration(milliseconds: 100),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    RawImage raw() => tester.widget<RawImage>(find.byType(RawImage));
+    expect(identical(raw().image, b), isTrue);
+    // Well past several tick intervals — the frame must not move.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(identical(raw().image, b), isTrue);
+  });
+
+  testWidgets('leaving reduce-motion resumes the flipbook', (tester) async {
+    final a = await _image(0x999999);
+    final b = await _image(0xaaaaaa);
+    Widget wrap(bool reduced) => MediaQuery(
+      data: MediaQueryData(disableAnimations: reduced),
+      child: MaterialApp(
+        home: Scaffold(
+          body: AnimatedFrames(
+            frames: [a, b],
+            width: 16,
+            height: 16,
+            frameInterval: const Duration(milliseconds: 100),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(wrap(true));
+    await tester.pump();
+    RawImage raw() => tester.widget<RawImage>(find.byType(RawImage));
+    expect(identical(raw().image, b), isTrue);
+    await tester.pumpWidget(wrap(false));
+    await tester.pump();
+    // Unpinned, the ring renders by index again — index 0 is the
+    // first (oldest) frame.
+    expect(identical(raw().image, a), isTrue);
+    await tester.pump(const Duration(milliseconds: 150));
+    // Cycling again — one tick moved the index to the newest frame.
+    expect(identical(raw().image, b), isTrue);
+  });
 }

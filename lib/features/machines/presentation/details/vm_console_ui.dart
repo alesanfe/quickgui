@@ -353,7 +353,11 @@ extension on _VmConsolePageState {
   /// hidden after idle (QG-003).
   Widget _fullscreenOverlay(BuildContext context) {
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 200),
+      // QGUI-P1-057: reduced motion snaps the overlay in place instead
+      // of sliding it in.
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
       top: _overlayVisible ? 8 : -64,
       left: 0,
       right: 0,
