@@ -7893,3 +7893,33 @@ msgstr ""
 
 msgid "{0}: unknown boot-order entries: {1}."
 msgstr ""
+
+msgid "Discard suspended state?"
+msgstr ""
+
+msgid "Discard suspended state…"
+msgstr ""
+
+msgid "Low disk space for suspend"
+msgstr ""
+
+msgid "Suspend anyway"
+msgstr ""
+
+msgid "Suspended"
+msgstr ""
+
+msgid "Suspended to disk"
+msgstr ""
+
+msgid "Suspending {0} writes its memory to disk — up to {1} in the worst case, but only {2} is free. A failed suspend keeps the machine running but the state is lost."
+msgstr ""
+
+msgid "The suspend image of {0} is incomplete — an interrupted suspend that can never resume. Discarding it loses nothing usable."
+msgstr ""
+
+msgid "The suspend image of {0} looks complete. Discarding it deletes the saved memory state — the machine will cold-boot next time."
+msgstr ""
+
+msgid "{0} written to the state image"
+msgstr ""

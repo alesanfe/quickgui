@@ -1,6 +1,36 @@
 part of 'manager.dart';
 
 extension on _ManagerState {
+  /// Synchronous probe of the suspend artifacts — a stat of two small
+  /// paths, cheap enough for menu construction. The completion sidecar
+  /// is the backend's own marker: written only after a finished
+  /// migrate, so its absence means the image is a partial stream.
+  SuspendImageState _suspendImageStateOf(String vm) {
+    final dir = _vmDir(vm);
+    final image = File(path.join(dir, '$vm.state.gz'));
+    if (!image.existsSync()) return SuspendImageState.absent;
+    int? bytes;
+    try {
+      bytes = image.lengthSync();
+    } catch (_) {
+      bytes = null;
+    }
+    var metaOk = false;
+    try {
+      final meta = File(path.join(dir, '$vm.state.gz.meta'));
+      if (meta.existsSync()) {
+        metaOk = suspendMetaParseable(meta.readAsStringSync());
+      }
+    } catch (_) {
+      metaOk = false;
+    }
+    return classifySuspendImage(
+      imageExists: true,
+      imageBytes: bytes,
+      metaParseable: metaOk,
+    );
+  }
+
   List<PopupMenuEntry<String>> _vmMenuItems(
     BuildContext context,
     String currentVm, {
@@ -207,6 +237,16 @@ extension on _ManagerState {
         value: 'wake',
         icon: Icons.alarm,
         label: context.t('Wake from guest sleep'),
+      ),
+    // QGUI-P1-023: a suspend image on disk can always be discarded —
+    // most urgently when corrupt (an interrupted migrate left no
+    // completion sidecar, so the resume it advertises can never boot).
+    if (_suspendImageStateOf(currentVm) != SuspendImageState.absent)
+      denseMenuItem(
+        context,
+        value: 'discard-suspend',
+        icon: Icons.delete_sweep,
+        label: context.t('Discard suspended state…'),
       ),
     // NET-10: WoL only makes sense stopped — the backend refuses
     // non-bridge networks and missing macaddr with a clear message.

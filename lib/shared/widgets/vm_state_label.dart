@@ -10,6 +10,8 @@ String vmStateLabel(
 }) => switch (state) {
   'running' => context.t('Running'),
   'paused' => context.t('Paused'),
+  'suspended' =>
+    compact ? context.t('Suspended') : context.t('Suspended to disk'),
   'stale' =>
     compact
         ? context.t('Stale')
@@ -23,6 +25,7 @@ Color vmStateColor(BuildContext context, String? state) {
   return switch (state) {
     'running' => Colors.green,
     'paused' => scheme.tertiary,
+    'suspended' => scheme.tertiary,
     'stale' => scheme.error,
     _ => scheme.onSurfaceVariant,
   };

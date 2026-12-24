@@ -611,6 +611,131 @@ void main() {
     });
   }
 
+  group('suspend-to-disk (QGUI-P1-023)', () {
+    testWidgets('low disk space warns and cancel runs nothing', (tester) async {
+      backend.states = {
+        'linux-test': {'state': 'running'},
+      };
+      host.free = 1024 * 1024 * 1024; // 1 GiB free < 4 GiB ram worst case
+      final screen = await open(tester);
+      await screen.chooseAction('Suspend to disk');
+      expect(find.text('Low disk space for suspend'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(backend.actionCalls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('low disk space can be overridden — suspend proceeds', (
+      tester,
+    ) async {
+      backend.states = {
+        'linux-test': {'state': 'running'},
+      };
+      host.free = 1024 * 1024 * 1024;
+      final screen = await open(tester);
+      await screen.chooseAction('Suspend to disk');
+      expect(find.text('Low disk space for suspend'), findsOneWidget);
+      await tester.tap(find.text('Suspend anyway'));
+      // The op runs through the activity journal — bounded pumps drain
+      // the fake backend without hanging on the progress poll timer.
+      for (var i = 0; i < 8 && backend.actionCalls.isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+      expect(backend.actionCalls, [
+        [
+          '--vm',
+          '${directory.path}${Platform.pathSeparator}linux-test.conf',
+          '--suspend',
+        ],
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('enough space skips the warning entirely', (tester) async {
+      backend.states = {
+        'linux-test': {'state': 'running'},
+      };
+      // host.free defaults to 50 GiB — plenty over the 4 GiB fixture.
+      final screen = await open(tester);
+      await screen.chooseAction('Suspend to disk');
+      expect(find.text('Low disk space for suspend'), findsNothing);
+      for (var i = 0; i < 8 && backend.actionCalls.isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+      expect(backend.actionCalls, isNotEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a suspend image on disk offers discard, which deletes it', (
+      tester,
+    ) async {
+      backend.states = {
+        'linux-test': {'state': 'suspended'},
+      };
+      final vmDir = Directory(
+        '${directory.path}${Platform.pathSeparator}linux-test',
+      )..createSync(recursive: true);
+      final image = File(
+        '${vmDir.path}${Platform.pathSeparator}linux-test.state.gz',
+      )..writeAsBytesSync(List.filled(2048, 1));
+      final meta = File('${image.path}.meta')
+        ..writeAsStringSync('{"guest_os":"linux"}');
+      final screen = await open(tester);
+      await screen.chooseAction('Discard suspended state…');
+      expect(find.text('Discard suspended state?'), findsOneWidget);
+      // Complete image — the dialog must say resume WAS possible.
+      expect(find.textContaining('looks complete'), findsOneWidget);
+      // 'Discard' also matches inside the dialog message text — the
+      // harness taps .last for exactly this reason.
+      await screen.confirm('Discard');
+      // The deletion is real file IO — pumpAndSettle alone never gives
+      // it event-loop time, and the two deletes land sequentially, so
+      // drain until BOTH are gone (an image-only condition would exit
+      // with the meta deletion still in flight).
+      for (var i = 0; i < 8 && (image.existsSync() || meta.existsSync()); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(image.existsSync(), isFalse);
+      expect(meta.existsSync(), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a corrupt suspend image is explained as never resumable', (
+      tester,
+    ) async {
+      backend.states = {
+        'linux-test': {'state': 'suspended'},
+      };
+      final vmDir = Directory(
+        '${directory.path}${Platform.pathSeparator}linux-test',
+      )..createSync(recursive: true);
+      File('${vmDir.path}${Platform.pathSeparator}linux-test.state.gz')
+          .writeAsBytesSync(List.filled(2048, 1));
+      // No .meta sidecar — the migrate never completed.
+      final screen = await open(tester);
+      await screen.chooseAction('Discard suspended state…');
+      expect(find.textContaining('can never resume'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        File('${vmDir.path}${Platform.pathSeparator}linux-test.state.gz')
+            .existsSync(),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   for (final (label, flag) in [
     ('Cancel', null),
     ('Delete disk image', '--delete-disk'),

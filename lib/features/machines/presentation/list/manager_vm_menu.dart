@@ -189,12 +189,11 @@ extension on _ManagerState {
           '--offline',
         );
       case 'suspend':
-        await _vmOpShowRefresh(
-          currentVm,
-          OperationKind.command,
-          'suspend',
-          '--suspend',
-        );
+        if (!await _suspendSpaceCheck(currentVm)) return;
+        if (!mounted) return;
+        await _suspendWithProgress(currentVm);
+      case 'discard-suspend':
+        await _discardSuspendImage(currentVm);
       case 'suspend-ram':
       case 'wake':
         // LIFE-09: guest S3 sleep via the QEMU monitor (RAM stays
@@ -422,6 +421,127 @@ extension on _ManagerState {
     final r = await _runVmOp(kind, vm, op, ['--vm', _confOf(vm), flag]);
     if (!context.mounted || r == null) return;
     _showProcessOutput([r], command: lastVmCommandLine);
+    _getVms();
+  }
+
+  /// QGUI-P1-023 space preflight: the suspend image is gzip-compressed
+  /// vmstate — worst case the guest's whole RAM. Below that bound the
+  /// migrate can run the volume out of space mid-stream (the backend
+  /// then cleans the partial image and the VM stays up, but the
+  /// suspend is lost), so warn with the same escape the download flow
+  /// uses. Returns false when the user aborts.
+  Future<bool> _suspendSpaceCheck(String vm) async {
+    final ramRaw = ref.read(vmConfigStoreProvider).read(_confOf(vm), 'ram');
+    final ramMb = parseSizeMb(ramRaw);
+    if (ramMb == null || ramMb <= 0) return true;
+    final free = await _probe.freeSpaceBytes(_vmDir(vm));
+    if (!mounted || free == null) return true;
+    final needed = ramMb * 1024 * 1024;
+    if (free >= needed) return true;
+    return showConfirmDialog(
+      context,
+      title: context.t('Low disk space for suspend'),
+      message: context.t(
+        'Suspending {0} writes its memory to disk — up to {1} in the worst case, but only {2} is free. A failed suspend keeps the machine running but the state is lost.',
+        args: [vm, formatBytes(needed), formatBytes(free)],
+      ),
+      confirmLabel: context.t('Suspend anyway'),
+    );
+  }
+
+  /// QGUI-P1-023 progress: the migrate can stream gigabytes — without
+  /// feedback the activity tile sits indeterminate for minutes. The
+  /// image grows monotonically as gzip flushes, so poll its size and
+  /// surface bytes-written as the operation line. The bar stays
+  /// indeterminate on purpose: compression makes input-side progress
+  /// unobservable from outside, and a fake percentage is worse than
+  /// none.
+  Future<void> _suspendWithProgress(String vm) async {
+    final activity = ref.read(activityProvider.notifier);
+    if (activity.isBusyOn(vm)) {
+      _operationBusySnack(vm);
+      return;
+    }
+    lastVmCommandLine = 'quickemu --vm ${_confOf(vm)} --suspend';
+    final imagePath = path.join(_vmDir(vm), '$vm.state.gz');
+    try {
+      final r = await activity.run<ProcResult>(OperationKind.command, vm, (
+        op,
+      ) async {
+        final timer = Timer.periodic(const Duration(seconds: 2), (_) {
+          int bytes;
+          try {
+            bytes = File(imagePath).lengthSync();
+          } catch (_) {
+            return; // not flushed yet — or already cleaned up.
+          }
+          if (bytes > 0) {
+            activity.update(
+              op,
+              OperationState.running(
+                line: context.t(
+                  '{0} written to the state image',
+                  args: [formatBytes(bytes)],
+                ),
+              ),
+            );
+          }
+        });
+        try {
+          return await runVmAction(_backend, 'suspend', [
+            '--vm',
+            _confOf(vm),
+            '--suspend',
+          ]);
+        } finally {
+          timer.cancel();
+        }
+      });
+      if (!context.mounted) return;
+      _showProcessOutput([r], command: lastVmCommandLine);
+      _getVms();
+    } catch (_) {
+      // activity.run already recorded the failure in the journal.
+    }
+  }
+
+  /// QGUI-P1-023: delete the suspend image + sidecar after explicit
+  /// confirmation. The dialog says WHICH state the image is in — a
+  /// valid one discards a bootable snapshot of the guest; a corrupt
+  /// one was never resumable, so the discard loses nothing but stops
+  /// the VM advertising a restore that cannot work.
+  Future<void> _discardSuspendImage(String vm) async {
+    final state = _suspendImageStateOf(vm);
+    if (state == SuspendImageState.absent) return;
+    final corrupt = state == SuspendImageState.corrupt;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: context.t('Discard suspended state?'),
+      message: corrupt
+          ? context.t(
+              'The suspend image of {0} is incomplete — an interrupted suspend that can never resume. Discarding it loses nothing usable.',
+              args: [vm],
+            )
+          : context.t(
+              'The suspend image of {0} looks complete. Discarding it deletes the saved memory state — the machine will cold-boot next time.',
+              args: [vm],
+            ),
+      confirmLabel: context.t('Discard'),
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final dir = _vmDir(vm);
+    for (final f in [
+      File(path.join(dir, '$vm.state.gz')),
+      File(path.join(dir, '$vm.state.gz.meta')),
+    ]) {
+      try {
+        if (f.existsSync()) await f.delete();
+      } catch (_) {
+        // A vanished or locked artifact is not worth a crash — the
+        // refresh below shows whatever remains.
+      }
+    }
     _getVms();
   }
 

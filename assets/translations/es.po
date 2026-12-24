@@ -7889,3 +7889,33 @@ msgstr "{0}: el valor incrusta comillas dobles que romperían el round-trip key=
 
 msgid "{0}: unknown boot-order entries: {1}."
 msgstr "{0}: entradas de orden de arranque desconocidas: {1}."
+
+msgid "Discard suspended state?"
+msgstr "¿Descartar el estado suspendido?"
+
+msgid "Discard suspended state…"
+msgstr "Descartar el estado suspendido…"
+
+msgid "Low disk space for suspend"
+msgstr "Poco espacio en disco para suspender"
+
+msgid "Suspend anyway"
+msgstr "Suspender de todos modos"
+
+msgid "Suspended"
+msgstr "Suspendida"
+
+msgid "Suspended to disk"
+msgstr "Suspendida a disco"
+
+msgid "Suspending {0} writes its memory to disk — up to {1} in the worst case, but only {2} is free. A failed suspend keeps the machine running but the state is lost."
+msgstr "Suspender {0} escribe su memoria en disco — hasta {1} en el peor caso, pero solo quedan {2} libres. Una suspensión fallida mantiene la máquina en marcha pero el estado se pierde."
+
+msgid "The suspend image of {0} is incomplete — an interrupted suspend that can never resume. Discarding it loses nothing usable."
+msgstr "La imagen de suspensión de {0} está incompleta — una suspensión interrumpida que nunca podrá reanudarse. Descartarla no pierde nada aprovechable."
+
+msgid "The suspend image of {0} looks complete. Discarding it deletes the saved memory state — the machine will cold-boot next time."
+msgstr "La imagen de suspensión de {0} parece completa. Descartarla elimina el estado de memoria guardado — la máquina arrancará en frío la próxima vez."
+
+msgid "{0} written to the state image"
+msgstr "{0} escritos en la imagen de estado"
