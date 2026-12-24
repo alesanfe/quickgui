@@ -41,4 +41,15 @@ class FakeProcess implements RunningProc {
     finish(-9);
     return true;
   }
+
+  /// Simulate a process that ignores termination entirely — the
+  /// cancellation then stays pending, which is what tests of the
+  /// cancelling *state* (as opposed to the cancelled outcome) need.
+  bool hangOnTerminate = false;
+
+  @override
+  Future<void> terminate({Duration grace = const Duration(seconds: 3)}) async {
+    if (hangOnTerminate) return;
+    kill();
+  }
 }

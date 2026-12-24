@@ -1,9 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/activity_page.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
 import '../support/fakes/fake_preferences_repository.dart';
@@ -286,5 +288,72 @@ void main() {
     expect(backend.downloadCalls, [
       ['ubuntu', '24.04', ''],
     ]);
+  });
+
+  testWidgets('a pending cancellation disables the cancel action itself', (
+    tester,
+  ) async {
+    // QGUI-P0-032 phase boundary: "requested" ≠ "cancelled" — while the
+    // termination is still in flight the cancel affordance must not
+    // stay live, because a second tap cannot do anything the first did
+    // not. The download's fake process ignores termination, so the
+    // cancelling state is observable instead of flashing past.
+    final proc = FakeProcess()..hangOnTerminate = true;
+    final backend = FakeVirtualizationBackend()..downloadProcess = proc;
+    final prefs = FakePreferencesRepository()
+      ..store['activityHistory'] = [
+        entry(
+          kind: 'download',
+          status: 'failed',
+          target: 'ubuntu-24.04',
+          retryable: true,
+          code: 'DOWNLOAD_NETWORK',
+          retrySpec:
+              '{"command":"quickget","arguments":["ubuntu","24.04"],'
+              '"parameters":{"os":"ubuntu","release":"24.04",'
+              '"directory":"."},"idempotent":true}',
+        ),
+      ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+          backendProvider.overrideWithValue(backend),
+        ],
+        child: testApp(home: const ActivityPage()),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    // Re-enter the flow so a live download op exists.
+    await tester.tap(find.byTooltip('Retry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retry'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Cancel it — the process never dies, so the op sits in the
+    // cancelling boundary state.
+    await tester.tap(find.byTooltip('Cancel'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // The pending state is visible and the action is inert. (The
+    // button's own label is a tooltip — LabeledIconButton renders
+    // icon-only — so the visible state text is the status chip.)
+    expect(find.text('Cancelling'), findsWidgets);
+    final cancelButton = tester.widget<LabeledIconButton>(
+      find.widgetWithIcon(LabeledIconButton, Icons.cancel_outlined),
+    );
+    expect(
+      cancelButton.onPressed,
+      isNull,
+      reason:
+          'an already-requested cancellation is an incompatible '
+          'action — the affordance must disable, not silently no-op',
+    );
   });
 }

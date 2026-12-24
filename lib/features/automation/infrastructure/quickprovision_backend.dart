@@ -7,6 +7,7 @@ import 'package:quickgui/features/automation/domain/profile_validation.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/infrastructure/process/process_runner.dart';
+import 'package:quickgui/infrastructure/process/process_termination.dart';
 import 'package:quickgui/infrastructure/process/running_proc.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_contract.dart';
 
@@ -28,6 +29,22 @@ class QuickprovisionBackend implements AutomationBackend {
   /// exempt: it hashes whole artifact files and legitimately runs
   /// for minutes on multi-GB images.
   final Duration opTimeout;
+
+  /// QGUI-P0-032 no-orphans: the pipeline spawns qemu and ISO tooling
+  /// children, so runs start as process-group leaders where the host
+  /// allows it — the last-resort termination can then reach the whole
+  /// tree, not just the engine. Cooperative journal cancellation stays
+  /// the primary path; this only backs the forced escalation.
+  Future<SystemRunningProc> _spawnGroupLed(
+    List<String> args, {
+    Map<String, String>? environment,
+  }) async {
+    final (exe, wrapped) = groupLeaderSpawn(quickprovisionBinary, args);
+    return SystemRunningProc(
+      await _runner.start(exe, wrapped, environment: environment),
+      groupLeader: groupKillSupported,
+    );
+  }
 
   @override
   Future<bool> checkAvailability() async {
@@ -160,15 +177,13 @@ class QuickprovisionBackend implements AutomationBackend {
     String profilePath,
     String workDir, {
     Map<String, String>? environment,
-  }) async => SystemRunningProc(
-    await _runner.start(quickprovisionBinary, [
-      'run',
-      '--profile',
-      profilePath,
-      '--dir',
-      workDir,
-    ], environment: environment),
-  );
+  }) => _spawnGroupLed([
+    'run',
+    '--profile',
+    profilePath,
+    '--dir',
+    workDir,
+  ], environment: environment);
 
   @override
   Future<RunningProc> startAttachRun(
@@ -176,29 +191,21 @@ class QuickprovisionBackend implements AutomationBackend {
     String workDir,
     String attachTarget, {
     Map<String, String>? environment,
-  }) async => SystemRunningProc(
-    await _runner.start(quickprovisionBinary, [
-      'run',
-      '--profile',
-      profilePath,
-      '--dir',
-      workDir,
-      '--attach',
-      attachTarget,
-    ], environment: environment),
-  );
+  }) => _spawnGroupLed([
+    'run',
+    '--profile',
+    profilePath,
+    '--dir',
+    workDir,
+    '--attach',
+    attachTarget,
+  ], environment: environment);
 
   @override
   Future<RunningProc> resumeRun(
     String vmDir, {
     Map<String, String>? environment,
-  }) async => SystemRunningProc(
-    await _runner.start(quickprovisionBinary, [
-      'resume',
-      '--vmdir',
-      vmDir,
-    ], environment: environment),
-  );
+  }) => _spawnGroupLed(['resume', '--vmdir', vmDir], environment: environment);
 
   @override
   Future<RunningProc> reconfigureRun(
@@ -206,16 +213,14 @@ class QuickprovisionBackend implements AutomationBackend {
     String vmDir, {
     Map<String, String>? environment,
     String runId = '',
-  }) async => SystemRunningProc(
-    await _runner.start(quickprovisionBinary, [
-      'reconfigure',
-      '--profile',
-      profilePath,
-      '--vmdir',
-      vmDir,
-      if (runId.isNotEmpty) ...['--run', runId],
-    ], environment: environment),
-  );
+  }) => _spawnGroupLed([
+    'reconfigure',
+    '--profile',
+    profilePath,
+    '--vmdir',
+    vmDir,
+    if (runId.isNotEmpty) ...['--run', runId],
+  ], environment: environment);
 
   @override
   Future<ProcResult> cancel(String vmDir, String operationId) async {

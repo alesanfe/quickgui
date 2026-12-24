@@ -224,11 +224,21 @@ class OperationTile extends ConsumerWidget {
                     ),
                   ],
                   if (op.onCancel != null)
+                    // QGUI-P0-032 incompatible actions disabled: while
+                    // cancellation is pending the cancel affordance
+                    // itself must not stay live — a second tap is a
+                    // silent no-op in the controller but reads as if
+                    // the first never landed. The disabled button IS
+                    // the pending-state signal.
                     LabeledIconButton(
                       icon: Icons.cancel_outlined,
-                      label: context.t('Cancel'),
-                      onPressed: () =>
-                          ref.read(activityProvider.notifier).cancel(op),
+                      label: op.state is OperationCancelling
+                          ? context.t('Cancelling…')
+                          : context.t('Cancel'),
+                      onPressed: op.state is OperationCancelling
+                          ? null
+                          : () =>
+                                ref.read(activityProvider.notifier).cancel(op),
                     ),
                 ],
               ),

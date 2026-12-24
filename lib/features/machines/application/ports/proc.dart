@@ -27,4 +27,13 @@ abstract class RunningProc {
   Stream<List<int>> get stderr;
   Future<int> get exitCode;
   bool kill();
+
+  /// QGUI-P0-032 cancellation contract: cooperative termination first
+  /// (SIGTERM), forced escalation after [grace] when the child ignores
+  /// it (SIGKILL), and — where the spawn could lead a process group —
+  /// delivery to the whole tree so post-processing children never
+  /// outlive a cancelled parent. Implementations backed by a real
+  /// process honor the full contract; test fakes may reduce it to
+  /// [kill], which is the same observable outcome for them.
+  Future<void> terminate({Duration grace = const Duration(seconds: 3)});
 }

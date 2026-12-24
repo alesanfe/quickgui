@@ -38,6 +38,11 @@ class _FakeProc implements RunningProc {
     return true;
   }
 
+  @override
+  Future<void> terminate({Duration grace = const Duration(seconds: 3)}) async {
+    kill();
+  }
+
   void emit() {
     for (final l in lines) {
       _out.add(utf8.encode('$l\n'));

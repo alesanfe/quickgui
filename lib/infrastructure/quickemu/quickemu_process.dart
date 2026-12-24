@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:quickgui/infrastructure/process/process_runner.dart';
+import 'package:quickgui/infrastructure/process/process_termination.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_contract.dart';
 
 /// Process boundary for the quickemu toolchain binaries.
@@ -41,14 +42,17 @@ class QuickemuProcess {
     timeout: defaultTimeout,
   );
 
+  /// QGUI-P0-032 no-orphans: the download child spawns as a process
+  /// group leader where the host allows it, so cancellation can signal
+  /// the whole tree — quickget's post-processing children (qemu-img,
+  /// xorriso) must die with it, not finish their work orphaned.
   Future<Process> startQuickget(
     List<String> arguments, {
     String? workingDirectory,
-  }) => _runner.start(
-    quickgetBinary,
-    arguments,
-    workingDirectory: workingDirectory,
-  );
+  }) {
+    final (executable, args) = groupLeaderSpawn(quickgetBinary, arguments);
+    return _runner.start(executable, args, workingDirectory: workingDirectory);
+  }
 
   /// Starts a live quickemu process — needed for cancellable and
   /// progress-reporting structured operations.

@@ -71,7 +71,10 @@ class DownloadTasks {
       displayTarget,
       onCancel: () async {
         cancelled = true;
-        process?.kill();
+        // Cooperative first, forced after the grace window, group-wide
+        // where the spawn could lead one — the full P0-032 contract
+        // lives behind the port so this layer never touches dart:io.
+        await process?.terminate();
       },
       // P0-031: the retry spec carries the structured parameters the
       // flow needs to rebuild the identical request — never re-parsed
@@ -128,7 +131,10 @@ class DownloadTasks {
           flags: flags,
           workingDirectory: targetDirectory,
         );
-        if (cancelled) process!.kill();
+        // The cancel landed while the spawn was still in flight — the
+        // onCancel hook found no process yet, so terminate here with
+        // the same escalating contract instead of a bare kill.
+        if (cancelled) unawaited(process!.terminate());
         // allowMalformed: download output can carry non-UTF-8 bytes
         // (locale text, filenames) — a strict decoder would fail the
         // Future.wait before the exit code is even read, marking a

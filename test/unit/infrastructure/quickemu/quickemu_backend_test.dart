@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/infrastructure/process/process_runner.dart';
+import 'package:quickgui/infrastructure/process/process_termination.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_backend.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
@@ -179,11 +180,15 @@ void main() {
           ),
           throwsUnimplementedError,
         );
-        expectInvocation(runner, 'quickget', [
+        // QGUI-P0-032: the download spawns as a process-group leader
+        // where the host allows it — the expectation mirrors the same
+        // wrap decision production makes instead of hardcoding setsid.
+        final (exe, args) = groupLeaderSpawn('quickget', [
           'ubuntu',
           '24.04',
           if (option.isNotEmpty) option,
         ]);
+        expectInvocation(runner, exe, args);
       },
     );
   }
@@ -201,13 +206,14 @@ void main() {
       ),
       throwsUnimplementedError,
     );
-    expectInvocation(runner, 'quickget', [
+    final (exe, args) = groupLeaderSpawn('quickget', [
       'ubuntu',
       '24.04',
       'desktop',
       '--unattended',
       '--cloud-init',
     ]);
+    expectInvocation(runner, exe, args);
   });
 
   for (final (terminal, prefix) in <(String, List<String>)>[

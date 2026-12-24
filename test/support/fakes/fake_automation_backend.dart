@@ -30,6 +30,11 @@ class FakeRunningProc implements RunningProc {
     return true;
   }
 
+  @override
+  Future<void> terminate({Duration grace = const Duration(seconds: 3)}) async {
+    kill();
+  }
+
   /// Push all lines then close; exitCode resolves after a small delay so
   /// a terminal event always precedes process exit (real-engine order).
   void emit() {
@@ -83,8 +88,8 @@ class FakeAutomationBackend implements AutomationBackend {
   FakeRunningProc? lastProc;
   FakeRunningProc? nextProc;
 
-  /// Environment map of the last reconfigureRun call — tests assert
-  /// which secrets the controller injected.
+  /// Environment map of the last spawn call — tests assert which
+  /// secrets the controller injected into the child process.
   Map<String, String>? lastEnvironment;
 
   /// When set, every spawn method throws it — covers the missing
@@ -116,6 +121,7 @@ class FakeAutomationBackend implements AutomationBackend {
     Map<String, String>? environment,
   }) async {
     calls.add('start:$profilePath:$workDir');
+    lastEnvironment = environment;
     final spawnError = this.spawnError;
     if (spawnError != null) throw spawnError;
     return lastProc = nextProc ?? FakeRunningProc(const []);

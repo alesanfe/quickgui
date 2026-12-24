@@ -6,6 +6,7 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/infrastructure/process/process_runner.dart';
+import 'package:quickgui/infrastructure/process/process_termination.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_contract.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_parser.dart';
 import 'package:quickgui/infrastructure/quickemu/quickemu_process.dart';
@@ -202,6 +203,9 @@ class QuickemuBackend
       if (option.isNotEmpty) option,
       ...flags,
     ], workingDirectory: workingDirectory),
+    // startQuickget wraps in setsid exactly when group kill is
+    // supported — the two sides must always agree.
+    groupLeader: groupKillSupported,
   );
 
   @override
