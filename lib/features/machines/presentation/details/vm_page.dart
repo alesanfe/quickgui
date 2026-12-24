@@ -24,7 +24,6 @@ import 'package:quickgui/features/machines/domain/vm_config_value.dart';
 import 'package:quickgui/features/catalog/presentation/catalog_labels.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_settings_page.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
-import 'package:quickgui/shared/dialogs/message_dialog.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/features/machines/presentation/shared/stop_vm_dialog.dart';

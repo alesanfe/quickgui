@@ -129,13 +129,21 @@ class OperationTile extends ConsumerWidget {
                           .watch(startQueueProvider)
                           .any((e) => e.opId == op.id)) ...[
                     IconButton(
-                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      icon: Icon(
+                        Icons.arrow_upward,
+                        size: 18,
+                        semanticLabel: context.t('Move earlier in the queue'),
+                      ),
                       tooltip: context.t('Move earlier in the queue'),
                       onPressed: () =>
                           ref.read(startQueueProvider.notifier).move(op.id, -1),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.arrow_downward, size: 18),
+                      icon: Icon(
+                        Icons.arrow_downward,
+                        size: 18,
+                        semanticLabel: context.t('Move later in the queue'),
+                      ),
                       tooltip: context.t('Move later in the queue'),
                       onPressed: () =>
                           ref.read(startQueueProvider.notifier).move(op.id, 1),
