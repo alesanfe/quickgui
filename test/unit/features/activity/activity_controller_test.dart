@@ -779,6 +779,48 @@ void main() {
       expect(kept.last.completedAt, entries.last.completedAt);
     });
 
+    test('entries dated in the future survive pruning (clock skew)', () {
+      // P1-072 clock changes: a machine clock that ran ahead when the
+      // entry was written — or that jumped backwards since — produces
+      // future timestamps. Negative age must never be "older than the
+      // window"; erasing fresh evidence because the clock lies would
+      // be the worst possible outcome.
+      final now = DateTime.now();
+      final future = histEntry(age: const Duration(days: -30));
+      final ancient = histEntry(age: const Duration(days: 365));
+      final kept = applyActivityRetention(
+        [future, ancient],
+        maxEntries: 100,
+        retentionDays: 30,
+        now: now,
+      );
+      expect(kept, hasLength(1));
+      expect(kept.single.completedAt, future.completedAt);
+    });
+
+    test('ten thousand entries enforce the cap without quadratic cost', () {
+      // P1-072 fast-event burst: the retention pass must stay linear
+      // in the number of entries — a store that degrades quadratically
+      // would freeze the app exactly when activity is heaviest.
+      final now = DateTime.now();
+      final entries = [
+        for (var i = 0; i < 10000; i++)
+          histEntry(age: Duration(minutes: i)),
+      ];
+      final sw = Stopwatch()..start();
+      final kept = applyActivityRetention(
+        entries,
+        maxEntries: 500,
+        retentionDays: 0,
+        now: now,
+      );
+      sw.stop();
+      expect(kept, hasLength(500));
+      // Generous bound — the point is catching a quadratic blowup,
+      // which would take seconds, not milliseconds.
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    });
+
     test('entry cap applies after age pruning', () {
       final now = DateTime.now();
       final entries = [
