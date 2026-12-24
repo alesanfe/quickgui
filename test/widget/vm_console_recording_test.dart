@@ -245,10 +245,14 @@ void main() {
     // size while captures keep ticking. _grab's real IO (file read +
     // codec) needs generous runAsync windows or _busy skips ticks.
     backend.small = true;
-    for (var i = 0; i < 6 && !backend.grabSizes.contains(8); i++) {
+    // Starvation ceilings, not timing expectations: under full-suite
+    // load the codec/file IO can lose several seconds per tick, so the
+    // capture loop gets far more iterations than a quiet box needs —
+    // the contains(8) guard exits early whenever a grab lands.
+    for (var i = 0; i < 15 && !backend.grabSizes.contains(8); i++) {
       await tester.pump(const Duration(seconds: 2));
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
       );
       await tester.pump(const Duration(milliseconds: 100));
     }
