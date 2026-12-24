@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
+
+import 'package:quickgui/core/logging/app_logging.dart';
 import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
 
 /// File-backed [PreferencesRepository] using the same
@@ -19,14 +22,44 @@ class JsonFilePreferencesRepository implements PreferencesRepository {
   final File _file;
 
   Future<Map<String, Object?>> _read() async {
+    final String raw;
     try {
-      final decoded = jsonDecode(await _file.readAsString());
+      raw = await _file.readAsString();
+    } catch (_) {
+      // Missing or unreadable file — the normal first-run case.
+      return <String, Object?>{};
+    }
+    try {
+      final decoded = jsonDecode(raw);
       return decoded is Map
           ? decoded.cast<String, Object?>()
           : <String, Object?>{};
     } catch (_) {
+      // QGUI-P0-061 corrupt-data recovery: a file that exists but does
+      // not parse is corruption, not emptiness. Silently treating it as
+      // empty would lose every setting AND let the next write destroy
+      // the evidence. Quarantine the file instead — the user starts
+      // fresh but nothing is destroyed unrecoverably.
+      await _quarantineCorrupt(raw);
       return <String, Object?>{};
     }
+  }
+
+  /// Renames the unreadable file aside so recovery is possible by
+  /// hand, exactly once — after the rename the original path no longer
+  /// exists, so later reads take the normal absent-file branch. A
+  /// failed quarantine (race, permissions) must not sink the read:
+  /// corruption recovery degrades to the old silent-empty behaviour
+  /// rather than crashing the app at startup.
+  Future<void> _quarantineCorrupt(String raw) async {
+    try {
+      final stamp = clock.now().toUtc().toIso8601String().replaceAll(':', '-');
+      await _file.rename('${_file.path}.corrupt-$stamp');
+      AppLog.preferences.warning(
+        'preferences file was corrupt (${raw.length} bytes) — quarantined '
+        'to ${_file.path}.corrupt-$stamp; starting with fresh settings',
+      );
+    } catch (_) {}
   }
 
   Future<void> _write(Map<String, Object?> prefs) async {

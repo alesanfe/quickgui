@@ -29,9 +29,24 @@ void main() {
           jsonEncode({'flutter.workingDirectory': '/vms'}),
         );
         expect(await repo.get('workingDirectory'), '/vms');
-        // Corrupt file degrades to empty, then the next write heals it.
+        // QGUI-P0-061 corrupt-data recovery: corruption is quarantined
+        // aside — never silently destroyed — and the store heals fresh.
         await file.writeAsString('{"flutter.s":');
         expect(await repo.get('s'), isNull);
+        // The original path is free again and exactly one quarantine
+        // sibling preserves the corrupt bytes for manual recovery.
+        expect(file.existsSync(), isFalse);
+        final quarantined = tmp
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.contains('.corrupt-'))
+            .toList();
+        expect(quarantined, hasLength(1));
+        expect(await quarantined.single.readAsString(), '{"flutter.s":');
+        // A second read does not re-quarantine (nothing left to move);
+        // the next write heals the store fresh.
+        expect(await repo.get('s'), isNull);
+        expect(tmp.listSync().whereType<File>(), hasLength(1));
         await repo.set('s', 'healed');
         expect(await repo.get('s'), 'healed');
         await tmp.delete(recursive: true);
