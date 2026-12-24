@@ -79,6 +79,12 @@ class _BootVerificationDialogState
     await ref.read(uiPreferencesProvider.notifier).ensureLoaded();
     if (!mounted) return;
     final limits = ref.read(uiPreferencesProvider);
+    final confKeys = ref.read(vmConfigStoreProvider).readKeys(widget.confPath, [
+      'ram',
+      'ssh_port',
+      'spice_port',
+      'port_forwards',
+    ]);
     final decision =
         await StartGateCheck(
           ref.read(backendProvider),
@@ -87,7 +93,8 @@ class _BootVerificationDialogState
           widget.vmName,
           maxRunning: limits.maxRunningVms,
           reserveMb: limits.hostRamReserveMb,
-          confRam: ref.read(vmConfigStoreProvider).read(widget.confPath, 'ram'),
+          confRam: confKeys['ram'],
+          confValues: confKeys,
         );
     if (!mounted) return;
     if (!decision.allowed) {
@@ -100,6 +107,14 @@ class _BootVerificationDialogState
           ),
           StartBlockReason.memory => context.t(
             'Not enough memory available on the host for this machine and the configured reserve.',
+          ),
+          StartBlockReason.portConflict => context.t(
+            'A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings.',
+            args: [
+              (decision.conflicts ?? const [])
+                  .map((c) => '${c.service} ${c.port}')
+                  .join(', '),
+            ],
           ),
           null => '',
         },

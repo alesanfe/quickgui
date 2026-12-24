@@ -8056,3 +8056,15 @@ msgstr "{0}: \"{1}\" es toda tu carpeta personal — todo en ella, incluidas cre
 
 msgid "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."
 msgstr "{0}: la carpeta \"{1}\" no existe — la compartición no hará nada silenciosamente."
+
+msgid "A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings."
+msgstr "Un puerto del host que esta máquina necesita ya está ocupado: {0}. Otra máquina o programa lo está usando — libera el puerto o elige uno distinto en la configuración de la máquina."
+
+msgid "Duplicated machine name: {0}"
+msgstr "Nombre de máquina duplicado: {0}"
+
+msgid "The same name exists in more than one storage pool — only the copy in the first pool can be reached. Rename or move one copy to use both."
+msgstr "El mismo nombre existe en más de un pool de almacenamiento — solo se puede usar la copia del primer pool. Renombra o mueve una copia para usar ambas."
+
+msgid "{0} duplicated machine names"
+msgstr "{0} nombres de máquina duplicados"

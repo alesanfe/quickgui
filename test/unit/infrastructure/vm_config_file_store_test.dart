@@ -98,6 +98,29 @@ void main() {
     test('empty key set costs no file access', () {
       expect(store.readKeys(path, const []), isEmpty);
     });
+
+    test('array keys surface as the raw parenthesised payload', () {
+      // QGUI-P1-044 — the start gate needs `port_forwards`, which the
+      // settings editor writes in array form. readKeys could never
+      // return these before, so capturing them raw is purely additive;
+      // callers parse the payload with parseVmArray.
+      File(path)
+          .writeAsStringSync('port_forwards=("8080:80" "9090:90")\nram="4G"\n');
+      expect(store.readKeys(path, ['port_forwards', 'ram']), {
+        'port_forwards': '("8080:80" "9090:90")',
+        'ram': '4G',
+      });
+    });
+
+    test('an empty array still surfaces as a payload', () {
+      File(path).writeAsStringSync('port_forwards=()\n');
+      expect(store.readKeys(path, ['port_forwards']), {'port_forwards': '()'});
+    });
+
+    test('scalar keys are unaffected by the array capture', () {
+      File(path).writeAsStringSync('ssh_port="2222"\n');
+      expect(store.readKeys(path, ['ssh_port']), {'ssh_port': '2222'});
+    });
   });
 
   test('read returns the last-wins value of a duplicated key', () {

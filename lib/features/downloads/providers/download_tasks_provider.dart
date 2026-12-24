@@ -311,6 +311,8 @@ class DownloadTasks {
             message: switch (decision.reason) {
               StartBlockReason.cap => 'The configured maximum of simultaneous machines is already running.',
               StartBlockReason.memory => 'Not enough memory available on the host for this machine and the configured reserve.',
+              StartBlockReason.portConflict =>
+                'A host port this machine needs is already taken: ${(decision.conflicts ?? const []).map((c) => '${c.service} ${c.port}').join(', ')}.',
               null => 'Start blocked.',
             },
           ),

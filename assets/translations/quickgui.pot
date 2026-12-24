@@ -8061,3 +8061,15 @@ msgstr ""
 
 msgid "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."
 msgstr ""
+
+msgid "A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings."
+msgstr ""
+
+msgid "Duplicated machine name: {0}"
+msgstr ""
+
+msgid "The same name exists in more than one storage pool — only the copy in the first pool can be reached. Rename or move one copy to use both."
+msgstr ""
+
+msgid "{0} duplicated machine names"
+msgstr ""

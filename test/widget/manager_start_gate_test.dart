@@ -29,9 +29,12 @@ void main() {
   late FakePreferencesRepository preferences;
   late FakeHostProbe host;
 
-  void writeConf(String name, {String ram = '4G'}) {
+  void writeConf(String name, {String ram = '4G', int? sshPort}) {
+    final portLine = sshPort == null ? '' : 'ssh_port="$sshPort"\n';
     File('${directory.path}${Platform.pathSeparator}$name.conf')
-        .writeAsStringSync('guest_os="linux"\nram="$ram"\ndisk_size="32G"\n');
+        .writeAsStringSync(
+          'guest_os="linux"\nram="$ram"\ndisk_size="32G"\n$portLine',
+        );
   }
 
   setUp(() {
@@ -161,6 +164,47 @@ void main() {
       await tapStart(tester);
       expect(find.text('Cannot start the machine'), findsNothing);
       expect(startReachedBackend(), isTrue);
+    });
+
+    testWidgets('an occupied configured port refuses the start naming it', (
+      tester,
+    ) async {
+      // QGUI-P1-044: the conf pins ssh to 2222 and something else
+      // listens there — qemu would fail the bind deterministically,
+      // so the gate refuses before the backend ever runs.
+      writeConf('linux-test', sshPort: 2222);
+      host.occupiedTcpPorts = {2222};
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsOneWidget);
+      expect(find.textContaining('ssh 2222'), findsOneWidget);
+      expect(startReachedBackend(), isFalse);
+    });
+
+    testWidgets('a free configured port lets the start through', (
+      tester,
+    ) async {
+      writeConf('linux-test', sshPort: 2222);
+      // Occupied elsewhere — the VM's own port is free.
+      host.occupiedTcpPorts = {9999};
+      await open(tester);
+      await tapStart(tester);
+      expect(find.text('Cannot start the machine'), findsNothing);
+      expect(startReachedBackend(), isTrue);
+    });
+
+    testWidgets('a port conflict surfaces before the memory heuristic', (
+      tester,
+    ) async {
+      // Both facts true — the deterministic bind failure must be the
+      // reason the user reads, not the worst-case memory estimate.
+      writeConf('linux-test', sshPort: 2222);
+      host.occupiedTcpPorts = {2222};
+      host.availableMemoryBytes = 3 * 1024 * 1024 * 1024;
+      await open(tester);
+      await tapStart(tester);
+      expect(find.textContaining('ssh 2222'), findsOneWidget);
+      expect(find.textContaining('Not enough memory'), findsNothing);
     });
 
     testWidgets('a refused start can wait in the queue', (tester) async {

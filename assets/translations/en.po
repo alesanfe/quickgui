@@ -8057,3 +8057,15 @@ msgstr "{0}: \"{1}\" is your whole home directory — everything in it, includin
 
 msgid "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."
 msgstr "{0}: the folder \"{1}\" does not exist — the share will silently do nothing."
+
+msgid "A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings."
+msgstr "A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings."
+
+msgid "Duplicated machine name: {0}"
+msgstr "Duplicated machine name: {0}"
+
+msgid "The same name exists in more than one storage pool — only the copy in the first pool can be reached. Rename or move one copy to use both."
+msgstr "The same name exists in more than one storage pool — only the copy in the first pool can be reached. Rename or move one copy to use both."
+
+msgid "{0} duplicated machine names"
+msgstr "{0} duplicated machine names"

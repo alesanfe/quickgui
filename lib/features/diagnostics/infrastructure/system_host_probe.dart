@@ -152,6 +152,27 @@ class SystemHostProbe implements HostProbe {
       (await _run('kill', ['-0', '$pid'])).exitCode == 0;
 
   @override
+  Future<bool> isTcpPortOccupied(int port) async {
+    Socket? socket;
+    try {
+      // A completed connect is the whole answer — no banner wait, no
+      // protocol expectation. Localhost refuses fast when nothing
+      // listens, so the timeout only guards pathological filters.
+      socket = await Socket.connect(
+        'localhost',
+        port,
+        timeout: const Duration(seconds: 2),
+      );
+      unawaited(socket.done.catchError((Object _) {}));
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
+  }
+
+  @override
   Future<bool> isSshAlive(int port) async {
     Socket? socket;
     try {

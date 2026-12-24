@@ -38,6 +38,14 @@ abstract class HostProbe {
   /// running VM's forwarded ssh port from an unresponsive one.
   Future<bool> isSshAlive(int port);
 
+  /// QGUI-P1-044: whether *anything* listens on localhost TCP [port]
+  /// — protocol-agnostic occupancy for the start gate's conflict
+  /// check, where an SSH banner must not be required (a squatter is
+  /// usually not SSH). False when nothing answers or the probe itself
+  /// fails: occupation that cannot be established must never invent a
+  /// start refusal.
+  Future<bool> isTcpPortOccupied(int port);
+
   /// Host RAM in bytes (null when undeterminable) and logical CPU
   /// count — used to contextualise VM resource allocation (RES-03).
   Future<({int? ramBytes, int cpuCount})> hostResources();

@@ -14,6 +14,12 @@ extension on _VmPageState {
     await ref.read(uiPreferencesProvider.notifier).ensureLoaded();
     if (!mounted) return;
     final limits = ref.read(uiPreferencesProvider);
+    final confKeys = ref.read(vmConfigStoreProvider).readKeys(_confPath, [
+      'ram',
+      'ssh_port',
+      'spice_port',
+      'port_forwards',
+    ]);
     final decision =
         await StartGateCheck(
           ref.read(trackedBackendProvider),
@@ -22,7 +28,8 @@ extension on _VmPageState {
           widget.vmName,
           maxRunning: limits.maxRunningVms,
           reserveMb: limits.hostRamReserveMb,
-          confRam: ref.read(vmConfigStoreProvider).read(_confPath, 'ram'),
+          confRam: confKeys['ram'],
+          confValues: confKeys,
         );
     if (!mounted) return;
     if (decision.allowed) {
@@ -42,6 +49,14 @@ extension on _VmPageState {
           ),
           StartBlockReason.memory => dialogContext.t(
             'Not enough memory available on the host for this machine and the configured reserve.',
+          ),
+          StartBlockReason.portConflict => dialogContext.t(
+            'A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings.',
+            args: [
+              (decision.conflicts ?? const [])
+                  .map((c) => '${c.service} ${c.port}')
+                  .join(', '),
+            ],
           ),
           null => '',
         }),

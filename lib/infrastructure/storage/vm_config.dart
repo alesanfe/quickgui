@@ -84,6 +84,15 @@ class VmConfigFileStore implements VmConfigStore {
     final patterns = {
       for (final k in wanted) k: RegExp('^${RegExp.escape(k)}="(.*)"'),
     };
+    // Array keys (`port_forwards=("a" "b")`) cannot match the scalar
+    // pattern — captured here as the raw `(…)` payload, undecoded.
+    // This only turns a former null into a value: no consumer could
+    // have depended on array keys before, and callers that ask for
+    // one (QGUI-P1-044's port-conflict facts) parse the payload with
+    // parseVmArray themselves.
+    final arrayPatterns = {
+      for (final k in wanted) k: RegExp('^${RegExp.escape(k)}=(\\(.*\\))'),
+    };
     for (final line in _lossyLines(file)) {
       for (final pattern in patterns.entries) {
         // Conf semantics are last-wins (the file is `source`d by
@@ -91,6 +100,10 @@ class VmConfigFileStore implements VmConfigStore {
         // so later matches overwrite earlier ones.
         final m = pattern.value.firstMatch(line);
         if (m != null) found[pattern.key] = decodeVmValue(m.group(1)!);
+      }
+      for (final pattern in arrayPatterns.entries) {
+        final m = pattern.value.firstMatch(line);
+        if (m != null) found[pattern.key] = m.group(1);
       }
     }
     return found;

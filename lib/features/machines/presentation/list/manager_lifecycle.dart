@@ -28,6 +28,18 @@ extension on _ManagerState {
         .hostAvailableMemoryBytes();
     final availMb = availBytes == null ? null : availBytes ~/ (1024 * 1024);
     final vmRamMb = parseSizeMb(_vmDetails[currentVm]?['ram']);
+    // QGUI-P1-044: port facts come from a dedicated conf read rather
+    // than the scan cache — `port_forwards` is an array key the scan
+    // has no use for, and one extra file pass per start attempt is
+    // nothing next to the two localhost connects the probe costs.
+    final portConflicts = await probeStartPortConflicts(
+      ref.read(hostProbeProvider),
+      ref.read(vmConfigStoreProvider).readKeys(
+        _vmConfFiles[currentVm] ?? '$currentVm.conf',
+        const ['ssh_port', 'spice_port', 'port_forwards'],
+      ),
+    );
+    if (!mounted) return null;
     final decision = evaluateStartGate(
       vmRamMb: vmRamMb ?? 0,
       runningCount: _activeVms.length,
@@ -37,6 +49,7 @@ extension on _ManagerState {
       hostAvailableMb: vmRamMb == null ? null : availMb,
       maxRunning: maxRunning,
       reserveMb: reserveMb,
+      portConflicts: portConflicts,
     );
     if (decision.allowed || !mounted) return null;
     return switch (decision.reason) {
@@ -53,6 +66,14 @@ extension on _ManagerState {
           _vmDetails[currentVm]?['ram'] ?? '?',
           '$reserveMb',
           '${availMb ?? 0}',
+        ],
+      ),
+      StartBlockReason.portConflict => context.t(
+        'A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings.',
+        args: [
+          (decision.conflicts ?? const [])
+              .map((c) => '${c.service} ${c.port}')
+              .join(', '),
         ],
       ),
       null => null,

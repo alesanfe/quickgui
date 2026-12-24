@@ -108,4 +108,124 @@ void main() {
     expect(decision.allowed, isFalse);
     expect(decision.reason, StartBlockReason.memory);
   });
+
+  group('port conflicts (QGUI-P1-044)', () {
+    test('an occupied configured ssh port blocks the start', () async {
+      probe.occupiedTcpPorts = {2222};
+      backend.inventoryResult = VmInventory(
+        inventory([('linux-test', 'stopped', '1G')]),
+      );
+      final decision = await StartGateCheck(backend, probe).evaluate(
+        'linux-test',
+        maxRunning: 4,
+        reserveMb: 2048,
+        confValues: {'ssh_port': '2222'},
+      );
+      expect(decision.allowed, isFalse);
+      expect(decision.reason, StartBlockReason.portConflict);
+      expect(decision.conflicts!.single.port, 2222);
+      expect(decision.conflicts!.single.service, 'ssh');
+    });
+
+    test('a free configured port does not block', () async {
+      backend.inventoryResult = VmInventory(
+        inventory([('linux-test', 'stopped', '1G')]),
+      );
+      final decision = await StartGateCheck(backend, probe).evaluate(
+        'linux-test',
+        maxRunning: 4,
+        reserveMb: 2048,
+        confValues: {'ssh_port': '2222', 'spice_port': '5930'},
+      );
+      expect(decision.allowed, isTrue);
+    });
+
+    test('without conf values the port check does not run', () async {
+      // Satellite paths without the conf at hand degrade: even with
+      // every port occupied, no facts means no refusal.
+      probe.occupiedTcpPorts = {2222, 5930};
+      backend.inventoryResult = VmInventory(
+        inventory([('linux-test', 'stopped', '1G')]),
+      );
+      final decision = await StartGateCheck(
+        backend,
+        probe,
+      ).evaluate('linux-test', maxRunning: 4, reserveMb: 2048);
+      expect(decision.allowed, isTrue);
+    });
+
+    test('absent keys are auto-assigned — never a conflict', () async {
+      probe.occupiedTcpPorts = {22220, 5930};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'ssh_port': null,
+        'spice_port': null,
+      });
+      expect(conflicts, isEmpty);
+    });
+
+    test('unparseable and zero ports yield no facts', () async {
+      probe.occupiedTcpPorts = {0};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'ssh_port': 'not-a-port',
+        'spice_port': '0',
+      });
+      expect(conflicts, isEmpty);
+    });
+
+    test('both services can conflict in one decision', () async {
+      probe.occupiedTcpPorts = {2222, 5930};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'ssh_port': '2222',
+        'spice_port': '5930',
+      });
+      expect(conflicts, hasLength(2));
+      expect(conflicts.map((c) => c.service), ['ssh', 'spice']);
+    });
+
+    test('whitespace-padded values still parse', () async {
+      probe.occupiedTcpPorts = {2222};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'ssh_port': ' 2222 ',
+      });
+      expect(conflicts, hasLength(1));
+    });
+
+    test('a forward rule host port conflicts as a forward', () async {
+      probe.occupiedTcpPorts = {8080};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'port_forwards': '("8080:80" "9090:90")',
+      });
+      expect(conflicts, hasLength(1));
+      expect(conflicts.single.port, 8080);
+      expect(conflicts.single.service, 'forward');
+    });
+
+    test('legacy scalar forwards parse too', () async {
+      probe.occupiedTcpPorts = {9090};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'port_forwards': '8080:80 9090:90',
+      });
+      expect(conflicts, hasLength(1));
+      expect(conflicts.single.port, 9090);
+    });
+
+    test('free forward ports yield no facts', () async {
+      probe.occupiedTcpPorts = {1};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'port_forwards': '("8080:80" "9090:90")',
+      });
+      expect(conflicts, isEmpty);
+    });
+
+    test('malformed forward fragments are skipped, not fatal', () async {
+      probe.occupiedTcpPorts = {8080};
+      final conflicts = await probeStartPortConflicts(probe, {
+        'port_forwards': '("garbage" "8080:80" ":90")',
+      });
+      // 'garbage' has no colon pair, ':90' has no numeric host —
+      // the one valid rule still reports.
+      expect(conflicts, hasLength(1));
+      expect(conflicts.single.port, 8080);
+    });
+  });
 }

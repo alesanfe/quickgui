@@ -74,6 +74,14 @@ class FakeHostProbe implements HostProbe {
   @override
   Future<bool> isSshAlive(int port) async => sshPorts.contains(port);
 
+  /// QGUI-P1-044 start-gate knob: ports where something foreign
+  /// listens — the gate must block starts whose conf claims them.
+  Set<int> occupiedTcpPorts = const {};
+
+  @override
+  Future<bool> isTcpPortOccupied(int port) async =>
+      occupiedTcpPorts.contains(port);
+
   List<({String vendorId, String productId, String label})> usb = const [];
   List<({String pciAddress, String label})> gpus = const [];
   bool iommu = true;

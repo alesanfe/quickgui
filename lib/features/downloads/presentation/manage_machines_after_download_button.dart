@@ -53,6 +53,14 @@ class ManageMachinesAfterDownloadButton extends ConsumerWidget {
           StartBlockReason.memory => context.t(
             'Not enough memory available on the host for this machine and the configured reserve.',
           ),
+          StartBlockReason.portConflict => context.t(
+            'A host port this machine needs is already taken: {0}. Another machine or program is using it — free the port or choose a different one in the machine settings.',
+            args: [
+              (decision.conflicts ?? const [])
+                  .map((c) => '${c.service} ${c.port}')
+                  .join(', '),
+            ],
+          ),
           null => '',
         },
       );
