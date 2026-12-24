@@ -315,6 +315,121 @@ void main() {
     );
   });
 
+  group('share paths (QGUI-P1-046)', () {
+    const homeFacts = ConfValidationFacts(homeDirectory: '/home/tester');
+
+    test('sharing the whole home directory warns', () {
+      expect(
+        codes({'public_dir': '/home/tester'}, facts: homeFacts),
+        contains('share.home_root'),
+      );
+    });
+
+    test('trailing slashes and backslashes still match the home root', () {
+      expect(
+        codes({'public_dir': '/home/tester/'}, facts: homeFacts),
+        contains('share.home_root'),
+      );
+    });
+
+    test('a narrower folder inside home is silent', () {
+      expect(
+        codes({'public_dir': '/home/tester/shared'}, facts: homeFacts),
+        isNot(contains('share.home_root')),
+      );
+    });
+
+    test('system roots warn — unix and windows spellings', () {
+      for (final root in ['/etc', '/', '/usr', '/home']) {
+        expect(
+          codes({'public_dir': root}, facts: homeFacts),
+          contains('share.system_root'),
+          reason: root,
+        );
+      }
+      expect(
+        codes({'public_dir': r'C:\'}, facts: homeFacts),
+        contains('share.system_root'),
+      );
+      expect(
+        codes({'public_dir': r'C:\Windows'}, facts: homeFacts),
+        contains('share.system_root'),
+      );
+    });
+
+    test('credential directories warn', () {
+      for (final dir in ['.ssh', '.gnupg', '.aws', '.kube']) {
+        expect(
+          codes({'public_dir': '/home/tester/$dir'}, facts: homeFacts),
+          contains('share.credentials'),
+          reason: dir,
+        );
+      }
+    });
+
+    test('a missing share folder warns — the share would do nothing', () {
+      expect(
+        codes({
+          'public_dir': '/unmounted/drive',
+        }, facts: ConfValidationFacts(pathExists: (_) => false)),
+        contains('share.missing'),
+      );
+    });
+
+    test('an existing share folder does not warn about missing', () {
+      expect(
+        codes({
+          'public_dir': '/mnt/data',
+        }, facts: ConfValidationFacts(pathExists: (_) => true)),
+        isNot(contains('share.missing')),
+      );
+    });
+
+    test('a symlinked share warns — resolution may surprise', () {
+      expect(
+        codes(
+          {'public_dir': '/mnt/link'},
+          facts: ConfValidationFacts(
+            pathExists: (_) => true,
+            pathIsSymlink: (path) => path == '/mnt/link',
+          ),
+        ),
+        contains('share.symlink'),
+      );
+    });
+
+    test('every entry of share_dirs / share_in_dirs is scrutinised', () {
+      final found = codes({
+        'share_dirs': '/srv/data /home/tester',
+        'share_in_dirs': '/etc',
+      }, facts: homeFacts);
+      expect(found, contains('share.home_root'));
+      expect(found, contains('share.system_root'));
+    });
+
+    test('share findings are warnings — deliberate use stays possible', () {
+      final issues = validateConfEntries({
+        'public_dir': '/etc',
+      }, facts: homeFacts).where((i) => i.code.startsWith('share.'));
+      expect(issues, isNotEmpty);
+      for (final i in issues) {
+        expect(i.severity, ConfIssueSeverity.warning);
+      }
+    });
+
+    test('a benign share is silent', () {
+      final found = codes(
+        {'public_dir': '/home/tester/vm-shared'},
+        facts: ConfValidationFacts(
+          homeDirectory: '/home/tester',
+          pathExists: (_) => true,
+          pathIsSymlink: (_) => false,
+        ),
+      ).where((c) => c.startsWith('share.'));
+      expect(found, isEmpty);
+    });
+  });
+
   group('ordering', () {
     test('errors sort before warnings', () {
       final issues = validateConfEntries({

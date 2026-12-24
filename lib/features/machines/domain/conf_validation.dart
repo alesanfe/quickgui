@@ -47,6 +47,8 @@ class ConfValidationFacts {
     this.hostRamMb,
     this.pathExists,
     this.vmDir,
+    this.homeDirectory,
+    this.pathIsSymlink,
   });
 
   /// Logical host CPUs — for the "more cores than the host" warning.
@@ -62,6 +64,16 @@ class ConfValidationFacts {
 
   /// The VM directory — used to resolve relative paths before probing.
   final String? vmDir;
+
+  /// The user's home directory — share-safety classification needs it
+  /// to recognise the home root and the credential directories under
+  /// it. Absent → home-based checks skip rather than fail closed.
+  final String? homeDirectory;
+
+  /// Symlink probe for share paths — a share that is a symlink may
+  /// resolve somewhere the user did not mean to expose. Same
+  /// resolution contract as [pathExists].
+  final bool Function(String path)? pathIsSymlink;
 }
 
 /// Keys whose values are filesystem paths the guest cannot boot
@@ -483,6 +495,124 @@ List<ConfIssue> validateConfEntries(
         );
       }
     });
+  }
+
+  // --- share paths (QGUI-P1-046): public_dir plus every entry of the
+  // share_dirs / share_in_dirs lists. A share exposes host files to
+  // the guest with the VM's read-write access, so the path deserves
+  // scrutiny the boot-path keys do not: existence, symlinks that may
+  // resolve somewhere unintended, and sensitive locations — the home
+  // root, system roots and credential directories. Everything here is
+  // warning-tier by the severity policy: the machine boots fine, and
+  // a deliberate power-user share stays possible behind the
+  // confirmation. ---
+  final sharePaths = <(String, String)>[]; // (key, path)
+  final publicDir = val('public_dir');
+  if (publicDir != null && publicDir.isNotEmpty) {
+    sharePaths.add(('public_dir', publicDir));
+  }
+  for (final key in const ['share_dirs', 'share_in_dirs']) {
+    final raw = val(key);
+    if (raw == null) continue;
+    for (final entry in raw.split(RegExp(r'\s+'))) {
+      if (entry.isNotEmpty) sharePaths.add((key, entry));
+    }
+  }
+  String normShare(String raw) {
+    var s = raw.trim().replaceAll(r'\', '/');
+    while (s.length > 1 && s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
+    return s;
+  }
+
+  const systemRoots = {
+    '/',
+    '/etc',
+    '/usr',
+    '/bin',
+    '/sbin',
+    '/var',
+    '/boot',
+    '/lib',
+    '/lib64',
+    '/root',
+    '/proc',
+    '/sys',
+    '/dev',
+    '/home',
+    '/System',
+    '/private',
+  };
+  const credentialDirs = {'.ssh', '.gnupg', '.aws', '.azure', '.kube'};
+  final home = facts.homeDirectory;
+  final homeNorm = home == null || home.isEmpty ? null : normShare(home);
+  for (final (key, rawPath) in sharePaths) {
+    final path = normShare(rawPath);
+    if (path.isEmpty) continue;
+    // Sensitive-location classification is pure string logic — it
+    // runs whether or not the path currently exists.
+    if (systemRoots.contains(path) ||
+        RegExp(r'^[A-Za-z]:$').hasMatch(path) ||
+        RegExp(r'^[A-Za-z]:/(Windows|Program Files( \(x86\))?|Users)$')
+            .hasMatch(path)) {
+      issues.add(
+        ConfIssue(
+          ConfIssueSeverity.warning,
+          'share.system_root',
+          key: key,
+          params: [rawPath],
+        ),
+      );
+    } else if (homeNorm != null && path == homeNorm) {
+      issues.add(
+        ConfIssue(
+          ConfIssueSeverity.warning,
+          'share.home_root',
+          key: key,
+          params: [rawPath],
+        ),
+      );
+    } else if (homeNorm != null) {
+      final rel = path.startsWith('$homeNorm/')
+          ? path.substring(homeNorm.length + 1)
+          : null;
+      if (rel != null && credentialDirs.contains(rel)) {
+        issues.add(
+          ConfIssue(
+            ConfIssueSeverity.warning,
+            'share.credentials',
+            key: key,
+            params: [rawPath],
+          ),
+        );
+      }
+    }
+    final exists = facts.pathExists;
+    if (exists != null && !exists(rawPath)) {
+      // Same reasoning as the boot-path keys — an unmounted drive is
+      // a correct config the probe cannot see.
+      issues.add(
+        ConfIssue(
+          ConfIssueSeverity.warning,
+          'share.missing',
+          key: key,
+          params: [rawPath],
+        ),
+      );
+    } else {
+      final symlink = facts.pathIsSymlink;
+      if (symlink != null && symlink(rawPath)) {
+        issues.add(
+          ConfIssue(
+            ConfIssueSeverity.warning,
+            'share.symlink',
+            key: key,
+            params: [rawPath],
+          ),
+        );
+      }
+    }
   }
 
   // Stable presentation: errors first, then by key/code.

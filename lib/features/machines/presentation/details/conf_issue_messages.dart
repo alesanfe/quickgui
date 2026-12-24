@@ -128,6 +128,31 @@ String describeConfIssue(BuildContext context, ConfIssue issue) {
         '{0}: "{1}" integrates the guest into the host network stack (TAP) — beyond the isolated default NAT.',
         args: [issue.key ?? '', at(0)],
       );
+    case 'share.system_root':
+      return context.t(
+        '{0}: "{1}" is a system directory — sharing it exposes host system files to the guest with full access.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'share.home_root':
+      return context.t(
+        '{0}: "{1}" is your whole home directory — everything in it, including credentials and documents, becomes visible to the guest. Share a narrower folder instead.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'share.credentials':
+      return context.t(
+        '{0}: "{1}" holds credentials (keys, tokens) — sharing it hands them to the guest verbatim.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'share.missing':
+      return context.t(
+        '{0}: the folder "{1}" does not exist — the share will silently do nothing.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'share.symlink':
+      return context.t(
+        '{0}: "{1}" is a symbolic link — the guest will see wherever it resolves to, which may not be what you meant to share.',
+        args: [issue.key ?? '', at(0)],
+      );
     default:
       return issue.code;
   }
