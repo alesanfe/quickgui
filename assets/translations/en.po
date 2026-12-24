@@ -7919,3 +7919,69 @@ msgstr "The suspend image of {0} looks complete. Discarding it deletes the saved
 
 msgid "{0} written to the state image"
 msgstr "{0} written to the state image"
+
+msgid "All origins"
+msgstr "All origins"
+
+msgid "Backend"
+msgstr "Backend"
+
+msgid "Conversion"
+msgstr "Conversion"
+
+msgid "Extraction"
+msgstr "Extraction"
+
+msgid "Failure origin"
+msgstr "Failure origin"
+
+msgid "Filter by failure origin"
+msgstr "Filter by failure origin"
+
+msgid "Guest"
+msgstr "Guest"
+
+msgid "Operations are still running and being tracked"
+msgstr "Operations are still running and being tracked"
+
+msgid "Pause visual updates"
+msgstr "Pause visual updates"
+
+msgid "Permissions"
+msgstr "Permissions"
+
+msgid "Port conflict"
+msgstr "Port conflict"
+
+msgid "Repeating this operation has no additional side effects."
+msgstr "Repeating this operation has no additional side effects."
+
+msgid "Resource exhaustion"
+msgstr "Resource exhaustion"
+
+msgid "Resume visual updates"
+msgstr "Resume visual updates"
+
+msgid "This will be attempt {0}. The operation runs:"
+msgstr "This will be attempt {0}. The operation runs:"
+
+msgid "Timeout"
+msgstr "Timeout"
+
+msgid "Unknown origin"
+msgstr "Unknown origin"
+
+msgid "Unsupported format"
+msgstr "Unsupported format"
+
+msgid "Upstream server"
+msgstr "Upstream server"
+
+msgid "Validation"
+msgstr "Validation"
+
+msgid "Visual updates paused"
+msgstr "Visual updates paused"
+
+msgid "{0} operation(s) finished while paused"
+msgstr "{0} operation(s) finished while paused"

@@ -40,6 +40,32 @@ String operationKindLabel(BuildContext context, OperationKind kind) =>
       OperationKind.automation => context.t('Automation run'),
     };
 
+/// Label per failure origin (P0-030/P0-034) — presentation composes
+/// translations; the domain stays pure.
+String failureOriginLabel(BuildContext context, FailureOrigin origin) =>
+    switch (origin) {
+      FailureOrigin.validation => context.t('Validation'),
+      FailureOrigin.configuration => context.t('Configuration'),
+      FailureOrigin.filesystem => context.t('Filesystem'),
+      FailureOrigin.permission => context.t('Permissions'),
+      FailureOrigin.network => context.t('Network'),
+      FailureOrigin.upstream => context.t('Upstream server'),
+      FailureOrigin.download => context.t('Download'),
+      FailureOrigin.checksum => context.t('Checksum'),
+      FailureOrigin.extraction => context.t('Extraction'),
+      FailureOrigin.conversion => context.t('Conversion'),
+      FailureOrigin.unsupportedFormat => context.t('Unsupported format'),
+      FailureOrigin.resourceExhaustion => context.t('Resource exhaustion'),
+      FailureOrigin.portConflict => context.t('Port conflict'),
+      FailureOrigin.backend => context.t('Backend'),
+      FailureOrigin.qemu => context.t('QEMU'),
+      FailureOrigin.firmware => context.t('Firmware'),
+      FailureOrigin.guest => context.t('Guest'),
+      FailureOrigin.timeout => context.t('Timeout'),
+      FailureOrigin.cancelled => context.t('Cancelled'),
+      FailureOrigin.unknown => context.t('Unknown origin'),
+    };
+
 class OperationTile extends ConsumerWidget {
   const OperationTile({required this.op, super.key});
   final AppOperation op;
@@ -396,16 +422,18 @@ class _HistoryTile extends ConsumerWidget {
   Future<void> _retry(BuildContext context, WidgetRef ref) async {
     final spec = entry.retrySpec;
     if (spec == null) return;
-    if (spec.requiresConfirmation) {
-      final confirmed = await showConfirmDialog(
-        context,
-        title: context.t('Retry {0}?', args: [entry.target]),
-        message: context.t('This operation may be destructive. Run it again?'),
-        confirmLabel: context.t('Retry'),
-        destructive: true,
-      );
-      if (!confirmed || !context.mounted) return;
-    }
+    // P0-031: every retry — not just destructive ones — first shows
+    // exactly what will run: the backend command, its argument tail
+    // and the structured parameters. The user confirms an informed
+    // decision, never a black box.
+    final attempt = ref.read(activityProvider.notifier).attemptNumber(entry);
+    final confirmed = await showRetryPreviewDialog(
+      context,
+      entry: entry,
+      spec: spec,
+      nextAttempt: attempt + 1,
+    );
+    if (!confirmed || !context.mounted) return;
     try {
       await ref.read(activityProvider.notifier).retry(entry);
     } catch (e) {
@@ -414,4 +442,95 @@ class _HistoryTile extends ConsumerWidget {
       }
     }
   }
+}
+
+/// P0-031 retry transparency dialog: shows exactly what the retry
+/// will execute before it runs — backend command, argument tail and
+/// structured parameters — plus an honest side-effect statement
+/// (idempotent vs destructive).
+Future<bool> showRetryPreviewDialog(
+  BuildContext context, {
+  required OperationHistoryEntry entry,
+  required RetrySpec spec,
+  required int nextAttempt,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      final scheme = Theme.of(dialogContext).colorScheme;
+      final mono = Theme.of(dialogContext).textTheme.bodySmall
+          ?.copyWith(fontFamily: 'monospace');
+      return AlertDialog(
+        title: Text(dialogContext.t('Retry {0}?', args: [entry.target])),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                dialogContext.t(
+                  'This will be attempt {0}. The operation runs:',
+                  args: ['$nextAttempt'],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SelectableText(
+                  '${spec.command} ${spec.arguments.join(' ')}'.trim(),
+                  style: mono,
+                ),
+              ),
+              if (spec.parameters != null && spec.parameters!.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                for (final param in spec.parameters!.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text('${param.key}: ${param.value}', style: mono),
+                  ),
+              ],
+              const SizedBox(height: 12),
+              if (spec.requiresConfirmation)
+                Text(
+                  dialogContext.t(
+                    'This operation may be destructive. Run it again?',
+                  ),
+                  style: TextStyle(color: scheme.error),
+                )
+              else if (spec.idempotent)
+                Text(
+                  dialogContext.t(
+                    'Repeating this operation has no additional '
+                    'side effects.',
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(dialogContext.t('Cancel')),
+          ),
+          if (spec.requiresConfirmation)
+            DestructiveButton(
+              label: dialogContext.t('Retry'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            )
+          else
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(dialogContext.t('Retry')),
+            ),
+        ],
+      );
+    },
+  );
+  return confirmed ?? false;
 }

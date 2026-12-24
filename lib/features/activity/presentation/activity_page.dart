@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
+import 'package:quickgui/features/activity/domain/failure_origin.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
@@ -20,7 +21,7 @@ import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/components/atoms/section_header.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
-import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+import 'package:quickgui/shared/components/atoms/destructive_button.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
 import 'package:quickgui/shared/components/molecules/notice_banner.dart';
@@ -46,6 +47,23 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: 'activity-search');
   var _restored = false;
+
+  /// P0-030: user-controlled freeze of visual updates. When non-null
+  /// the page renders this snapshot instead of live state — entries
+  /// stop moving, inserting and animating so the user can read and
+  /// act on a stable list. Operations keep running and completing
+  /// underneath; the controller state is untouched.
+  ActivityState? _frozen;
+
+  void _toggleVisualFreeze() {
+    setState(() {
+      if (_frozen == null) {
+        _frozen = ref.read(activityProvider);
+      } else {
+        _frozen = null;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -178,7 +196,10 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       _restored = true;
       _restoreFilters();
     }
-    final activity = ref.watch(activityProvider);
+    final live = ref.watch(activityProvider);
+    // The freeze only affects what is rendered — `live` keeps
+    // updating (and completing operations) regardless.
+    final activity = _frozen ?? live;
     final all = activity.history;
     final now = clock.now();
     final counts = <OperationStatus, int>{
@@ -191,6 +212,15 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     final kinds = all.map((e) => e.kind).toSet().toList()
       ..sort((a, b) => a.index.compareTo(b.index));
     final targets = all.map((e) => e.target).toSet().toList()..sort();
+    // Origins that actually occur in the history — offering buckets
+    // nothing can ever match is dead weight.
+    final origins =
+        all
+            .map((e) => classifyFailureOrigin(e.failureCode))
+            .where((o) => o != FailureOrigin.unknown)
+            .toSet()
+            .toList()
+          ..sort((a, b) => a.index.compareTo(b.index));
 
     final filtered = [
       for (final e in all)
@@ -226,6 +256,15 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         appBar: AppBar(
           title: Text(context.t('Activity')),
           actions: [
+            LabeledIconButton(
+              icon: _frozen == null
+                  ? Icons.pause_circle_outline
+                  : Icons.play_circle_outline,
+              label: _frozen == null
+                  ? context.t('Pause visual updates')
+                  : context.t('Resume visual updates'),
+              onPressed: _toggleVisualFreeze,
+            ),
             if (_filter.isActive || _tab != _StatusTab.all)
               LabeledIconButton(
                 icon: Icons.filter_alt_off,
@@ -256,12 +295,23 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
               _streamDegradedBanner(activity.degradedStreams),
               const SizedBox(height: 12),
             ],
+            if (_frozen != null) ...[
+              _visualFreezeBanner(live),
+              const SizedBox(height: 12),
+            ],
             // The whole filter bar hides on an empty history — disabled
             // controls still read as dead weight above the empty-state
             // call to action (VISTA-036).
             if (all.isNotEmpty) _searchField(),
             if (all.isNotEmpty) const SizedBox(height: 12),
-            _filterChips(all, tabs, kinds, targets, requiresActionCount),
+            _filterChips(
+              all,
+              tabs,
+              kinds,
+              targets,
+              origins,
+              requiresActionCount,
+            ),
             const SizedBox(height: 16),
             if (_tab == _StatusTab.running || _tab == _StatusTab.all) ...[
               if (visibleActive.isNotEmpty)
@@ -294,6 +344,39 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
             else
               for (final e in filtered) _HistoryTile(entry: e),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// P0-030 freeze banner: visual updates are paused at the user's
+  /// request. Reports how much work landed underneath the frozen
+  /// view so pausing never hides completion.
+  Widget _visualFreezeBanner(ActivityState live) {
+    final scheme = Theme.of(context).colorScheme;
+    final frozen = _frozen!;
+    // History is bounded and merges duplicates — count entries in the
+    // live history the frozen view never showed, by identity.
+    final frozenIds = frozen.history.map((e) => e.id).toSet();
+    final newCompletions = live.history
+        .where((e) => !frozenIds.contains(e.id))
+        .length;
+    final subtitle = newCompletions > 0
+        ? context.t(
+            '{0} operation(s) finished while paused',
+            args: ['$newCompletions'],
+          )
+        : context.t('Operations are still running and being tracked');
+    return Card(
+      margin: EdgeInsets.zero,
+      child: NoticeBanner(
+        icon: Icons.pause_circle_outline,
+        color: scheme.primary,
+        title: context.t('Visual updates paused'),
+        subtitle: subtitle,
+        action: TextButton(
+          onPressed: _toggleVisualFreeze,
+          child: Text(context.t('Resume')),
         ),
       ),
     );
@@ -338,6 +421,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     List<(String, int)> tabs,
     List<OperationKind> kinds,
     List<String> targets,
+    List<FailureOrigin> origins,
     int requiresActionCount,
   ) {
     final timeRanges = _timeRanges(context);
@@ -400,6 +484,23 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                 PopupMenuItem(value: duration, child: Text(label)),
             ],
             onSelected: (d) => _apply(_filter.copyWith(maxAge: () => d)),
+          ),
+        if (all.isNotEmpty && origins.isNotEmpty)
+          _FilterMenuChip<FailureOrigin?>(
+            tooltip: context.t('Filter by failure origin'),
+            icon: Icons.error_outline,
+            label: _filter.failureOrigin == null
+                ? context.t('Failure origin')
+                : failureOriginLabel(context, _filter.failureOrigin!),
+            items: [
+              PopupMenuItem(child: Text(context.t('All origins'))),
+              for (final o in origins)
+                PopupMenuItem(
+                  value: o,
+                  child: Text(failureOriginLabel(context, o)),
+                ),
+            ],
+            onSelected: (o) => _apply(_filter.copyWith(failureOrigin: () => o)),
           ),
         if (all.isNotEmpty)
           FilterChip(

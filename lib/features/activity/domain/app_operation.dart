@@ -1,3 +1,4 @@
+import 'package:quickgui/features/activity/domain/failure_origin.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 
 /// Kind of tracked operation. Used for icons and grouping in the
@@ -386,6 +387,7 @@ class ActivityFilter {
     this.requiresActionOnly = false,
     this.maxAge,
     this.query = '',
+    this.failureOrigin,
   });
 
   /// Terminal status filter — null means "all statuses".
@@ -409,6 +411,10 @@ class ActivityFilter {
   /// Free-text search across target, message, kind and failure code.
   final String query;
 
+  /// Failure-origin filter (P0-030/P0-034) — null means all origins.
+  /// Entries without a failure code never match an origin filter.
+  final FailureOrigin? failureOrigin;
+
   bool matches(OperationHistoryEntry e, DateTime now) {
     if (status != null) {
       // The "cancelled" bucket historically groups cancelled and
@@ -423,6 +429,10 @@ class ActivityFilter {
     if (target != null && e.target != target) return false;
     if (retryableOnly && !e.retryable) return false;
     if (requiresActionOnly && !e.requiresAction) return false;
+    if (failureOrigin != null &&
+        classifyFailureOrigin(e.failureCode) != failureOrigin) {
+      return false;
+    }
     if (maxAge != null && now.difference(e.completedAt) > maxAge!) {
       return false;
     }
@@ -445,7 +455,8 @@ class ActivityFilter {
       retryableOnly ||
       requiresActionOnly ||
       maxAge != null ||
-      query.isNotEmpty;
+      query.isNotEmpty ||
+      failureOrigin != null;
 
   ActivityFilter copyWith({
     OperationStatus? Function()? status,
@@ -455,6 +466,7 @@ class ActivityFilter {
     bool? requiresActionOnly,
     Duration? Function()? maxAge,
     String? query,
+    FailureOrigin? Function()? failureOrigin,
   }) => ActivityFilter(
     status: status != null ? status() : this.status,
     kind: kind != null ? kind() : this.kind,
@@ -463,6 +475,7 @@ class ActivityFilter {
     requiresActionOnly: requiresActionOnly ?? this.requiresActionOnly,
     maxAge: maxAge != null ? maxAge() : this.maxAge,
     query: query ?? this.query,
+    failureOrigin: failureOrigin != null ? failureOrigin() : this.failureOrigin,
   );
 
   Map<String, dynamic> toJson() => {
@@ -473,6 +486,7 @@ class ActivityFilter {
     if (requiresActionOnly) 'requiresActionOnly': true,
     if (maxAge != null) 'maxAgeMinutes': maxAge!.inMinutes,
     if (query.isNotEmpty) 'query': query,
+    if (failureOrigin != null) 'failureOrigin': failureOrigin!.name,
   };
 
   factory ActivityFilter.fromJson(Map<String, dynamic> json) => ActivityFilter(
@@ -487,5 +501,8 @@ class ActivityFilter {
         ? Duration(minutes: json['maxAgeMinutes'] as int)
         : null,
     query: '${json['query'] ?? ''}',
+    failureOrigin: FailureOrigin.values
+        .where((o) => o.name == json['failureOrigin'])
+        .firstOrNull,
   );
 }

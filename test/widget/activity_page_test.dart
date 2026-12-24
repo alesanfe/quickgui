@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/activity_page.dart';
+import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
 import '../support/fakes/fake_preferences_repository.dart';
@@ -15,12 +17,15 @@ void main() {
     String target = 'vm',
     bool retryable = false,
     String code = 'X',
+    String? retrySpec,
   }) {
     // Timestamps must stay inside the ACT-001 retention window —
     // fixed dates eventually age out and the entries never restore.
     final end = DateTime.now().toUtc();
     final start = end.subtract(const Duration(minutes: 5));
-    final r = retryable ? ',"retryable":true,"failureCode":"$code"' : '';
+    var r = retryable ? ',"retryable":true,"failureCode":"$code"' : '';
+    if (!retryable && code != 'X') r = ',"failureCode":"$code"';
+    if (retrySpec != null) r += ',"retrySpec":$retrySpec';
     return '{"kind":"$kind","target":"$target","startedAt":'
         '"${start.toIso8601String()}","completedAt":'
         '"${end.toIso8601String()}","status":"$status",'
@@ -117,5 +122,114 @@ void main() {
       find.text('No operations match the current filters.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('failure origin filter narrows by classified origin', (
+    tester,
+  ) async {
+    final prefs = FakePreferencesRepository()
+      ..store['activityHistory'] = [
+        entry(
+          kind: 'download',
+          status: 'failed',
+          target: 'net-vm',
+          retryable: true,
+          code: 'DOWNLOAD_NETWORK',
+        ),
+        entry(
+          kind: 'download',
+          status: 'failed',
+          target: 'space-vm',
+          code: 'DOWNLOAD_NO_SPACE',
+        ),
+      ];
+    await pump(tester, prefs);
+
+    // The chip only appears when classifiable origins exist.
+    expect(find.text('Failure origin'), findsOneWidget);
+    await tester.tap(find.text('Failure origin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Network').last);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('net-vm'), findsOneWidget);
+    expect(find.textContaining('space-vm'), findsNothing);
+  });
+
+  testWidgets('paused visuals freeze the list while operations continue', (
+    tester,
+  ) async {
+    final prefs = FakePreferencesRepository()
+      ..store['activityHistory'] = [
+        entry(kind: 'start', status: 'succeeded', target: 'frozen-vm'),
+      ];
+    await pump(tester, prefs);
+    expect(find.textContaining('frozen-vm'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Pause visual updates'));
+    await tester.pumpAndSettle();
+    expect(find.text('Visual updates paused'), findsOneWidget);
+
+    // Operations keep completing underneath: record a new failure
+    // through the real controller — the frozen view must not show it.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ActivityPage)),
+    );
+    container
+        .read(activityProvider.notifier)
+        .record(
+          OperationKind.start,
+          'live-vm',
+          success: false,
+          message: 'm',
+          failureCode: 'X',
+        );
+    await tester.pump();
+    expect(find.textContaining('live-vm'), findsNothing);
+    expect(find.textContaining('frozen-vm'), findsOneWidget);
+
+    // The banner reports the completion that landed underneath.
+    expect(
+      find.textContaining('operation(s) finished while paused'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('live-vm'), findsOneWidget);
+    expect(find.text('Visual updates paused'), findsNothing);
+  });
+
+  testWidgets('retry preview shows exactly what will run; cancel aborts', (
+    tester,
+  ) async {
+    final prefs = FakePreferencesRepository()
+      ..store['activityHistory'] = [
+        entry(
+          kind: 'start',
+          status: 'failed',
+          target: 'retry-vm',
+          retryable: true,
+          code: 'BACKEND_TIMEOUT',
+          retrySpec: '{"command":"start","arguments":["--vm","retry-vm.conf"]}',
+        ),
+      ];
+    await pump(tester, prefs);
+
+    await tester.tap(find.byTooltip('Retry'));
+    await tester.pumpAndSettle();
+
+    // The dialog exposes the exact backend invocation before running.
+    expect(find.textContaining('This will be attempt'), findsOneWidget);
+    expect(
+      find.text('start --vm retry-vm.conf', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This will be attempt'), findsNothing);
+    // The entry stays put — no retry was dispatched.
+    expect(find.textContaining('retry-vm'), findsOneWidget);
   });
 }

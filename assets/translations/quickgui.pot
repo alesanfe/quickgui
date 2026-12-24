@@ -7923,3 +7923,69 @@ msgstr ""
 
 msgid "{0} written to the state image"
 msgstr ""
+
+msgid "All origins"
+msgstr ""
+
+msgid "Backend"
+msgstr ""
+
+msgid "Conversion"
+msgstr ""
+
+msgid "Extraction"
+msgstr ""
+
+msgid "Failure origin"
+msgstr ""
+
+msgid "Filter by failure origin"
+msgstr ""
+
+msgid "Guest"
+msgstr ""
+
+msgid "Operations are still running and being tracked"
+msgstr ""
+
+msgid "Pause visual updates"
+msgstr ""
+
+msgid "Permissions"
+msgstr ""
+
+msgid "Port conflict"
+msgstr ""
+
+msgid "Repeating this operation has no additional side effects."
+msgstr ""
+
+msgid "Resource exhaustion"
+msgstr ""
+
+msgid "Resume visual updates"
+msgstr ""
+
+msgid "This will be attempt {0}. The operation runs:"
+msgstr ""
+
+msgid "Timeout"
+msgstr ""
+
+msgid "Unknown origin"
+msgstr ""
+
+msgid "Unsupported format"
+msgstr ""
+
+msgid "Upstream server"
+msgstr ""
+
+msgid "Validation"
+msgstr ""
+
+msgid "Visual updates paused"
+msgstr ""
+
+msgid "{0} operation(s) finished while paused"
+msgstr ""

@@ -7919,3 +7919,69 @@ msgstr "La imagen de suspensión de {0} parece completa. Descartarla elimina el 
 
 msgid "{0} written to the state image"
 msgstr "{0} escritos en la imagen de estado"
+
+msgid "All origins"
+msgstr "Todos los orígenes"
+
+msgid "Backend"
+msgstr "Backend"
+
+msgid "Conversion"
+msgstr "Conversión"
+
+msgid "Extraction"
+msgstr "Extracción"
+
+msgid "Failure origin"
+msgstr "Origen del fallo"
+
+msgid "Filter by failure origin"
+msgstr "Filtrar por origen del fallo"
+
+msgid "Guest"
+msgstr "Invitado"
+
+msgid "Operations are still running and being tracked"
+msgstr "Las operaciones siguen ejecutándose y registrándose"
+
+msgid "Pause visual updates"
+msgstr "Pausar actualizaciones visuales"
+
+msgid "Permissions"
+msgstr "Permisos"
+
+msgid "Port conflict"
+msgstr "Conflicto de puertos"
+
+msgid "Repeating this operation has no additional side effects."
+msgstr "Repetir esta operación no tiene efectos secundarios adicionales."
+
+msgid "Resource exhaustion"
+msgstr "Agotamiento de recursos"
+
+msgid "Resume visual updates"
+msgstr "Reanudar actualizaciones visuales"
+
+msgid "This will be attempt {0}. The operation runs:"
+msgstr "Este será el intento {0}. La operación ejecuta:"
+
+msgid "Timeout"
+msgstr "Tiempo de espera agotado"
+
+msgid "Unknown origin"
+msgstr "Origen desconocido"
+
+msgid "Unsupported format"
+msgstr "Formato no soportado"
+
+msgid "Upstream server"
+msgstr "Servidor de origen"
+
+msgid "Validation"
+msgstr "Validación"
+
+msgid "Visual updates paused"
+msgstr "Actualizaciones visuales en pausa"
+
+msgid "{0} operation(s) finished while paused"
+msgstr "{0} operación(es) terminaron durante la pausa"
