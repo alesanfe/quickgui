@@ -8006,3 +8006,21 @@ msgstr "View-only display — refreshes every 2 s. The mouse is unavailable; typ
 
 msgid "While sync is on, software inside the guest can replace your host clipboard at any moment — whatever you copied is silently lost, and pasted content may come from the guest rather than from you.\n\nTyping into the guest always asks first either way. Avoid copying passwords or sensitive data while sync is enabled."
 msgstr "While sync is on, software inside the guest can replace your host clipboard at any moment — whatever you copied is silently lost, and pasted content may come from the guest rather than from you.\n\nTyping into the guest always asks first either way. Avoid copying passwords or sensitive data while sync is enabled."
+
+msgid "Cancelling…"
+msgstr "Cancelling…"
+
+msgid "{0}: \"{1}\" gives the guest direct access to a host file or device — a raw /dev path can destroy host data."
+msgstr "{0}: \"{1}\" gives the guest direct access to a host file or device — a raw /dev path can destroy host data."
+
+msgid "{0}: \"{1}\" integrates the guest into the host network stack (TAP) — beyond the isolated default NAT."
+msgstr "{0}: \"{1}\" integrates the guest into the host network stack (TAP) — beyond the isolated default NAT."
+
+msgid "{0}: \"{1}\" passes a host device through to the guest — the VM gains direct control of the hardware."
+msgstr "{0}: \"{1}\" passes a host device through to the guest — the VM gains direct control of the hardware."
+
+msgid "{0}: \"{1}\" shares host filesystem with the guest — software inside the VM can read and modify everything it reaches."
+msgstr "{0}: \"{1}\" shares host filesystem with the guest — software inside the VM can read and modify everything it reaches."
+
+msgid "{0}: \"{1}\" writes to a host file — the guest output lands outside the virtual machine."
+msgstr "{0}: \"{1}\" writes to a host file — the guest output lands outside the virtual machine."

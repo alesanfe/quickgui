@@ -65,7 +65,9 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
     } on AppFailure catch (e) {
       if (mounted) setState(() => _output = e.userMessage);
     } catch (e) {
-      if (mounted) setState(() => _output = '$e');
+      if (mounted) {
+        setState(() => _output = presentedFailureMessage(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -93,7 +95,9 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
     } on AppFailure catch (e) {
       if (mounted) setState(() => _output = e.userMessage);
     } catch (e) {
-      if (mounted) setState(() => _output = '$e');
+      if (mounted) {
+        setState(() => _output = presentedFailureMessage(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -135,7 +139,9 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
     } on AppFailure catch (e) {
       if (mounted) setState(() => _output = e.userMessage);
     } catch (e) {
-      if (mounted) setState(() => _output = '$e');
+      if (mounted) {
+        setState(() => _output = presentedFailureMessage(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -206,7 +212,9 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
     } on AppFailure catch (e) {
       if (mounted) setState(() => _output = e.userMessage);
     } catch (e) {
-      if (mounted) setState(() => _output = '$e');
+      if (mounted) {
+        setState(() => _output = presentedFailureMessage(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -258,7 +266,9 @@ class _GuestAgentDialogState extends State<_GuestAgentDialog> {
     } on AppFailure catch (e) {
       if (mounted) setState(() => _output = e.userMessage);
     } catch (e) {
-      if (mounted) setState(() => _output = '$e');
+      if (mounted) {
+        setState(() => _output = presentedFailureMessage(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

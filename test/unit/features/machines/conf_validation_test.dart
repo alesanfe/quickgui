@@ -239,6 +239,82 @@ void main() {
     });
   });
 
+  group('extra_args host-reach hazards (QGUI-P0-039)', () {
+    test('host filesystem mounts warn', () {
+      expect(
+        codes({
+          'extra_args': '-virtfs local,path=/home,mount_tag=host',
+          'disk_img': 'd',
+        }),
+        contains('extra_args.host_mount'),
+      );
+    });
+
+    test('usb/pci passthrough warns', () {
+      expect(
+        codes({
+          'extra_args': '-device usb-host,vendorid=0x1234',
+          'disk_img': 'd',
+        }),
+        contains('extra_args.host_device'),
+      );
+    });
+
+    test('chardev file output warns', () {
+      expect(
+        codes({
+          'extra_args': '-chardev file,id=log,path=/tmp/guest.log',
+          'disk_img': 'd',
+        }),
+        contains('extra_args.host_write'),
+      );
+    });
+
+    test('raw /dev disk access warns', () {
+      expect(
+        codes({
+          'extra_args': '-drive format=raw,file=/dev/sda',
+          'disk_img': 'd',
+        }),
+        contains('extra_args.host_disk'),
+      );
+    });
+
+    test('tap networking warns', () {
+      expect(
+        codes({'extra_args': '-netdev tap,id=n0,ifname=tap0', 'disk_img': 'd'}),
+        contains('extra_args.host_net'),
+      );
+    });
+
+    test('benign tuning flags produce no hazard warning', () {
+      final hazardCodes = validateConfEntries({
+        'extra_args': '-cpu host -smp 4 -machine type=q35',
+        'disk_img': 'd',
+      }).map((i) => i.code).where((c) => c.startsWith('extra_args.')).toList();
+      expect(
+        hazardCodes,
+        isEmpty,
+        reason:
+            'untrusted-input warnings must not cry wolf on the '
+            'tuning flags the field exists for',
+      );
+    });
+
+    test(
+      'hazards are warnings, not errors — intentional use must stay possible',
+      () {
+        final issues = validateConfEntries({
+          'extra_args': '-virtfs local,path=/home,mount_tag=h',
+          'disk_img': 'd',
+        }).where((i) => i.code.startsWith('extra_args.'));
+        for (final i in issues) {
+          expect(i.severity, ConfIssueSeverity.warning);
+        }
+      },
+    );
+  });
+
   group('ordering', () {
     test('errors sort before warnings', () {
       final issues = validateConfEntries({

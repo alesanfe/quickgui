@@ -51,7 +51,7 @@ class _GuestMonitorsDialogState extends State<_GuestMonitorsDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e';
+          _error = presentedFailureMessage(context, e);
         });
       }
     }
@@ -66,7 +66,7 @@ class _GuestMonitorsDialogState extends State<_GuestMonitorsDialog> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = '$e';
+        _error = presentedFailureMessage(context, e);
       });
       return;
     }

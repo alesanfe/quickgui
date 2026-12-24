@@ -7,6 +7,7 @@ import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:quickgui/features/machines/domain/serial_console.dart';
 import 'package:quickgui/shared/components/molecules/filter_search_field.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 
 /// DISP-10: embedded serial console — attaches to the VM's
 /// `-serial unix:...socket` endpoint, streams into a persisted,
@@ -91,7 +92,7 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
         setState(() => _connected = true);
         return;
       } catch (e) {
-        _error = '$e';
+        _error = presentedFailureMessage(context, e);
       }
     }
     if (!mounted) return;

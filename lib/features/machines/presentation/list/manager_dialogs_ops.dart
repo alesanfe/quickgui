@@ -62,7 +62,7 @@ class _HotplugDialogState extends State<_HotplugDialog> {
       await action();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = presentedFailureMessage(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -326,7 +326,7 @@ class _MoveRenameDialogState extends State<_MoveRenameDialog> {
       widget.onChanged();
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = presentedFailureMessage(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

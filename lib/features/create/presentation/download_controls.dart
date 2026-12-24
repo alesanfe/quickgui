@@ -36,6 +36,7 @@ import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 import 'package:quickgui/shared/components/molecules/dense_checkbox_tile.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 part 'download_flow.dart';
 part 'download_quickstart.dart';
 

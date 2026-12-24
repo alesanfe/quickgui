@@ -34,7 +34,7 @@ class _TrashDialogState extends State<_TrashDialog> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = '$e';
+          _error = presentedFailureMessage(context, e);
           _loading = false;
         });
       }
@@ -47,7 +47,7 @@ class _TrashDialogState extends State<_TrashDialog> {
       widget.onRestored();
       await _load();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = presentedFailureMessage(context, e));
     }
   }
 
@@ -66,7 +66,7 @@ class _TrashDialogState extends State<_TrashDialog> {
       await widget.backend.emptyTrash();
       await _load();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = presentedFailureMessage(context, e));
     }
   }
 
@@ -168,7 +168,7 @@ class _BackupsDialogState extends State<_BackupsDialog> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = '$e';
+          _error = presentedFailureMessage(context, e);
           _loading = false;
         });
       }
@@ -181,7 +181,7 @@ class _BackupsDialogState extends State<_BackupsDialog> {
       await action();
       widget.onChanged();
     } catch (e) {
-      _error = '$e';
+      if (mounted) _error = presentedFailureMessage(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

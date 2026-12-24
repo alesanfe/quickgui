@@ -96,7 +96,7 @@ class _OfflineDiskDialogState extends State<_OfflineDiskDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e';
+          _error = presentedFailureMessage(context, e);
         });
       }
     }

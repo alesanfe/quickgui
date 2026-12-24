@@ -11,7 +11,9 @@ extension on _DownloadControlsState {
     try {
       await _startDownloadFlow(context);
     } catch (e) {
-      if (context.mounted) await _showError(context, '$e');
+      if (context.mounted) {
+        await showPresentedFailureDialog(context, e);
+      }
     }
   }
 

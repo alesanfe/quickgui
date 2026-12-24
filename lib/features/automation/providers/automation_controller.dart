@@ -6,6 +6,16 @@ class AutomationController extends Notifier<AutomationUiState> {
   RunningProc? _proc;
   AppOperation? _op;
   String? _runSlug;
+
+  /// QGUI-P0-038: the secret VALUES this run injected into the
+  /// child environment. Any text the engine emits can echo its
+  /// input — a failing resolver quoting the password it could not
+  /// authenticate with is the classic case — and that text flows
+  /// into logs, the run state, and persisted activity entries.
+  /// The controller cannot tell an echo from a coincidence, so it
+  /// masks every exact occurrence at the ingestion boundary;
+  /// masking harmless coincidences is the acceptable price.
+  final Set<String> _activeSecrets = {};
   StreamSubscription<String>? _stdoutSub;
   StreamSubscription<String>? _stderrSub;
   Timer? _recheckTimer;
@@ -285,7 +295,10 @@ class AutomationController extends Notifier<AutomationUiState> {
         );
       }
     }
-    if (!cancelled) proc?.kill();
+    // Last resort when neither the live journal nor the on-disk one
+    // could reach the engine: escalating termination — a bare kill
+    // could leave the pipeline wedged mid-step with no forced follow.
+    if (!cancelled) await proc?.terminate();
   }
 
   /// AUT-EVI-003: re-hashes every file listed in the run's sealed
@@ -555,6 +568,17 @@ class AutomationController extends Notifier<AutomationUiState> {
 
   String _workDirOf(String vmDir) => p.dirname(vmDir);
 
+  /// Mask every injected secret in [text] — applied at the
+  /// ingestion boundary so downstream sinks (log buffer, run
+  /// state, activity entries) never carry the plaintext.
+  String _scrub(String text) {
+    var out = text;
+    for (final secret in _activeSecrets) {
+      if (secret.length > 1) out = out.replaceAll(secret, '«redacted»');
+    }
+    return out;
+  }
+
   void _wire(RunningProc proc, AutomationRun run, String workDir) {
     // Any new process wiring supersedes a pending re-verify — the
     // incoming run re-arms its own on completion.
@@ -565,7 +589,8 @@ class AutomationController extends Notifier<AutomationUiState> {
     final outLines = proc.stdout
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
-    _stdoutSub = outLines.listen((line) {
+    _stdoutSub = outLines.listen((rawLine) {
+      final line = _scrub(rawLine);
       final ev = AutomationEvent.parse(line.trim());
       if (ev == null) {
         _log('… $line');
@@ -592,7 +617,7 @@ class AutomationController extends Notifier<AutomationUiState> {
     _stderrSub = proc.stderr
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
-        .listen((line) => _log('! $line'));
+        .listen((line) => _log('! ${_scrub(line)}'));
     _watcher.start(run);
     unawaited(
       proc.exitCode.then((code) {
@@ -644,16 +669,17 @@ class AutomationController extends Notifier<AutomationUiState> {
   /// was already on screen — mark it failed with the reason. The
   /// caller rethrows so the UI still surfaces the error.
   void _failSpawn(Object error, [AutomationRun? run]) {
-    _log('failed to launch quickprovision: $error');
+    final safe = _scrub('$error');
+    _log('failed to launch quickprovision: $safe');
     if (run != null) {
-      run.error = 'failed to launch quickprovision: $error';
+      run.error = 'failed to launch quickprovision: $safe';
       run.errorCode = 'SPAWN';
       run.status = AutomationRunStatus.failed;
     }
     _finish(
       OperationState.failed(
         code: 'quickprovision.spawn',
-        message: 'failed to launch quickprovision: $error',
+        message: 'failed to launch quickprovision: $safe',
       ),
     );
   }

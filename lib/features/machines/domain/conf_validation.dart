@@ -434,6 +434,57 @@ List<ConfIssue> validateConfEntries(
     }
   }
 
+  // --- extra_args is untrusted input appended verbatim to the QEMU
+  // command line (QGUI-P0-039): most flags are tuning, but a handful
+  // reach OUT of the guest — host filesystem mounts, device
+  // passthrough, host file writes, raw host disk access. Warning
+  // severity, not error: they can be intentional — that is what the
+  // field exists for — but the user confirms them with open eyes
+  // instead of discovering them from a cryptic QEMU failure or, worse,
+  // never noticing at all. ---
+  final extraArgs = val('extra_args');
+  if (extraArgs != null && extraArgs.isNotEmpty) {
+    // (code, patterns) — first match wins per hazard class so one
+    // class produces one issue no matter how often it recurs.
+    const hazards = <String, List<String>>{
+      'extra_args.host_mount': ['-virtfs', '-fsdev', 'virtio-9p', '-virtfsd'],
+      'extra_args.host_device': [
+        'usb-host',
+        '-usbdevice',
+        'vfio',
+        'pci-assign',
+        'pci-passthrough',
+      ],
+      'extra_args.host_write': [
+        '-chardev file',
+        '-serial file:',
+        '-parallel file:',
+      ],
+      'extra_args.host_disk': [
+        '-drive',
+        '-hda',
+        '-hdb',
+        '-hdc',
+        '-hdd',
+        '/dev/',
+      ],
+      'extra_args.host_net': ['-netdev tap', '-net tap'],
+    };
+    hazards.forEach((code, patterns) {
+      final hit = patterns.firstWhere(extraArgs.contains, orElse: () => '');
+      if (hit.isNotEmpty) {
+        issues.add(
+          ConfIssue(
+            ConfIssueSeverity.warning,
+            code,
+            key: 'extra_args',
+            params: [hit],
+          ),
+        );
+      }
+    });
+  }
+
   // Stable presentation: errors first, then by key/code.
   int rank(ConfIssue i) => i.severity == ConfIssueSeverity.error ? 0 : 1;
   issues.sort((a, b) {

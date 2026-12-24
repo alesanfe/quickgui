@@ -17,8 +17,10 @@ extension on AutomationController {
     String? profilePath,
   ) async {
     final env = <String, String>{'QUICKPROVISION_ORIGIN': 'gui'};
+    _activeSecrets.clear();
     if (profile.password.isNotEmpty) {
       env[profile.passwordEnvVar] = profile.password;
+      _activeSecrets.add(profile.password);
     }
     await _injectCliEnv(env, profilePath);
     return env;
@@ -33,8 +35,10 @@ extension on AutomationController {
     String? profilePath,
   ) async {
     final env = <String, String>{'QUICKPROVISION_ORIGIN': 'gui'};
+    _activeSecrets.clear();
     if (secret != null && secret.isNotEmpty) {
       env[_profilePasswordEnv(profilePath)] = secret;
+      _activeSecrets.add(secret);
     }
     await _injectCliEnv(env, profilePath);
     return env;
@@ -52,7 +56,10 @@ extension on AutomationController {
       final s = await ref
           .read(automationSecretsProvider)
           .lookupEntry(SecretStore.cliVarAttrs(v));
-      if (s != null && s.isNotEmpty) env[v] = s;
+      if (s != null && s.isNotEmpty) {
+        env[v] = s;
+        _activeSecrets.add(s);
+      }
     }
   }
 

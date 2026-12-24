@@ -23,7 +23,7 @@ class _VfioScanSectionState extends ConsumerState<_VfioScanSection> {
       final devices = await ref.read(trackedBackendProvider).vfioScan();
       if (mounted) setState(() => _devices = devices);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = presentedFailureMessage(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

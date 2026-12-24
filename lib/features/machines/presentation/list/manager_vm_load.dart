@@ -216,7 +216,7 @@ extension on _ManagerState {
       // ACT-002: a throwing refresh must not freeze the list — keep
       // the last good data and surface the failure in the banner.
       if (mounted) {
-        setState(() => _refreshError = '$e');
+        setState(() => _refreshError = presentedFailureMessage(context, e));
       }
     } finally {
       _getVmsInFlight = false;

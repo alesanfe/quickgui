@@ -35,6 +35,7 @@ import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 part 'create_wizard_steps.dart';
 
 /// Warn (but do not block) when free space is below ~16 GB.
@@ -372,7 +373,7 @@ class _CreateWizardPageState extends ConsumerState<CreateWizardPage> {
     try {
       await _finishFlow();
     } catch (e) {
-      if (mounted) await _error('$e');
+      if (mounted) await showPresentedFailureDialog(context, e);
     }
   }
 

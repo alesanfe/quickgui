@@ -103,6 +103,31 @@ String describeConfIssue(BuildContext context, ConfIssue issue) {
         '{0}: the value embeds double quotes that would break the key="value" round-trip when saved.',
         args: [issue.key ?? ''],
       );
+    case 'extra_args.host_mount':
+      return context.t(
+        '{0}: "{1}" shares host filesystem with the guest — software inside the VM can read and modify everything it reaches.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'extra_args.host_device':
+      return context.t(
+        '{0}: "{1}" passes a host device through to the guest — the VM gains direct control of the hardware.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'extra_args.host_write':
+      return context.t(
+        '{0}: "{1}" writes to a host file — the guest output lands outside the virtual machine.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'extra_args.host_disk':
+      return context.t(
+        '{0}: "{1}" gives the guest direct access to a host file or device — a raw /dev path can destroy host data.',
+        args: [issue.key ?? '', at(0)],
+      );
+    case 'extra_args.host_net':
+      return context.t(
+        '{0}: "{1}" integrates the guest into the host network stack (TAP) — beyond the isolated default NAT.',
+        args: [issue.key ?? '', at(0)],
+      );
     default:
       return issue.code;
   }

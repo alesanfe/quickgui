@@ -22,6 +22,7 @@ import 'package:quickgui/features/machines/presentation/shared/process_output_di
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';
 import 'package:quickgui/shared/components/molecules/responsive_action.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 part 'diagnostics_sections.dart';
 part 'diagnostics_widgets.dart';
 

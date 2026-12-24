@@ -8005,3 +8005,21 @@ msgstr "Pantalla de solo visualización: se actualiza cada 2 s. El ratón no est
 
 msgid "While sync is on, software inside the guest can replace your host clipboard at any moment — whatever you copied is silently lost, and pasted content may come from the guest rather than from you.\n\nTyping into the guest always asks first either way. Avoid copying passwords or sensitive data while sync is enabled."
 msgstr "Mientras la sincronización esté activa, el software dentro del invitado puede reemplazar tu portapapeles del anfitrión en cualquier momento: lo que copiaste se pierde silenciosamente y el contenido pegado puede provenir del invitado en lugar de ti.\n\nEscribir en el invitado siempre pide confirmación de todos modos. Evita copiar contraseñas o datos sensibles mientras la sincronización esté activada."
+
+msgid "Cancelling…"
+msgstr "Cancelando…"
+
+msgid "{0}: \"{1}\" gives the guest direct access to a host file or device — a raw /dev path can destroy host data."
+msgstr "{0}: \"{1}\" da al invitado acceso directo a un archivo o dispositivo del anfitrión — una ruta /dev en bruto puede destruir datos del anfitrión."
+
+msgid "{0}: \"{1}\" integrates the guest into the host network stack (TAP) — beyond the isolated default NAT."
+msgstr "{0}: \"{1}\" integra al invitado en la pila de red del anfitrión (TAP) — más allá del NAT aislado por defecto."
+
+msgid "{0}: \"{1}\" passes a host device through to the guest — the VM gains direct control of the hardware."
+msgstr "{0}: \"{1}\" pasa un dispositivo del anfitrión al invitado — la VM obtiene control directo del hardware."
+
+msgid "{0}: \"{1}\" shares host filesystem with the guest — software inside the VM can read and modify everything it reaches."
+msgstr "{0}: \"{1}\" comparte el sistema de archivos del anfitrión con el invitado — el software dentro de la VM puede leer y modificar todo lo que alcance."
+
+msgid "{0}: \"{1}\" writes to a host file — the guest output lands outside the virtual machine."
+msgstr "{0}: \"{1}\" escribe en un archivo del anfitrión — la salida del invitado termina fuera de la máquina virtual."
