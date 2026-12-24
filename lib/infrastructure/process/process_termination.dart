@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:quickgui/infrastructure/process/host_platform.dart';
+import 'package:quickgui/infrastructure/process/host_process.dart';
 
 /// QGUI-P0-032 cooperative cancel + escalate termination, shared so
 /// every cancellable operation applies the same contract instead of a
@@ -41,17 +42,15 @@ Future<bool> terminateProcessTree(
 }
 
 /// Whether the process already exited — dart:io exposes no liveness
-/// query, so probe with signal 0; a failed probe means the pid is
-/// gone. On a non-POSIX host (or a missing kill binary) assume alive
-/// so termination still attempts its signals.
+/// query. Linux answers through /proc without spawning anything, and
+/// procfs is always namespace-correct — unlike a kill binary, which
+/// under Flatpak would probe the wrong side of the sandbox. Elsewhere
+/// assume alive so termination still attempts its signals; signalling
+/// a dead pid is a harmless no-op and the return value is advisory
+/// either way.
 bool _exited(Process process) {
-  if (!Platform.isLinux && !Platform.isMacOS) return false;
-  try {
-    final result = Process.runSync('kill', ['-0', '${process.pid}']);
-    return result.exitCode != 0;
-  } catch (_) {
-    return false;
-  }
+  if (!Platform.isLinux) return false;
+  return !Directory('/proc/${process.pid}').existsSync();
 }
 
 void _signal(
@@ -72,7 +71,11 @@ void _signal(
     // that signals the CALLER. The real-process termination tests
     // died of exactly that until the separator was added.
     unawaited(
-      Process.run('kill', [
+      // runHost is the single spawn boundary — group delivery is
+      // Linux-non-Flatpak only (see groupKillSupported), where runHost
+      // is a plain direct spawn, so routing through it changes nothing
+      // behaviorally and keeps this file out of the spawn exceptions.
+      runHost('kill', [
         '-${signal == ProcessSignal.sigkill ? 'KILL' : 'TERM'}',
         '--',
         '-${process.pid}',

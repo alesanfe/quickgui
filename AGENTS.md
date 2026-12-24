@@ -203,3 +203,26 @@ and the app crashes on startup.
 - Tests that pump widgets using `context.t` must use
   `test/support/harness/test_app.dart` and `pumpAndSettle()` first.
 - Goldens (Alchemist, CI mode only): `flutter test --update-goldens test/golden`.
+
+## Verification in this workspace (Windows + Docker)
+
+- `dart`/`flutter` do not exist on the host: everything runs in the
+  `quickgui-ci` container with the repo mounted at `/src`. The mount's
+  `.dart_tool` breaks permissions — copy first: `cp -r /src /tmp/w && cd /tmp/w`.
+- Full verification before push: `flutter analyze` (0 issues),
+  `dart format --set-exit-if-changed lib test` (0 changed),
+  `flutter test --exclude-tags capture` (all green) and
+  `flutter test test/i18n` + `dart run tool/validate_localizations.dart`.
+- Long runs go in a named detached container
+  (`docker run -d --name qgverify ...` + `docker cp qgverify:/tmp/verify.log`),
+  not interactive shells — the Docker Desktop daemon is unstable under
+  load and recycles shells; never run two verifications in parallel
+  (timing-sensitive tests flake from starvation).
+- Tests with real processes: drain stdout/stderr of every process at
+  creation and redirect fixture output to /dev/null — grandchildren
+  inherit the pipes and the harness dies with
+  `Cannot close sink while adding stream` on close.
+- `kill -TERM -<pid>` (process group) requires `--` before the negative
+  pid: util-linux `/usr/bin/kill` without `--` kills the caller itself;
+  the bash builtin accepts the wrong form and hides the bug in
+  interactive testing.
