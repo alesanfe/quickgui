@@ -7,7 +7,9 @@ import 'package:version/version.dart';
 import 'package:quickgui/core/logging/app_logging.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
-import 'package:quickgui/features/machines/application/structured_or_legacy.dart';
+import 'package:quickgui/features/machines/application/shutdown_orchestrator.dart';
+import 'package:quickgui/features/machines/domain/vm_shutdown.dart';
+import 'package:quickgui/core/errors/app_failure.dart';
 import 'package:quickgui/features/machines/application/stop_vm.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
 import 'package:quickgui/shared/components/atoms/destructive_button.dart';
@@ -27,6 +29,7 @@ Future<VmStopChoice> showStopVmDialog(
   required VirtualizationBackend backend,
   required String vm,
   required String confPath,
+  required ShutdownOrchestrator orchestrator,
 }) async {
   final choice = await showDialog<String>(
     context: context,
@@ -54,15 +57,35 @@ Future<VmStopChoice> showStopVmDialog(
     },
   );
   if (choice == 'shutdown') {
-    // ACPI powerdown via the QEMU monitor socket; the
-    // VM keeps running until the guest OS finishes.
-    final args = ['--vm', confPath, '--monitor-cmd', 'system_powerdown'];
+    // QGUI-P0-022: graceful shutdown is an orchestrated process —
+    // backend-chosen method (guest agent first, ACPI fallback),
+    // observed until the machine actually leaves the inventory, with
+    // a visible grace countdown and a cancellable force escalation in
+    // the activity centre. The snackbar is only a pointer; the
+    // activity operation carries the live state.
     try {
-      final r = await runVmActionOrLegacy(backend, 'monitor-cmd', args);
-      if (context.mounted) showProcessOutputDialog(context, [r]);
-    } catch (e) {
+      final result = await orchestrator.requestShutdown(
+        vmName: vm,
+        confPath: confPath,
+      );
+      if (context.mounted && result != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.$1 == ShutdownMethod.guestAgent
+                  ? context.t(
+                      'Shutdown requested via the guest agent — progress in the activity centre.',
+                    )
+                  : context.t(
+                      'Shutdown requested via ACPI — progress in the activity centre.',
+                    ),
+            ),
+          ),
+        );
+      }
+    } on AppFailure catch (e) {
       if (context.mounted) {
-        showProcessOutputDialog(context, [ProcResult(1, '', '$e')]);
+        showProcessOutputDialog(context, [ProcResult(1, '', e.userMessage)]);
       }
     }
     return VmStopChoice.shutdown;

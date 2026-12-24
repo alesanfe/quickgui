@@ -496,6 +496,23 @@ extension on _ManagerState {
         _lockedVms.add(name);
       }
     }
+    // QGUI-P0-022: the scan's pid-file truth shortcuts the shutdown
+    // orchestrator's own inventory poll — a pending shutdown whose VM
+    // left the running state for ANY reason (guest finished, qemu
+    // crashed, external kill in a terminal) completes immediately.
+    // 'paused' still counts as alive: the process exists. VMs missing
+    // from the scan keep the orchestrator's own poll as backstop —
+    // a scan miss is not proof of exit.
+    final shutdowns = ref.read(shutdownOrchestratorProvider);
+    if (shutdowns.isNotEmpty) {
+      final orchestrator = ref.read(shutdownOrchestratorProvider.notifier);
+      for (final name in shutdowns.keys) {
+        final s = vmStates[name];
+        if (s != null && s != 'running' && s != 'paused') {
+          orchestrator.notifyVmExited(name);
+        }
+      }
+    }
     if (!mounted) return;
     setState(() {
       _refreshedAt = clock.now();

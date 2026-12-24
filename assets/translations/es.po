@@ -7799,3 +7799,27 @@ msgstr "Esperar en cola"
 
 msgid "{0} will start automatically when there is room. Follow it in the activity centre."
 msgstr "{0} se iniciará automáticamente cuando haya sitio. Sígalo en el centro de actividad."
+
+msgid "ACPI"
+msgstr "ACPI"
+
+msgid "Cancel force"
+msgstr "Cancelar forzado"
+
+msgid "Guest ignored the shutdown — forcing stop (unsaved changes may be lost)."
+msgstr "El invitado ignoró el apagado — forzando la parada (los cambios sin guardar pueden perderse)."
+
+msgid "Shutdown requested via ACPI — progress in the activity centre."
+msgstr "Apagado solicitado vía ACPI — progreso en el centro de actividad."
+
+msgid "Shutdown requested via the guest agent — progress in the activity centre."
+msgstr "Apagado solicitado mediante el agente del invitado — progreso en el centro de actividad."
+
+msgid "Shutdown requested via {0} — force in {1} s if the guest does not finish."
+msgstr "Apagado solicitado vía {0} — forzado en {1} s si el invitado no termina."
+
+msgid "Shutdown requested via {0} — waiting, no automatic force."
+msgstr "Apagado solicitado vía {0} — esperando, sin forzado automático."
+
+msgid "the guest agent"
+msgstr "el agente del invitado"

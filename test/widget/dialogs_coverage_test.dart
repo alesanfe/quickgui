@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
+import 'package:quickgui/features/machines/application/shutdown_orchestrator.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/presentation/details/vm_connection_view.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
@@ -62,6 +63,8 @@ void main() {
 
   testWidgets('stop dialog offers graceful and forced paths', (tester) async {
     final backend = FakeVirtualizationBackend();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
     await tester.pumpWidget(
       _launcher(
         (context) => showStopVmDialog(
@@ -69,6 +72,7 @@ void main() {
           backend: backend,
           vm: 'win10',
           confPath: '/tmp/win10.conf',
+          orchestrator: container.read(shutdownOrchestratorProvider.notifier),
         ),
       ),
     );

@@ -214,73 +214,49 @@ extension on _ManagerState {
       },
     );
     if (choice == 'shutdown') {
-      // ACPI powerdown via the QEMU monitor socket; the
-      // VM keeps running until the guest OS finishes.
-      final r = await _runVmOp(OperationKind.stop, currentVm, 'monitor-cmd', [
-        '--vm',
-        _vmConfFiles[currentVm] ?? '$currentVm.conf',
-        '--monitor-cmd',
-        'system_powerdown',
-      ]);
-      if (!mounted || r == null) return;
-      _showProcessOutput([r], command: lastVmCommandLine);
-      // QGUI-STOP-002: a graceful powerdown request does not mean the
-      // machine is off — offer a visible force-stop path for guests
-      // that ignore ACPI instead of leaving the user guessing.
-      if (r.exitCode == 0 && mounted) {
-        // VMSTOP-02: the guest may ignore ACPI — after a configurable
-        // grace period a still-running VM is force-stopped, warned
-        // about data loss, and the outcome is recorded in the journal.
-        int timeout;
-        try {
-          timeout = await _prefs.getAs<int>(prefStopForceTimeoutSec) ?? 15;
-        } catch (_) {
-          timeout = 15;
-        }
+      // QGUI-P0-022: the graceful path is an orchestrated process, not
+      // a fire-and-forget monitor command. The backend picks the
+      // cleanest channel (guest agent first, ACPI fallback — the
+      // envelope reports which), the orchestrator watches the machine
+      // actually leave the inventory, and only a guest that ignores
+      // the request past the grace period is force-stopped — with the
+      // countdown, the method and the cancellation affordance visible
+      // in the activity centre instead of an ephemeral snackbar.
+      try {
+        final result = await ref
+            .read(shutdownOrchestratorProvider.notifier)
+            .requestShutdown(
+              vmName: currentVm,
+              confPath: _vmConfFiles[currentVm] ?? '$currentVm.conf',
+            );
         if (!mounted) return;
+        if (result == null) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              context.t(
-                'Shutdown requested — {0} will be forced to stop in {1} s if the guest does not finish.',
-                args: [currentVm, '$timeout'],
-              ),
-            ),
-            duration: Duration(seconds: timeout),
-            action: SnackBarAction(
-              label: context.t('Force now'),
-              onPressed: () => _forceStopVm(currentVm),
+              result.$1 == ShutdownMethod.guestAgent
+                  ? context.t(
+                      'Shutdown requested via the guest agent — progress in the activity centre.',
+                    )
+                  : context.t(
+                      'Shutdown requested via ACPI — progress in the activity centre.',
+                    ),
             ),
           ),
         );
-        Timer(Duration(seconds: timeout), () {
-          // Only force while the VM is still active — a guest that shut
-          // down on its own must not see a spurious kill.
-          if (!mounted || !_activeVms.containsKey(currentVm)) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                context.t(
-                  '{0} did not shut down — forcing stop (unsaved changes in the guest may be lost).',
-                  args: [currentVm],
-                ),
-              ),
-            ),
-          );
-          unawaitedLogged(
-            _forceStopVm(currentVm),
-            AppLog.vmLifecycle,
-            'auto force stop $currentVm',
-          );
-        });
+      } on AppFailure catch (e) {
+        if (!mounted) return;
+        _showProcessOutput([ProcResult(1, '', e.userMessage)]);
       }
     } else if (choice == 'kill') {
       await _forceStopVm(currentVm);
     }
   }
 
-  /// Immediate termination path shared by the confirmation dialog and
-  /// the post-shutdown snackbar action (QGUI-STOP-002).
+  /// Immediate termination path for the confirmation dialog's explicit
+  /// "Force stop" choice (QGUI-STOP-002). The graceful path's escalation
+  /// lives in the shutdown orchestrator (QGUI-P0-022) — this path is
+  /// only ever the user's direct, up-front decision.
   Future<void> _forceStopVm(String currentVm) async {
     {
       // If Quickemu is newer than 4.9.6, use the new --kill option

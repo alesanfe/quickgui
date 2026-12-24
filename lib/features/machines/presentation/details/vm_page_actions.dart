@@ -114,6 +114,9 @@ extension on _VmPageState {
                       backend: ref.read(trackedBackendProvider),
                       vm: widget.vmName,
                       confPath: _confPath,
+                      orchestrator: ref.read(
+                        shutdownOrchestratorProvider.notifier,
+                      ),
                     );
                     await _refresh();
                   },

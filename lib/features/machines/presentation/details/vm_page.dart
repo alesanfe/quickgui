@@ -26,6 +26,7 @@ import 'package:quickgui/features/machines/presentation/details/vm_settings_page
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
 import 'package:quickgui/shared/dialogs/validated_text_dialog.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
+import 'package:quickgui/features/machines/application/shutdown_orchestrator.dart';
 import 'package:quickgui/features/machines/presentation/shared/stop_vm_dialog.dart';
 import 'package:quickgui/features/machines/presentation/shared/process_output_dialog.dart';
 import 'package:quickgui/shared/widgets/bytes_formatter.dart';

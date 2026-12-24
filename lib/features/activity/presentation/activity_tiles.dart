@@ -51,7 +51,7 @@ class OperationTile extends ConsumerWidget {
       OperationPaused(:final progress?) => progress,
       _ => null,
     };
-    final subtitle = switch (op.state) {
+    final baseSubtitle = switch (op.state) {
       OperationRunning(:final progress?) => '${(progress * 100).toInt()}%',
       OperationRunning() => context.t('Running'),
       OperationQueued() => context.t('Queued'),
@@ -63,6 +63,34 @@ class OperationTile extends ConsumerWidget {
       ),
       _ => context.t('Running'),
     };
+    // QGUI-P0-022: a graceful shutdown in flight shows the method and
+    // the live grace countdown — method + timeout are the backlog's
+    // visible contract, and the orchestrator's per-second repaint is
+    // what ticks the number down here.
+    final shutdown = ref.watch(shutdownOrchestratorProvider)[op.target];
+    final shutdownMethod = shutdown == null
+        ? null
+        : shutdown.method == ShutdownMethod.guestAgent
+        ? context.t('the guest agent')
+        : context.t('ACPI');
+    final subtitle = shutdown == null
+        ? baseSubtitle
+        : shutdown.forcing
+        ? context.t(
+            'Guest ignored the shutdown — forcing stop (unsaved changes may be lost).',
+          )
+        : shutdown.escalationCancelled
+        ? context.t(
+            'Shutdown requested via {0} — waiting, no automatic force.',
+            args: [shutdownMethod!],
+          )
+        : context.t(
+            'Shutdown requested via {0} — force in {1} s if the guest does not finish.',
+            args: [
+              shutdownMethod!,
+              '${shutdown.secondsToForce(clock.now()).clamp(0, 1 << 31)}',
+            ],
+          );
     return Card(
       child: ListTile(
         onTap: op.output.isEmpty
@@ -147,6 +175,26 @@ class OperationTile extends ConsumerWidget {
                       tooltip: context.t('Move later in the queue'),
                       onPressed: () =>
                           ref.read(startQueueProvider.notifier).move(op.id, 1),
+                    ),
+                  ],
+                  // QGUI-P0-022: the force escalation controls are
+                  // explicit actions, never a repeated dialog — the
+                  // data-loss warning already rode the stop dialog.
+                  if (shutdown != null && !shutdown.forcing) ...[
+                    if (!shutdown.escalationCancelled)
+                      LabeledIconButton(
+                        icon: Icons.timer_off_outlined,
+                        label: context.t('Cancel force'),
+                        onPressed: () => ref
+                            .read(shutdownOrchestratorProvider.notifier)
+                            .cancelEscalation(op.target),
+                      ),
+                    LabeledIconButton(
+                      icon: Icons.bolt,
+                      label: context.t('Force now'),
+                      onPressed: () => ref
+                          .read(shutdownOrchestratorProvider.notifier)
+                          .forceNow(op.target),
                     ),
                   ],
                   if (op.onCancel != null)

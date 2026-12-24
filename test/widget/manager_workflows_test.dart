@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/errors/app_failure.dart';
@@ -13,6 +14,8 @@ import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
+import 'package:quickgui/features/machines/application/shutdown_orchestrator.dart';
+import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/presentation/list/manager.dart';
 import 'package:quickgui/features/machines/presentation/shared/pool_manager_dialog.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
@@ -102,6 +105,7 @@ void main() {
     Size size = const Size(1600, 1600),
     SecretStore? secrets,
     String listedVm = 'linux-test',
+    List<Override> extraOverrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -114,6 +118,7 @@ void main() {
           preferencesRepositoryProvider.overrideWithValue(preferences),
           osIconsProvider.overrideWithValue({}),
           if (secrets != null) secretStoreProvider.overrideWithValue(secrets),
+          ...extraOverrides,
         ],
         child: testApp(home: const Manager()),
       ),
@@ -1016,19 +1021,32 @@ void main() {
     expect(find.byIcon(Icons.stop_circle), findsOneWidget);
   });
 
-  // VMSTOP-02: a guest that ignores ACPI is force-stopped once the
-  // grace timeout elapses — while it is still marked active.
+  // VMSTOP-02 + QGUI-P0-022: a guest that ignores the graceful request
+  // is force-stopped once the grace deadline elapses — while it is
+  // still marked active. The orchestrator owns the countdown; the test
+  // drives its ticks manually with a pinned clock so the deadline
+  // arithmetic is exact (the periodic timer is parked a year out).
   testWidgets('graceful stop auto-forces a guest that stays running', (
     tester,
   ) async {
+    var fakeNow = DateTime.utc(2031);
+    final orch = ShutdownOrchestrator()
+      ..pollInterval = const Duration(days: 365)
+      ..nowFn = () => fakeNow;
     backend
       ..backendVersion = '4.9.9'
-      ..jsonResponses['monitor-cmd'] = {}
+      ..jsonResponses['guest.shutdown'] = {'via': 'acpi'}
       ..jsonResponses['kill'] = {}
+      ..inventoryResult = const VmInventory({
+        'linux-test': {'vm': 'linux-test', 'state': 'running'},
+      })
       ..states = {
         'linux-test': {'state': 'running'},
       };
-    await open(tester);
+    await open(
+      tester,
+      extraOverrides: [shutdownOrchestratorProvider.overrideWith(() => orch)],
+    );
     // The first-run welcome snackbar outlives pumpAndSettle — let it
     // expire so the shutdown snackbar is not queued behind it.
     await tester.pump(const Duration(seconds: 5));
@@ -1043,23 +1061,96 @@ void main() {
         matching: find.widgetWithText(FilledButton, 'Shut down'),
       ),
     );
-    await tester.pumpAndSettle();
-    // The shutdown op + preference read resolve over several frames.
+    // Bounded pumps, not pumpAndSettle: the orchestrated shutdown keeps
+    // the stop op in `running` by design, and the busy row's indeterminate
+    // progress animates forever — pumpAndSettle could never converge.
+    // Four frames cover the dialog pop + the async request resolution.
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
     await tester.pump();
     expect(find.byType(AlertDialog), findsNothing);
+    // The request went out over the structured guest channel with
+    // --no-wait — the orchestrator observes instead of blocking.
     expect(
-      backend.jsonCalls.any((args) => args.first == 'monitor-cmd'),
+      backend.jsonCalls.any(
+        (args) => args.first == 'guest.shutdown' && args.contains('--no-wait'),
+      ),
       isTrue,
     );
-    expect(find.text('Force now'), findsOneWidget);
-    expect(find.textContaining('will be forced to stop in'), findsOneWidget);
-    // Still active past the deadline → the auto-force fires a kill.
+    expect(orch.state['linux-test'], isNotNull);
+    // Before the deadline a tick only repaints — no force.
     backend.jsonCalls.clear();
-    await tester.pump(const Duration(seconds: 16));
+    await orch.tick('linux-test');
+    expect(backend.jsonCalls.any((args) => args.first == 'kill'), isFalse);
+    // Past the deadline with the guest still in the inventory → the
+    // escalation fires the kill.
+    fakeNow = fakeNow.add(const Duration(seconds: 16));
+    await orch.tick('linux-test');
     await tester.pump();
     expect(backend.jsonCalls.any((args) => args.first == 'kill'), isTrue);
+    // The tracker completed — no shutdown stays pending.
+    expect(orch.state['linux-test'], isNull);
+  });
+
+  // QGUI-P0-022: cancelling the escalation keeps the observation but
+  // promises no force ever comes from the tracker — the backlog's
+  // "cancel pending shutdown" letter.
+  testWidgets('cancelled escalation never force-stops the guest', (
+    tester,
+  ) async {
+    var fakeNow = DateTime.utc(2031);
+    final orch = ShutdownOrchestrator()
+      ..pollInterval = const Duration(days: 365)
+      ..nowFn = () => fakeNow;
+    backend
+      ..backendVersion = '4.9.9'
+      ..jsonResponses['guest.shutdown'] = {'via': 'qga'}
+      ..jsonResponses['kill'] = {}
+      ..inventoryResult = const VmInventory({
+        'linux-test': {'vm': 'linux-test', 'state': 'running'},
+      })
+      ..states = {
+        'linux-test': {'state': 'running'},
+      };
+    await open(
+      tester,
+      extraOverrides: [shutdownOrchestratorProvider.overrideWith(() => orch)],
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.stop_circle));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, 'Shut down'),
+      ),
+    );
+    // Same bounded-pump reasoning as the escalation test above.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.pump();
+    expect(orch.state['linux-test'], isNotNull);
+    orch.cancelEscalation('linux-test');
+    fakeNow = fakeNow.add(const Duration(minutes: 10));
+    backend.jsonCalls.clear();
+    await orch.tick('linux-test');
+    await tester.pump();
+    expect(backend.jsonCalls.any((args) => args.first == 'kill'), isFalse);
+    // The tracker is still observing — cancellation never unsends the
+    // request and never completes the wait early.
+    expect(orch.state['linux-test'], isNotNull);
+    expect(orch.state['linux-test']!.escalationCancelled, isTrue);
+    // A guest that then leaves the inventory completes the tracker —
+    // external exits are truth.
+    backend.inventoryResult = const VmInventory({});
+    await orch.tick('linux-test');
+    await orch.tick('linux-test');
+    await orch.tick('linux-test');
+    await tester.pump();
+    expect(orch.state['linux-test'], isNull);
   });
 
   // _forceStopVm parses `quickemu --version` — an unreachable backend
