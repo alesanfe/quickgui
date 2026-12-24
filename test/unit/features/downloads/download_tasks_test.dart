@@ -142,7 +142,10 @@ void main() {
     await drain();
 
     final failed = op.state as OperationFailed<Object?>;
-    expect(failed.code, 'download.exit_22');
+    // E10: the raw exit code becomes a stable classified code; the
+    // full output still survives in the tile's detail buffer.
+    expect(failed.code, 'DOWNLOAD_EXIT_22');
+    expect(failed.retryable, isFalse);
     expect(op.output, contains('error: 404'));
   });
 
@@ -325,6 +328,86 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'transient failures classify retryable with a structured spec',
+    () async {
+      final op = container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04', edition: 'server');
+      await drain();
+      process.emitErr('dial tcp: lookup example.com: no such host\n');
+      process.finish(6);
+      await drain();
+
+      final failed = op.state as OperationFailed<Object?>;
+      expect(failed.code, 'DOWNLOAD_NETWORK');
+      expect(failed.retryable, isTrue);
+      // The history row carries the bounded summary, not the raw blob.
+      expect(failed.message, contains('network error'));
+
+      final spec = op.retrySpec;
+      expect(spec, isNotNull);
+      expect(spec!.command, 'quickget');
+      expect(spec.parameters!['os'], 'ubuntu');
+      expect(spec.parameters!['release'], '24.04');
+      expect(spec.parameters!['edition'], 'server');
+      expect(spec.idempotent, isTrue);
+    },
+  );
+
+  test('deterministic failures stay non-retryable', () async {
+    final op = container
+        .read(downloadTasksProvider)
+        .start(os: 'ubuntu', release: '24.04');
+    await drain();
+    process.emitErr('download failed: HTTP 404\n');
+    process.finish(1);
+    await drain();
+
+    final failed = op.state as OperationFailed<Object?>;
+    expect(failed.code, 'DOWNLOAD_HTTP_404');
+    expect(failed.retryable, isFalse);
+  });
+
+  test(
+    'retryDownload re-enters the flow with the original parameters',
+    () async {
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04', edition: 'server');
+      await drain();
+      process.emitErr('dial tcp: lookup example.com: no such host\n');
+      process.finish(6);
+      await drain();
+
+      final entry = container
+          .read(activityProvider)
+          .history
+          .firstWhere((e) => e.kind == OperationKind.download);
+      expect(entry.retryable, isTrue);
+
+      // The retry spawns a fresh quickget for the same request.
+      final retryProcess = FakeProcess();
+      backend.downloadProcess = retryProcess;
+      container.read(downloadTasksProvider).retryDownload(entry);
+      await drain();
+      expect(backend.downloadCalls, [
+        ['ubuntu', '24.04', 'server'],
+        ['ubuntu', '24.04', 'server'],
+      ]);
+
+      // Completion of the retry reconciles the original failure.
+      File('${directory.path}/ubuntu-24.04-server.conf')
+          .writeAsStringSync('guest_os="linux"\n');
+      retryProcess.finish(0);
+      await drain(8);
+      await untilHistory(
+        container,
+        (e) => e.id == entry.id && e.lifecycle == OperationLifecycle.recovered,
+      );
+    },
+  );
 }
 
 /// Parks only the prefNewlyInstalledVms write so a test can hold one

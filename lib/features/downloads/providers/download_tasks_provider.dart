@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/core/extensions/preferences_repository_x.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
+import 'package:quickgui/features/downloads/domain/download_failure.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
@@ -49,6 +50,7 @@ class DownloadTasks {
     List<String> flags = const [],
     String? directory,
     bool startAfter = false,
+    String? retryOf,
   }) {
     // STO-04: an explicit pool directory wins over the primary working
     // directory — both the quickget cwd and the post-download conf
@@ -71,6 +73,27 @@ class DownloadTasks {
         cancelled = true;
         process?.kill();
       },
+      // P0-031: the retry spec carries the structured parameters the
+      // flow needs to rebuild the identical request — never re-parsed
+      // out of CLI flags. `arguments` mirrors the real quickget
+      // invocation for the transparency dialog.
+      retrySpec: RetrySpec(
+        command: 'quickget',
+        arguments: [os, release, if (edition.isNotEmpty) edition, ...flags],
+        parameters: {
+          'os': os,
+          'release': release,
+          if (edition.isNotEmpty) 'edition': edition,
+          if (flags.isNotEmpty) 'flags': flags,
+          'directory': targetDirectory,
+          if (configuration.isNotEmpty) 'configuration': configuration,
+          if (startAfter) 'startAfter': true,
+        },
+        // quickget resumes the .part staging file on re-run —
+        // repeating the same download never re-downloads intact bytes.
+        idempotent: true,
+      ),
+      retryOf: retryOf,
     );
     final backend = ref.read(backendProvider);
     final store = ref.read(vmConfigStoreProvider);
@@ -127,9 +150,21 @@ class DownloadTasks {
           return;
         }
         if (exit != 0) {
+          // E10: classify instead of storing the raw exit code plus a
+          // 64 KB output blob — the row shows a one-line summary, the
+          // full output stays in the tile's detail buffer, and the
+          // retryable flag drives the retry affordance honestly.
+          final failure = classifyDownloadFailure(
+            exitCode: exit,
+            output: output,
+          );
           activity.update(
             operation,
-            OperationState.failed(code: 'download.exit_$exit', message: output),
+            OperationState.failed(
+              code: failure.code,
+              message: downloadFailureMessage(failure, output),
+              retryable: failure.retryable,
+            ),
             output: output,
           );
           return;
@@ -202,6 +237,41 @@ class DownloadTasks {
       }
     }());
     return operation;
+  }
+
+  /// P0-031: retries a failed download by re-entering the full flow
+  /// with the exact parameters the original attempt used — disk-space
+  /// preflight, catalogue resolution and quickget's own .part resume
+  /// all re-run by construction, never re-parsed out of CLI flags.
+  /// The new attempt links back through [OperationHistoryEntry] so the
+  /// activity centre reconciles the original failure on completion.
+  void retryDownload(OperationHistoryEntry entry) {
+    final spec = entry.retrySpec;
+    final params = spec?.parameters;
+    if (spec == null || params == null || !entry.retryable) {
+      throw StateError('${entry.target} is not retryable');
+    }
+    final activity = ref.read(activityProvider.notifier);
+    if (activity.retryInFlight(entry)) {
+      throw StateError('${entry.target} already has an operation in flight');
+    }
+    activity.setLifecycle(entry, OperationLifecycle.retrying);
+    final configuration = params['configuration'];
+    final flags = params['flags'];
+    start(
+      os: '${params['os']}',
+      release: '${params['release']}',
+      edition: '${params['edition'] ?? ''}',
+      configuration: configuration is Map
+          ? {for (final e in configuration.entries) '${e.key}': '${e.value}'}
+          : const {},
+      flags: flags is List ? [for (final f in flags) '$f'] : const [],
+      directory: params['directory'] is String
+          ? params['directory'] as String
+          : null,
+      startAfter: params['startAfter'] == true,
+      retryOf: entry.id,
+    );
   }
 
   /// Wizard "start after download": the completion is unattended, so

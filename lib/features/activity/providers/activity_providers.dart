@@ -500,6 +500,27 @@ class ActivityController extends Notifier<ActivityState> {
         history: _boundedHistory(deduped ?? [newEntry, ...state.history]),
         degradedStreams: state.degradedStreams,
       );
+      // P0-031: a completed retry attempt reconciles the failure it
+      // came from — success marks the original recovered; any other
+      // outcome returns it to needing attention. Generic over every
+      // kind: retries dispatched outside the central VM-action path
+      // (e.g. downloads re-entering their own flow) converge here.
+      if (op.retryOf != null) {
+        final original = state.history
+            .where((e) => e.id == op.retryOf)
+            .firstOrNull;
+        if (original != null) {
+          setLifecycle(
+            original,
+            status == OperationStatus.succeeded
+                ? OperationLifecycle.recovered
+                : OperationLifecycle.forStatus(
+                    original.status,
+                    retryable: original.retryable,
+                  ),
+          );
+        }
+      }
       _maybeTeardownWatch(op.target);
       unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
     } else {

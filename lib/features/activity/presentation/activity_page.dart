@@ -16,6 +16,7 @@ import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/domain/failure_origin.dart';
 import 'package:quickgui/features/activity/presentation/operation_tile.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/downloads/providers/download_tasks_provider.dart';
 import 'package:quickgui/shared/components/molecules/copy_chip.dart';
 import 'package:quickgui/shared/components/molecules/empty_state.dart';
 import 'package:quickgui/shared/components/atoms/section_header.dart';
@@ -138,11 +139,10 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   }
 
   Future<void> _retryAllFailed() async {
-    final notifier = ref.read(activityProvider.notifier);
     for (final e in _retryableFailed(ref.read(activityProvider).history)) {
       if (!mounted) return;
       try {
-        await notifier.retry(e);
+        await dispatchOperationRetry(ref, e);
       } catch (_) {
         // Individual failures are surfaced on the entry's tile.
       }

@@ -435,12 +435,28 @@ class _HistoryTile extends ConsumerWidget {
     );
     if (!confirmed || !context.mounted) return;
     try {
-      await ref.read(activityProvider.notifier).retry(entry);
+      await dispatchOperationRetry(ref, entry);
     } catch (e) {
       if (context.mounted) {
         showAppFailureSnackBar(context, e);
       }
     }
+  }
+}
+
+/// Single dispatch point for retries (P0-031): downloads cannot
+/// re-run as bare backend commands — they re-enter their own flow so
+/// preconditions (space, catalogue resolution, quickget's resume)
+/// genuinely revalidate; everything else dispatches through the
+/// central VM-action path.
+Future<void> dispatchOperationRetry(
+  WidgetRef ref,
+  OperationHistoryEntry entry,
+) async {
+  if (entry.kind == OperationKind.download) {
+    ref.read(downloadTasksProvider).retryDownload(entry);
+  } else {
+    await ref.read(activityProvider.notifier).retry(entry);
   }
 }
 

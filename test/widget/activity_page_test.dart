@@ -3,9 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/presentation/activity_page.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
+import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
 import '../support/fakes/fake_preferences_repository.dart';
+import '../support/fakes/fake_process.dart';
+import '../support/fakes/fake_virtualization_backend.dart';
 import '../support/harness/test_app.dart';
 
 void main() {
@@ -231,5 +234,57 @@ void main() {
     expect(find.textContaining('This will be attempt'), findsNothing);
     // The entry stays put — no retry was dispatched.
     expect(find.textContaining('retry-vm'), findsOneWidget);
+  });
+
+  testWidgets('download retry re-enters the download flow on confirm', (
+    tester,
+  ) async {
+    final backend = FakeVirtualizationBackend()
+      ..downloadProcess = FakeProcess();
+    final prefs = FakePreferencesRepository()
+      ..store['activityHistory'] = [
+        entry(
+          kind: 'download',
+          status: 'failed',
+          target: 'ubuntu-24.04',
+          retryable: true,
+          code: 'DOWNLOAD_NETWORK',
+          retrySpec:
+              '{"command":"quickget","arguments":["ubuntu","24.04"],'
+              '"parameters":{"os":"ubuntu","release":"24.04",'
+              '"directory":"."},"idempotent":true}',
+        ),
+      ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+          backendProvider.overrideWithValue(backend),
+        ],
+        child: testApp(home: const ActivityPage()),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Retry'));
+    await tester.pumpAndSettle();
+    // The transparency dialog shows the quickget invocation.
+    expect(
+      find.text('quickget ubuntu 24.04', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Retry'));
+    // Bounded pumps — the retried download renders indeterminate
+    // progress, so pumpAndSettle would never converge.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // The flow re-entered with the original parameters — not a bare
+    // backend command.
+    expect(backend.downloadCalls, [
+      ['ubuntu', '24.04', ''],
+    ]);
   });
 }
