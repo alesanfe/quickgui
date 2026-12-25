@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,6 +150,15 @@ Future<void> importImageFile(
                 ),
         );
     if (conv.exitCode != 0) {
+      // qemu-img leaves its partial output behind on failure — a
+      // corrupt qcow2 at the pool root that looks like a VM disk
+      // outside any machine and only ever wastes space. Best-effort:
+      // a deletion failure must not shadow the real error.
+      try {
+        final partial = File(output);
+        if (partial.existsSync()) partial.deleteSync();
+      } catch (_) {}
+      if (!context.mounted) return;
       _showImportResult(context, conv.exitCode, conv.stdout, conv.stderr);
       return;
     }

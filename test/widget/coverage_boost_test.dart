@@ -117,6 +117,20 @@ void main() {
       expect(backend.quickgetCalls, isEmpty);
     });
 
+    testWidgets('failed conversion removes the partial qcow2', (tester) async {
+      // Regression: qemu-img leaves its corrupt partial output at the
+      // pool root — a file that looks like a VM disk outside any
+      // machine. The import must clean it up.
+      backend.lastActionResult = const ProcResult(1, '', 'qemu-img failed');
+      final partial = File('${dir.path}/bad.qcow2')
+        ..writeAsStringSync('partial corrupt output');
+      await launch(tester, '${dir.path}/bad.vmdk');
+      await tester.tap(find.text('Import').last);
+      await tester.pumpAndSettle();
+      expect(backend.quickgetCalls, isEmpty);
+      expect(partial.existsSync(), isFalse);
+    });
+
     testWidgets('failed import reports the error', (tester) async {
       backend.lastActionResult = const ProcResult(2, '', 'no such iso');
       await launch(tester, '${dir.path}/gone.iso');
