@@ -158,7 +158,14 @@ class _VmPageState extends ConsumerState<VmPage> {
   /// STO-03: hot CD-ROM eject/replace through the QEMU monitor.
   /// The block-device id varies by machine type (cd0, ide1-cd0,
   /// scsi0-cd…), so it is resolved from `info block` rather than
-  /// hard-coded; the first line mentioning a cdrom wins.
+  /// hard-coded. Real QEMU output never contains the word 'cdrom' —
+  /// verified against hardware: quickemu-launch emits x86 cdroms as
+  /// `-drive media=cdrom,index=2` with no id=, QEMU auto-names them
+  /// `ide2-cd0` and reports `ide2-cd0 (#block198): /path.iso (raw,
+  /// read-only)`. The reliable signature is the device NAME — cd
+  /// devices are always `cd<N>` or `<bus>-cd<N>`.
+  static final _cdDeviceLine = RegExp(r'^((?:[\w.]+-)?cd\d+)\s*[:\s]');
+
   Future<void> _cdMedia(String? isoPath) async {
     String? dev;
     setState(() => _busy = true);
@@ -171,9 +178,9 @@ class _VmPageState extends ConsumerState<VmPage> {
         'info block',
       ]);
       for (final line in '${info.stdout}\n${info.stderr}'.split('\n')) {
-        if (line.toLowerCase().contains('cdrom') ||
-            line.contains('media=cdrom')) {
-          dev = line.split(':').first.trim();
+        final m = _cdDeviceLine.firstMatch(line.trimLeft());
+        if (m != null) {
+          dev = m.group(1);
           break;
         }
       }

@@ -19664,12 +19664,14 @@ The VM can still be launched from Quickgui.
     },
     // _cdMedia issues 'info block' then 'eject -f <dev>'/'change <dev>
     // <iso>' — both are monitor-cmd calls sharing one reply; the
-    // cdrom line lets the parser pick the drive id.
+    // device-name line (real QEMU shape — genuine info block output
+    // never carries a cdrom word) lets the parser pick the drive id.
     '561_eject_cd_output': {
       'monitor-cmd': {
         'reply': '''
-ide1-cd0 (#block392): virtio cdrom media=cdrom tray=closed
+ide1-cd0 (#block392): /mnt/isos/debian-12.iso (raw, read-only)
     Attached to:      /machine/peripheral-anon/device[1]
+    Removable device: not locked, tray closed
 eject: ok
 ''',
       },
@@ -19677,8 +19679,9 @@ eject: ok
     '562_replace_cd_output': {
       'monitor-cmd': {
         'reply': '''
-ide1-cd0 (#block392): virtio cdrom media=cdrom tray=closed
+ide1-cd0 (#block392): /mnt/isos/debian-12.iso (raw, read-only)
     Attached to:      /machine/peripheral-anon/device[1]
+    Removable device: not locked, tray closed
 change ide1-cd0 (/mnt/isos/debian-12.iso): ok
 ''',
       },

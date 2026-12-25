@@ -104,6 +104,54 @@ void main() {
     expect(hmpCommands, contains('change cd0 "/tmp/my iso.iso"'));
   });
 
+  // STO-03 hardware regression: real `info block` output — captured
+  // from QEMU 6.2 launched exactly the way quickemu-launch emits x86
+  // cdroms (`-drive media=cdrom,index=2`, no id=) — never contains the
+  // word 'cdrom' in any line. The device id is QEMU's auto-generated
+  // `ide2-cd0`, so a parser scanning for 'cdrom' lines matches nothing,
+  // the resolution silently falls back to 'cd0' and the change/eject
+  // hits a device that does not exist on x86 VMs. The capture fixtures
+  // once encoded a fabricated `virtio cdrom media=cdrom` line no QEMU
+  // version emits — the test validated the parser against fiction.
+  testWidgets('Replace CD/ISO resolves the real ide2-cd0 device id', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    backend.jsonResponses['monitor-cmd'] = {
+      'reply': '''
+ide2-cd0 (#block198): /home/user/quickemu/vm/rancheros.iso (raw, read-only)
+    Attached to:      /machine/unattached/device[18]
+    Removable device: not locked, tray closed
+    Cache mode:       writeback
+
+sd0: [not inserted]
+    Removable device: not locked, tray closed
+''',
+    };
+    final prior = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = FakeFilePicker()
+      ..files = [FakePlatformFile('/tmp/my iso.iso')];
+    addTearDown(() => FilePickerPlatform.instance = prior);
+
+    await tester.pumpWidget(app(const VmPage(vmName: 'vm1')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await tester.tap(find.byTooltip('Advanced'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace CD/ISO…'));
+    await tester.pumpAndSettle();
+
+    final hmpCommands = backend.actionCalls
+        .where((a) => a.contains('--monitor-cmd'))
+        .map((a) => a[a.indexOf('--monitor-cmd') + 1])
+        .toList();
+    expect(hmpCommands, contains('change ide2-cd0 "/tmp/my iso.iso"'));
+    expect(hmpCommands.where((c) => c.startsWith('change cd0 ')), isEmpty);
+  });
+
   testWidgets('screendump fallback keeps VM names with spaces atomic', (
     tester,
   ) async {

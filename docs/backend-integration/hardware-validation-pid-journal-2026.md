@@ -80,3 +80,54 @@ messages; this audit checked them against the actual source of truth —
   to the generic retryable `DOWNLOAD_FAILED` — a permanent condition
   burning retry budget. Now classified `DOWNLOAD_UNSUPPORTED_OS`,
   non-retryable, with a corpus regression entry.
+
+## HMP monitor contract validation (2026-12-25)
+
+The monitor-output parsers were validated against real QEMU output
+captured in WSL2 (qemu-system-x86_64 6.2, frozen CPU `-S`, unix-socket
+monitor — the guest never needs to boot for HMP contracts).
+
+### `info usernet` — `_parseHostForwards` regex CONFIRMED correct
+
+Real output with quickemu-style netdev:
+
+```
+Hub -1 (n1):
+  Protocol[State]    FD  Source Address  Port   Dest. Address  Port RecvQ SendQ
+  TCP[HOST_FORWARD]  13               *  2222       10.0.2.15    22     0     0
+```
+
+The regex's five-column shape (FD, source, host-port, dest, guest-port)
+matches — including the `*` wildcard source address.
+
+### `info status` — priority order CONFIRMED correct
+
+Real output is `VM status: paused (prelaunch)` — BOTH tokens present.
+The parser checks 'prelaunch' before 'paused', the only correct order.
+
+### `info block` — DEFECT FOUND AND FIXED (STO-03)
+
+Real output for a quickemu x86 cdrom launch (`-drive media=cdrom,index=2`,
+no `id=` — per `tools/quickemu-launch/boot.go`):
+
+```
+ide2-cd0 (#block198): /path/rancheros.iso (raw, read-only)
+    Attached to:      /machine/unattached/device[18]
+    Removable device: not locked, tray closed
+```
+
+**The word 'cdrom' appears in NO line.** The parser scanned for
+'cdrom'/'media=cdrom' lines — it matched nothing, fell back to `cd0`,
+and hot eject/replace hit a nonexistent device on every x86 VM.
+Worse, the capture fixtures encoded `ide1-cd0 (#block392): virtio
+cdrom media=cdrom tray=closed` — a fabricated shape no QEMU emits —
+so the test suite validated the parser against fiction while the
+feature was broken in production. The fix parses the device NAME
+(`cd<N>` / `<bus>-cd<N>` — QEMU's universal cd-device naming), the
+fixtures now carry the real captured shape, and a regression test
+drives the menu against the hardware-captured output.
+
+Lesson generalizing beyond this fix: **any parser of external-tool
+output whose only evidence is its own test fixtures is unverified
+until checked against the tool's real output** — the fixture and the
+parser share one author and one assumption.
