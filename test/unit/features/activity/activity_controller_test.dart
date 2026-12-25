@@ -232,6 +232,65 @@ void main() {
     });
   });
 
+  group('active-op persistence lineage', () {
+    test(
+      'persisted active ops carry id, retryOf and backendOperationId',
+      () async {
+        // Regression: the persistence used to rebuild the entry from
+        // scratch, dropping the backend operation id — reconcile()
+        // then had no registry path and every in-flight op stranded
+        // as interrupted across the restart, even ones the backend
+        // watched complete.
+        final prefs = FakePreferencesRepository();
+        final c = _container(prefs);
+        addTearDown(c.dispose);
+        final ctrl = c.read(activityProvider.notifier);
+        final op = ctrl.start(
+          OperationKind.start,
+          'vm1',
+          retryOf: 'original-op',
+        );
+        op.backendOperationId = 'backend-op-7';
+        // Any state transition persists the active set.
+        ctrl.update(op, const OperationState.running());
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+
+        final raw = prefs.store[prefActiveOperations]! as List<String>;
+        expect(raw, hasLength(1));
+        final decoded = jsonDecode(raw.single) as Map<String, dynamic>;
+        expect(decoded['id'], op.id);
+        expect(decoded['retryOf'], 'original-op');
+        expect(decoded['backendOperationId'], 'backend-op-7');
+      },
+    );
+
+    test('restored orphans keep their lineage fields', () async {
+      final now = DateTime.now().toUtc().toIso8601String();
+      final entryJson =
+          '{"id":"orphan-1","kind":"start","target":"vm1",'
+          '"startedAt":"$now","completedAt":"$now",'
+          '"status":"interrupted","message":"",'
+          '"retryOf":"chain-root","backendOperationId":"backend-op-9"}';
+      final prefs = FakePreferencesRepository()
+        ..store[prefActiveOperations] = [entryJson];
+      final backend = FakeVirtualizationBackend();
+      final c = _container(prefs, backend: backend);
+      addTearDown(c.dispose);
+      c.read(activityProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      final orphan = c
+          .read(activityProvider)
+          .history
+          .where((e) => e.status == OperationStatus.interrupted)
+          .firstOrNull;
+      expect(orphan, isNotNull);
+      expect(orphan!.id, 'orphan-1');
+      expect(orphan.retryOf, 'chain-root');
+      expect(orphan.backendOperationId, 'backend-op-9');
+    });
+  });
+
   group('reconcile', () {
     test(
       'interrupted start resolves to succeeded when VM is running',

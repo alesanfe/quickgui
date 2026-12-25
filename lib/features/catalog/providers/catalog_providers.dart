@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:quickgui/core/constants/preference_keys.dart';
@@ -37,10 +39,31 @@ class OsCatalogueController extends Notifier<CatalogueState> {
   @override
   CatalogueState build() {
     final seed = ref.watch(catalogueSeedProvider);
-    return CatalogueState(
-      future: seed,
-      loadedAt: seed == null ? null : DateTime.now(),
-    );
+    if (seed != null) {
+      // The startup load IS a catalogue load — the daily policy must
+      // measure the snapshot age from it, or the first in-session
+      // evaluation re-fetches data that arrived seconds ago. The
+      // timestamp only lands once the future completes: a failed
+      // load is not fresh data, and neither is a load still in
+      // flight (build runs synchronously, before a single byte).
+      seed.then((_) {
+        try {
+          // A refresh that started meanwhile owns the clock now.
+          if (!identical(state.future, seed)) return;
+          final now = DateTime.now();
+          state = CatalogueState(future: seed, loadedAt: now);
+          unawaited(
+            ref
+                .read(preferencesRepositoryProvider)
+                .set(prefCatalogLoadedAt, now.millisecondsSinceEpoch),
+          );
+        } catch (_) {
+          // The controller was disposed before the seed landed —
+          // nothing to record.
+        }
+      }, onError: (_) {});
+    }
+    return CatalogueState(future: seed);
   }
 
   /// Re-queries the backend now, regardless of policy. The future is

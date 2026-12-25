@@ -100,7 +100,7 @@ class MetricsSampler {
       for (final entry in activity.history.take(32)) {
         final code = entry.failureCode;
         if (code == null) continue;
-        if (DateTime.now().difference(entry.completedAt).inSeconds > 10) {
+        if (DateTime.now().difference(entry.completedAt) >= window) {
           continue;
         }
         final category = code.split('.').first;
@@ -123,7 +123,7 @@ class MetricsSampler {
         'active_ops=$activeNow '
         'ops_started=$_opsStarted '
         'ops_finished=$_opsFinished '
-        'events_per_s=${(_opsStarted / 10).toStringAsFixed(1)} '
+        'events_per_s=${(_opsStarted / window.inSeconds).toStringAsFixed(1)} '
         'frames=$framesDelta '
         'elements=${_elementCount()} '
         'backend_watches=${_ref.read(activityProvider.notifier).activeWatchCount} '

@@ -51,4 +51,24 @@ void main() {
     final b = _entry(target: 'fedora-41');
     expect(policy.pending([a, b, a]), hasLength(2));
   });
+
+  test(
+    'the bounded seen-set evicts oldest-first — never re-notifies live history',
+    () {
+      // Regression: the cap used to wipe the whole set at 200, so the
+      // next poll re-notified every terminal download in history in a
+      // single storm.
+      final policy = DownloadNotificationPolicy();
+      // Push 210 distinct operations through — past the cap.
+      for (var i = 0; i < 210; i++) {
+        final pending = policy.pending([_entry(id: 'op$i')]);
+        expect(pending, hasLength(1), reason: 'op$i first pass');
+      }
+      // Re-presenting the most recent 100 entries (the retention
+      // window the activity centre keeps) must yield nothing —
+      // every one of them is still within the eviction horizon.
+      final recent = [for (var i = 110; i < 210; i++) _entry(id: 'op$i')];
+      expect(policy.pending(recent), isEmpty);
+    },
+  );
 }

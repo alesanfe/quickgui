@@ -44,23 +44,57 @@ reassignVmPorts(
   final applied = <PortReassignment>[];
   final unresolved = <String>[];
 
-  Future<int?> findFor(String service, int oldPort) {
-    if (service == 'ssh') {
-      return backend.findFreeRegistryPort(
-        lo: sshPortRange.$1,
-        hi: sshPortRange.$2,
-      );
+  // Ports this machine already claims — conflicted or not — plus
+  // every port this run assigns. `findFreeRegistryPort` probes what
+  // is bound/reserved NOW: a port this run just reassigned is neither,
+  // so without the exclusion set two reassignments in the same pass
+  // can land on the same port and write a worse conf than the one
+  // they fixed. The conf's own healthy ports count too — reassigning
+  // a forward onto the machine's own ssh port is the same failure.
+  final taken = <int>{};
+  for (final key in ['ssh_port', 'spice_port']) {
+    final raw = store.read(confPath, key);
+    final port = raw == null ? null : int.tryParse(raw.trim());
+    if (port != null) taken.add(port);
+  }
+  final forwardsRaw0 = store.read(confPath, 'port_forwards');
+  if (forwardsRaw0 != null) {
+    final rules0 = forwardsRaw0.trim().startsWith('(')
+        ? parseVmArray(forwardsRaw0)
+        : forwardsRaw0
+              .split(RegExp(r'[\s,]+'))
+              .where((part) => part.trim().isNotEmpty)
+              .toList();
+    for (final rule in rules0) {
+      final parts = rule.trim().split(':');
+      final hostPort = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
+      if (hostPort != null) taken.add(hostPort);
     }
-    if (service == 'spice') {
-      return backend.findFreeRegistryPort(
-        lo: spicePortRange.$1,
-        hi: spicePortRange.$2,
-      );
+  }
+
+  Future<int?> findFor(String service, int oldPort) async {
+    var lo = switch (service) {
+      'ssh' => sshPortRange.$1,
+      'spice' => spicePortRange.$1,
+      // Forwarded ports have no canonical range — they are user-picked
+      // host ports. Scan a window above the taken one: close enough to
+      // stay memorable, wide enough to matter.
+      _ => oldPort + 1,
+    };
+    final hi = switch (service) {
+      'ssh' => sshPortRange.$2,
+      'spice' => spicePortRange.$2,
+      _ => oldPort + 100,
+    };
+    while (lo <= hi) {
+      final free = await backend.findFreeRegistryPort(lo: lo, hi: hi);
+      if (free == null) return null;
+      if (!taken.contains(free)) return free;
+      // `find` always returns the first free port — resume the scan
+      // above the excluded one instead of looping on it forever.
+      lo = free + 1;
     }
-    // Forwarded ports have no canonical range — they are user-picked
-    // host ports. Scan a window above the taken one: close enough to
-    // stay memorable, wide enough to matter.
-    return backend.findFreeRegistryPort(lo: oldPort + 1, hi: oldPort + 100);
+    return null;
   }
 
   // Single-port keys first — one conf write per key.
@@ -73,6 +107,7 @@ reassignVmPorts(
       continue;
     }
     store.write(confPath, key, '$free');
+    taken.add(free);
     applied.add(
       PortReassignment(key: key, oldPort: conflict.port, newPort: free),
     );
@@ -109,6 +144,7 @@ reassignVmPorts(
           continue;
         }
         rewritten.add('$free:${parts[1].trim()}');
+        taken.add(free);
         applied.add(
           PortReassignment(
             key: 'port_forwards',

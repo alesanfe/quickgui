@@ -725,9 +725,27 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   @override
   Future<PortRegistryState> listPortReservations() async => portRegistry;
 
+  /// When non-null, [findFreeRegistryPort] computes realistically: the
+  /// first port in [lo, hi] absent from this set — what the real probe
+  /// returns when these ports are bound or reserved. [nextFreePort]
+  /// is ignored in this mode.
+  Set<int>? occupiedPorts;
+
   @override
   Future<int?> findFreeRegistryPort({required int lo, required int hi}) async {
     findFreePortCalls.add((lo, hi));
-    return nextFreePort;
+    final occupied = occupiedPorts;
+    if (occupied != null) {
+      for (var candidate = lo; candidate <= hi; candidate++) {
+        if (!occupied.contains(candidate)) return candidate;
+      }
+      return null;
+    }
+    final fixed = nextFreePort;
+    // A fixed probe below the scanned floor is not a port the real
+    // tool would return for this range — report exhaustion instead of
+    // looping the caller on an impossible candidate.
+    if (fixed != null && (fixed < lo || fixed > hi)) return null;
+    return fixed;
   }
 }

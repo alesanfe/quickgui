@@ -73,9 +73,8 @@ void main() {
   });
 
   test('multiple conflicts across keys all resolve in one pass', () async {
-    // The backend returns the same probe result per call here — the
-    // queue shape of the interaction is what this test pins.
-    backend.nextFreePort = 22299;
+    // Realistic probe: the registry reports what is actually occupied.
+    backend.occupiedPorts = {22222, 5930};
     final result = await reassignVmPorts(store, backend, confPath, const [
       StartPortConflict(port: 22222, service: 'ssh'),
       StartPortConflict(port: 5930, service: 'spice'),
@@ -83,5 +82,59 @@ void main() {
     expect(result.applied, hasLength(2));
     expect(store.read(confPath, 'ssh_port'), isNot('22222'));
     expect(store.read(confPath, 'spice_port'), isNot('5930'));
+  });
+
+  test('two conflicting forwards never reassign onto the same port', () async {
+    // Regression: the probe reports what is bound NOW — a port this
+    // run just reassigned is invisible to it, so without exclusion
+    // both forwards landed on the same free port and the written conf
+    // was worse than the one being fixed.
+    File(confPath).writeAsStringSync(
+      'guest_os="linux"\nport_forwards=("8000:22" "8001:80")\n',
+    );
+    backend.occupiedPorts = {8000, 8001};
+    final result = await reassignVmPorts(store, backend, confPath, const [
+      StartPortConflict(port: 8000, service: 'forward'),
+      StartPortConflict(port: 8001, service: 'forward'),
+    ]);
+    expect(result.applied, hasLength(2));
+    final assigned = result.applied.map((r) => r.newPort).toList();
+    expect(assigned.toSet(), hasLength(2), reason: 'ports must differ');
+    final rewritten = store.read(confPath, 'port_forwards')!;
+    final hostPorts = RegExp(r'(\d+):\d+')
+        .allMatches(rewritten)
+        .map((m) => m.group(1))
+        .toList();
+    expect(hostPorts.toSet(), hasLength(2));
+  });
+
+  test('a forward never steals the machine own healthy ssh port', () async {
+    // The probe sees ssh 22220 as free because the VM is stopped —
+    // reassigning a conflicted forward onto it would create the very
+    // conflict the gate exists to prevent.
+    File(confPath).writeAsStringSync(
+      'guest_os="linux"\nssh_port="22220"\nport_forwards=("22219:80")\n',
+    );
+    backend.occupiedPorts = {22219};
+    final result = await reassignVmPorts(store, backend, confPath, const [
+      StartPortConflict(port: 22219, service: 'forward'),
+    ]);
+    expect(result.applied, hasLength(1));
+    expect(result.applied.single.newPort, isNot(22220));
+    expect(store.read(confPath, 'port_forwards'), isNot(contains('22220:')));
+  });
+
+  test('a conflicted ssh port is never re-picked for another key', () async {
+    // Socket-occupied but unreserved: the registry probe can return
+    // the very port that is conflicted — the taken set must exclude
+    // it from sibling reassignments too.
+    File(confPath).writeAsStringSync(
+      'guest_os="linux"\nssh_port="22220"\nport_forwards=("22220:80" "22222:22")\n',
+    );
+    backend.occupiedPorts = {22220};
+    final result = await reassignVmPorts(store, backend, confPath, const [
+      StartPortConflict(port: 22220, service: 'forward'),
+    ]);
+    expect(result.applied.single.newPort, isNot(22220));
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/core/result/result.dart';
 import 'package:quickgui/features/settings/application/load_settings.dart';
+import 'package:quickgui/features/settings/domain/ui_preferences.dart';
 import 'package:quickgui/features/settings/domain/settings_state.dart';
 import 'package:quickgui/features/settings/providers/settings_providers.dart';
 
@@ -140,6 +141,55 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(container.read(settingsProvider).locale, 'fr');
       expect(prefs.store[SettingsKeys.locale], 'fr');
+    });
+  });
+
+  group('resolveStartupView', () {
+    test('restore wins with a valid persisted route', () {
+      expect(
+        resolveStartupView(
+          configured: 'machines',
+          restoreEnabled: true,
+          lastRoute: 'activity',
+        ),
+        'activity',
+      );
+    });
+
+    test('no persisted route falls back to the configured view, not home', () {
+      // Regression: a fresh install (or a session that never
+      // navigated) used to land on the dashboard even when the user
+      // configured a different initial view.
+      expect(
+        resolveStartupView(
+          configured: 'machines',
+          restoreEnabled: true,
+          lastRoute: null,
+        ),
+        'machines',
+      );
+    });
+
+    test('corrupt persisted routes fall back to the configured view', () {
+      expect(
+        resolveStartupView(
+          configured: 'create',
+          restoreEnabled: true,
+          lastRoute: 'settings', // never a valid restore target
+        ),
+        'create',
+      );
+    });
+
+    test('restore disabled ignores the persisted route entirely', () {
+      expect(
+        resolveStartupView(
+          configured: 'home',
+          restoreEnabled: false,
+          lastRoute: 'activity',
+        ),
+        'home',
+      );
     });
   });
 }

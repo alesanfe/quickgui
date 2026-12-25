@@ -7,6 +7,7 @@ import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/downloads/providers/download_tasks_provider.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
@@ -251,6 +252,39 @@ void main() {
     });
   });
 
+  test(
+    'raising the concurrency cap dispatches queued downloads at once',
+    () async {
+      // Regression: the pump only re-entered on completions and new
+      // enqueues — a cap raised mid-session left the queue waiting for
+      // a finish that could be minutes away, with a slot sitting free.
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setMaxConcurrentDownloads(1);
+      final second = FakeProcess();
+      backend.downloadProcesses = [process, second];
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      container.read(downloadTasksProvider).start(os: 'debian', release: '12');
+      await drain();
+      // Cap 1: only the first dispatch happened.
+      expect(backend.downloadCalls, hasLength(1));
+
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setMaxConcurrentDownloads(2);
+      await drain();
+      // The freed slot dispatches the queued download without waiting
+      // for the first to finish.
+      expect(backend.downloadCalls, hasLength(2));
+
+      process.finish(0);
+      second.finish(0);
+      await drain();
+    },
+  );
+
   group('auto-retry (QGUI-P1-065)', () {
     test(
       'a retryable failure re-dispatches automatically within budget',
@@ -335,7 +369,135 @@ void main() {
       await drain();
       expect(backend.downloadCalls, hasLength(2));
     });
+
+    test('disabling auto-retry mid-flight stops pending timers', () async {
+      // Regression: the dispatch must re-read the policy at fire time —
+      // a user who turns the feature off while a backoff timer is
+      // pending means "stop retrying", and the timer must not inherit
+      // the scheduling-moment policy.
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryEnabled(true);
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryAttempts(2);
+      container.read(activityProvider.notifier).autoRetryDelay = const Duration(
+        milliseconds: 90,
+      );
+      final retryProc = FakeProcess();
+      backend.downloadProcesses = [process, retryProc];
+
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.emitErr('dial tcp: no such host\n');
+      process.finish(6);
+      await drain(1);
+
+      // The user regrets it before the backoff elapses.
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryEnabled(false);
+
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await drain();
+      expect(backend.downloadCalls, hasLength(1));
+    });
+
+    test('shrinking the attempts budget mid-flight stops the chain', () async {
+      // Regression: a tightened budget must apply to timers already
+      // scheduled — otherwise the setting lies about the ceiling.
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryEnabled(true);
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryAttempts(2);
+      container.read(activityProvider.notifier).autoRetryDelay = const Duration(
+        milliseconds: 40,
+      );
+      final second = FakeProcess();
+      final third = FakeProcess();
+      backend.downloadProcesses = [process, second, third];
+
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.emitErr('dial tcp: no such host\n');
+      process.finish(6);
+      await drain();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+
+      // The retry is in flight when the user cuts the budget to 1.
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryAttempts(1);
+      second.emitErr('dial tcp: no such host\n');
+      second.finish(6);
+      await drain();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+    });
   });
+
+  test(
+    'a manual retry inside the backoff window never forks the chain',
+    () async {
+      // Regression: the original failure's timer stayed armed while
+      // the manual retry ran — when the manual retry failed, the
+      // original timer still fired, forking the chain into two
+      // racing retry series that drained the budget twice.
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryEnabled(true);
+      await container
+          .read(uiPreferencesProvider.notifier)
+          .setAutoRetryAttempts(4);
+      container.read(activityProvider.notifier).autoRetryDelay = const Duration(
+        milliseconds: 120,
+      );
+      final manual = FakeProcess();
+      final continuation = FakeProcess();
+      backend.downloadProcesses = [process, manual, continuation];
+
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.emitErr('dial tcp: no such hostXXX1');
+      process.finish(6);
+      await drain(1);
+
+      // The user retries manually well inside the 120 ms backoff.
+      final failed = container
+          .read(activityProvider)
+          .history
+          .firstWhere((e) => e.kind == OperationKind.download);
+      container.read(downloadTasksProvider).retryDownload(failed);
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+
+      // The manual retry fails fast — long before the original
+      // timer fires. Its own failure schedules the next attempt.
+      manual.emitErr('dial tcp: no such hostXXX2');
+      manual.finish(6);
+      await drain();
+
+      // Past every backoff window: exactly ONE continuation may
+      // fire — the chain must progress linearly, never fork.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await drain();
+      expect(backend.downloadCalls, hasLength(3));
+
+      continuation.finish(6);
+      await drain();
+    },
+  );
 
   test('operation target carries the edition slug', () async {
     // Museum machines share one "vom-latest" release — the edition is

@@ -146,8 +146,27 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   /// LIFE-04: intercept window close while VMs run — offer
   /// "suspend to disk & quit" so no guest state is lost, plus the
   /// honest quit/cancel alternatives.
+  /// Reentrancy guard for the close flow. Close events can overlap —
+  /// a tray Quit arriving while the protection dialog is still open
+  /// requests another close, and without the guard each event stacks
+  /// its own dialog (or worse, one invocation hides to the tray while
+  /// the other is asking whether to suspend). The first invocation
+  /// owns the decision; later ones are dropped — the user can simply
+  /// close again once it resolves.
+  bool _closeInProgress = false;
+
   @override
   Future<void> onWindowClose() async {
+    if (_closeInProgress) return;
+    _closeInProgress = true;
+    try {
+      await _handleWindowClose();
+    } finally {
+      _closeInProgress = false;
+    }
+  }
+
+  Future<void> _handleWindowClose() async {
     // A tray Quit is a real quit even when close-to-tray is enabled —
     // consume the intent first so a cancelled protection dialog never
     // poisons later window closes.

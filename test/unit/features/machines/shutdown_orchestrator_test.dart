@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/application/shutdown_orchestrator.dart';
@@ -100,6 +101,37 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'a re-request reuses the pending operation — no orphaned running entry',
+    () async {
+      // Regression: a second shutdown request for the same VM used to
+      // overwrite the tracking operation, stranding the first one in
+      // perpetual 'running' (and as a phantom "interrupted" after the
+      // next restart). The guest action is idempotent — the tracker
+      // must be too.
+      final first = await orch.requestShutdown(
+        vmName: 'vm1',
+        confPath: '/pool/vm1.conf',
+      );
+      final second = await orch.requestShutdown(
+        vmName: 'vm1',
+        confPath: '/pool/vm1.conf',
+      );
+      expect(second!.$2.id, first!.$2.id);
+      // Exactly one stop operation exists in the activity centre.
+      final stops = container
+          .read(activityProvider)
+          .active
+          .where((o) => o.kind == OperationKind.stop)
+          .toList();
+      expect(stops, hasLength(1));
+      // …and completing the tracker finishes that single operation.
+      backend.inventoryResult = const VmInventory({});
+      await until(() => pending().isEmpty, what: 'tracker completion');
+      expect(stops.single.state.isTerminal, isTrue);
+    },
+  );
 
   test('a VM leaving the inventory completes the tracker and the op', () async {
     final result = await orch.requestShutdown(

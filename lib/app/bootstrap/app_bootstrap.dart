@@ -130,10 +130,11 @@ Future<void> bootstrap() async {
     );
   }
 
-  var initialView = normalizeInitialView(await prefs.get(prefInitialView));
-  if ((await prefs.getAs<bool>(prefRestoreSession)) ?? false) {
-    initialView = normalizeInitialView(await prefs.get(prefLastRoute));
-  }
+  final initialView = resolveStartupView(
+    configured: await prefs.get(prefInitialView),
+    restoreEnabled: (await prefs.getAs<bool>(prefRestoreSession)) ?? false,
+    lastRoute: await prefs.get(prefLastRoute),
+  );
   runApp(
     ProviderScope(
       overrides: [

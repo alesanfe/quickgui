@@ -123,14 +123,25 @@ class ShutdownOrchestrator extends Notifier<Map<String, PendingShutdown>> {
     final stem = confPath.endsWith('.conf')
         ? confPath.substring(0, confPath.length - '.conf'.length)
         : confPath;
-    late AppOperation op;
-    op = ref
-        .read(activityProvider.notifier)
-        .start(OperationKind.stop, vmName, opTarget: stem);
-    _ops[vmName] = op;
-    ref
-        .read(activityProvider.notifier)
-        .update(op, const OperationState.running());
+    // A re-request while a shutdown is already pending re-uses the
+    // existing tracking operation: the guest action is the same one
+    // (re-signalling ACPI/qga is harmless), the countdown restarts,
+    // and the activity centre never grows a second entry whose
+    // predecessor would orphan in 'running' forever — the overwrite
+    // here is what used to leak it.
+    final existing = _ops[vmName];
+    late final AppOperation op;
+    if (existing != null && !existing.state.isTerminal) {
+      op = existing;
+    } else {
+      op = ref
+          .read(activityProvider.notifier)
+          .start(OperationKind.stop, vmName, opTarget: stem);
+      _ops[vmName] = op;
+      ref
+          .read(activityProvider.notifier)
+          .update(op, const OperationState.running());
+    }
     _repaint();
     _timers[vmName] = Timer.periodic(pollInterval, (_) => tick(vmName));
     return (method, op);

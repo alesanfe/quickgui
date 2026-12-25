@@ -76,6 +76,16 @@ class DownloadTasks {
     ref
         .read(activityProvider.notifier)
         .registerRetryDispatcher(OperationKind.download, retryDownload);
+    // A changed concurrency cap must re-pump: entries queued under a
+    // tighter cap otherwise wait for a running download to finish even
+    // though the user just made a slot available — the completion
+    // callback is otherwise the only re-entry into the pump.
+    ref.listen(uiPreferencesProvider, (before, after) {
+      if (_downloadQueue.isEmpty) return;
+      if (before?.maxConcurrentDownloads != after.maxConcurrentDownloads) {
+        _pumpDownloadQueue();
+      }
+    });
   }
   final Ref ref;
 

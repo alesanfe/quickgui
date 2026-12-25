@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
+import 'package:quickgui/features/catalog/application/load_catalog.dart';
+import 'package:quickgui/features/catalog/domain/operating_system.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 
@@ -88,6 +90,61 @@ void main() {
         .read(osCatalogueControllerProvider.notifier)
         .refreshIfPolicyDue();
     expect(backend.catalogCalls, 0);
+  });
+
+  test(
+    'a successful startup seed timestamps the snapshot for the policy',
+    () async {
+      // Regression: the bootstrap load is the freshest data most
+      // sessions ever have — if it never lands in prefCatalogLoadedAt,
+      // the first daily evaluation re-fetches data seconds old.
+      prefs.store[prefCatalogRefreshPolicy] = 'daily';
+      prefs.store[prefCatalogLoadedAt] = 0; // ancient — stale on paper
+      final seed = loadOperatingSystems(backend);
+      final container = ProviderContainer(
+        overrides: [
+          backendProvider.overrideWithValue(backend),
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+          catalogueSeedProvider.overrideWithValue(seed),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Reading the controller attaches the seed-completion listener.
+      container.read(osCatalogueControllerProvider);
+      await seed;
+      // The completion handler runs on the event loop — drain it.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final stamped = prefs.store[prefCatalogLoadedAt]! as int;
+      expect(DateTime.now().millisecondsSinceEpoch - stamped, lessThan(60000));
+      // …and the policy now sees fresh data — no redundant refresh.
+      backend.catalogCalls = 0;
+      await container
+          .read(osCatalogueControllerProvider.notifier)
+          .refreshIfPolicyDue();
+      expect(backend.catalogCalls, 0);
+    },
+  );
+
+  test('a failed startup seed never masquerades as fresh data', () async {
+    prefs.store[prefCatalogRefreshPolicy] = 'daily';
+    prefs.store[prefCatalogLoadedAt] = 0;
+    final seed = Future<List<OperatingSystem>>.error(
+      StateError('backend down'),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        backendProvider.overrideWithValue(backend),
+        preferencesRepositoryProvider.overrideWithValue(prefs),
+        catalogueSeedProvider.overrideWithValue(seed),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(osCatalogueControllerProvider);
+    await seed.then((_) {}, onError: (_) {});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // No timestamp — the next evaluation must treat the catalogue as
+    // stale and refresh.
+    expect(prefs.store[prefCatalogLoadedAt], 0);
   });
 
   test('explicit refresh reloads and exposes the data', () async {

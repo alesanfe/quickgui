@@ -123,8 +123,14 @@ class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
       // the CURRENT list at write time — setSchedules may replace or
       // delete this VM's schedules while guestExec is in flight, and
       // writing the pre-await snapshot would silently revert it.
-      final firedAt = <String, DateTime>{};
-      for (final s in e.value) {
+      // Keyed by index AND command: two schedules may share one
+      // command line at different intervals (keying by the string
+      // stamped the unfired twin), and a mid-flight edit may replace
+      // the list (keying by index alone would stamp whatever now
+      // sits at that position). Both must align for the stamp.
+      final firedAt = <(int, String), DateTime>{};
+      for (var i = 0; i < e.value.length; i++) {
+        final s = e.value[i];
         final due =
             s.enabled &&
             (s.lastRun == null ||
@@ -142,7 +148,7 @@ class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
                 shell: true,
               );
         } catch (_) {}
-        firedAt[s.command] = clock.now();
+        firedAt[(i, s.command)] = clock.now();
         dirty = true;
       }
       if (firedAt.isNotEmpty) {
@@ -153,16 +159,16 @@ class GuestScheduler extends Notifier<Map<String, List<GuestSchedule>>> {
         state = {
           ...state,
           e.key: [
-            for (final s in current)
-              if (firedAt.containsKey(s.command))
+            for (var i = 0; i < current.length; i++)
+              if (firedAt.containsKey((i, current[i].command)))
                 GuestSchedule(
-                  command: s.command,
-                  intervalMin: s.intervalMin,
-                  enabled: s.enabled,
-                  lastRun: firedAt[s.command],
+                  command: current[i].command,
+                  intervalMin: current[i].intervalMin,
+                  enabled: current[i].enabled,
+                  lastRun: firedAt[(i, current[i].command)],
                 )
               else
-                s,
+                current[i],
           ],
         };
       }

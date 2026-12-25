@@ -17,7 +17,17 @@ class DownloadNotificationPolicy {
       if (_notifiedOps.add(key)) pending.add(entry);
     }
     if (_notifiedOps.length > 200) {
-      _notifiedOps.clear();
+      // Evict oldest-first (the set is insertion-ordered) down to a
+      // horizon that still covers the whole history — wiping the set
+      // used to re-notify every terminal download in one storm on the
+      // next poll. The activity retention cap (default 100 entries)
+      // stays below the horizon, so no live-history entry can ever
+      // fall out of the seen-set.
+      final excess = _notifiedOps.length - 150;
+      final kept = _notifiedOps.skip(excess).toList();
+      _notifiedOps
+        ..clear()
+        ..addAll(kept);
     }
     return pending;
   }

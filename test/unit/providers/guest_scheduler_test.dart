@@ -114,4 +114,42 @@ void main() {
       expect(schedules.map((s) => s.command), ['uptime']);
     },
   );
+
+  test(
+    'duplicate commands at different intervals stamp only the fired one',
+    () async {
+      // Regression: firedAt was keyed by command string — the twin
+      // that never executed inherited the stamp and its interval
+      // silently restarted.
+      final backend = FakeVirtualizationBackend();
+      final prefs = FakePreferencesRepository();
+      final c = ProviderContainer(
+        overrides: [
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+          backendProvider.overrideWithValue(backend),
+        ],
+      );
+      addTearDown(c.dispose);
+      final notifier = c.read(guestSchedulerProvider.notifier);
+      // The twin ran an hour ago — inside its 1440-minute interval,
+      // so it is not due. Its stamp must survive the tick unchanged.
+      final twinStamp = DateTime.now().subtract(const Duration(hours: 1));
+      await notifier.setSchedules('vm1', [
+        const GuestSchedule(command: 'backup.sh', intervalMin: 60),
+        GuestSchedule(
+          command: 'backup.sh',
+          intervalMin: 1440,
+          lastRun: twinStamp,
+        ),
+      ]);
+      await notifier.tick(const {'vm1': '/pool/vm1.conf'});
+      final schedules = c.read(guestSchedulerProvider)['vm1']!;
+      expect(schedules[0].lastRun, isNotNull, reason: 'the fired one stamps');
+      expect(
+        schedules[1].lastRun,
+        twinStamp,
+        reason: 'the twin that never fired keeps its original stamp',
+      );
+    },
+  );
 }

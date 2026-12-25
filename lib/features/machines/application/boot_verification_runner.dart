@@ -188,6 +188,7 @@ class BootVerificationRunner {
     BootFailureKind? failureKind;
     String? failureDetail;
     SerialChannel? serial;
+    StreamSubscription<List<int>>? serialSub;
 
     Future<void> restoreConf() async {
       if (confRestoreKey == null) return;
@@ -267,7 +268,7 @@ class BootVerificationRunner {
       // Attach to the serial socket with a connect deadline — QEMU
       // creates it during early startup.
       serial = await _attachSerial(vmDir, vmName, session);
-      final serialSub = serial?.bytes.listen((chunk) {
+      serialSub = serial?.bytes.listen((chunk) {
         final text = const Utf8Decoder(allowMalformed: true).convert(chunk);
         evidenceLog?.write(text);
         session.tracker.ingestSerial(text, session.elapsedMs);
@@ -349,13 +350,21 @@ class BootVerificationRunner {
               : 'boot stalled at ${furthest.name}';
         }
       }
-      await serialSub?.cancel();
     } catch (error) {
       failureKind ??= BootFailureKind.host;
       failureDetail ??= '$error';
     } finally {
       session.tracker.endOfCapture(session.elapsedMs);
       await restoreConf();
+      // The subscription must stop feeding the evidence log before
+      // the sink closes — a late chunk written to a closed IOSink
+      // throws inside the listener and surfaces as an unhandled
+      // async error, corrupting the very diagnostics this runner
+      // exists to produce. The in-try path used to cancel first, but
+      // a throw mid-loop skipped that cancel entirely.
+      try {
+        await serialSub?.cancel();
+      } catch (_) {}
       final verdict = BootVerdict(
         furthest: session.tracker.furthest,
         hits: session.tracker.hits,

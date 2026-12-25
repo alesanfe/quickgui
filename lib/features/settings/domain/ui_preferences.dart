@@ -210,6 +210,23 @@ const initialViewChoices = ['home', 'machines', 'create', 'activity'];
 String normalizeInitialView(Object? raw) =>
     raw is String && initialViewChoices.contains(raw) ? raw : 'home';
 
+/// Startup-view resolution: restore-session wins only when a valid
+/// route was actually persisted — a fresh install, a wiped store or a
+/// session that never navigated must fall back to the configured
+/// initial view, not silently to the dashboard.
+String resolveStartupView({
+  required Object? configured,
+  required bool restoreEnabled,
+  required Object? lastRoute,
+}) {
+  if (restoreEnabled &&
+      lastRoute is String &&
+      initialViewChoices.contains(lastRoute)) {
+    return lastRoute;
+  }
+  return normalizeInitialView(configured);
+}
+
 /// Validated density — anything unknown is comfortable, the
 /// least-surprise default.
 String normalizeDensity(Object? raw) =>

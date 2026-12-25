@@ -147,12 +147,18 @@ class ActivityController extends Notifier<ActivityState> {
       for (final raw in orphanedRaw)
         if (_decode(raw) case final e?)
           OperationHistoryEntry(
+            // Lineage survives the restart too — a retry interrupted
+            // mid-flight must keep its place in the chain, or the
+            // attempts budget loses count and the notification dedupe
+            // key changes shape.
+            id: e.id,
             kind: e.kind,
             target: e.target,
             startedAt: e.startedAt,
             completedAt: e.completedAt,
             status: OperationStatus.interrupted,
             message: e.message,
+            retryOf: e.retryOf,
             backendOperationId: e.backendOperationId,
           ),
     ];
@@ -692,6 +698,13 @@ class ActivityController extends Notifier<ActivityState> {
       final prefs = ref.read(uiPreferencesProvider);
       if (!prefs.autoRetryEnabled) return;
       if (attemptNumber(entry) >= prefs.autoRetryAttempts) return;
+      // A child in the history means the chain already continued —
+      // the user retried manually inside the backoff window, or an
+      // earlier timer fired. The child's own failure (if any) carries
+      // the next attempt; firing here too would fork the chain into
+      // two racing retry series that drain the budget twice and
+      // repeat operations redundantly.
+      if (state.history.any((e) => e.retryOf == entry.id)) return;
       if (retryInFlight(entry)) return;
       // Linear backoff — attempt 1 retries after 5 s, attempt 2 after
       // 10 s. The timer revalidates everything on firing: the user may
@@ -724,6 +737,20 @@ class ActivityController extends Notifier<ActivityState> {
       // and manual retry all move it out of requiresAction, and all of
       // them mean "stop retrying automatically".
       if (entry.lifecycle != OperationLifecycle.requiresAction) return;
+      // The policy is re-read at fire time, not inherited from the
+      // scheduling moment: turning the feature off — or shrinking the
+      // attempts budget below this chain's depth — must stop pending
+      // timers too, or the setting lies to the user.
+      final prefs = ref.read(uiPreferencesProvider);
+      if (!prefs.autoRetryEnabled) return;
+      if (attemptNumber(entry) >= prefs.autoRetryAttempts) return;
+      // A child in the history means the chain already continued —
+      // the user retried manually inside the backoff window, or an
+      // earlier timer fired. The child's own failure (if any) carries
+      // the next attempt; firing here too would fork the chain into
+      // two racing retry series that drain the budget twice and
+      // repeat operations redundantly.
+      if (state.history.any((e) => e.retryOf == entry.id)) return;
       if (retryInFlight(entry)) return;
       final dispatcher = _retryDispatchers[entry.kind];
       if (dispatcher != null) {

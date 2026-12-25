@@ -57,11 +57,19 @@ extension on ActivityController {
       for (final o in state.active)
         jsonEncode(
           OperationHistoryEntry(
+            // The lineage and the backend operation id must survive
+            // the restart: reconcile() resolves orphans through the
+            // backend's async-operation registry, and dropping the id
+            // here used to strand every in-flight op as 'interrupted'
+            // even when the backend knew it completed minutes later.
+            id: o.id,
             kind: o.kind,
             target: o.target,
             startedAt: o.startedAt,
             completedAt: now,
             status: OperationStatus.interrupted,
+            retryOf: o.retryOf,
+            backendOperationId: o.backendOperationId,
           ).toJson(),
         ),
     ]);
