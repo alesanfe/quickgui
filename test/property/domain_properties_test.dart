@@ -87,6 +87,13 @@ void main() {
       ('unsupported URL scheme: gopher\n', 'DOWNLOAD_UNSUPPORTED_URL', false),
       ('dial tcp: connection refused\n', 'DOWNLOAD_NETWORK', true),
       ('get: <os> [release]\n', 'DOWNLOAD_USAGE', false),
+      // Captured verbatim from the quickget binary — permanent by
+      // definition, must not burn retry budget on catalogue skew.
+      (
+        'ERROR! nonsense-os is not a supported OS.\n',
+        'DOWNLOAD_UNSUPPORTED_OS',
+        false,
+      ),
     ]) {
       test('corpus: ${code.substring(9)}', () {
         final f = classifyDownloadFailure(exitCode: 1, output: output);

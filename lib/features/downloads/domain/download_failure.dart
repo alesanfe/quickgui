@@ -41,6 +41,7 @@ final _urlRe = RegExp('url resolution failed');
 final _spaceRe = RegExp('no space left on device|ENOSPC', caseSensitive: false);
 final _permRe = RegExp('permission denied', caseSensitive: false);
 final _schemeRe = RegExp('unsupported URL scheme', caseSensitive: false);
+final _unsupportedOsRe = RegExp('is not a supported os', caseSensitive: false);
 final _usageRe = RegExp('get: <os>|unsupported argument|required');
 final _networkRe = RegExp(
   'dial tcp|connection refused|connection reset|TLS handshake|'
@@ -106,6 +107,15 @@ DownloadFailure classifyDownloadFailure({
       code: 'DOWNLOAD_PERMISSION',
       retryable: false,
       summary: 'Permission denied while writing the download.',
+    );
+  }
+  if (_unsupportedOsRe.hasMatch(out)) {
+    // `quickget nonsense-os` — permanent by definition: the catalogue
+    // entry (or its corruption) will not fix itself on a retry.
+    return const DownloadFailure(
+      code: 'DOWNLOAD_UNSUPPORTED_OS',
+      retryable: false,
+      summary: 'quickget does not support this operating system.',
     );
   }
   if (_schemeRe.hasMatch(out)) {
