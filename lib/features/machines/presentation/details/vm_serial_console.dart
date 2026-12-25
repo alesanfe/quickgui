@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -30,10 +31,23 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
   final _scroll = ScrollController();
   Socket? _socket;
   StreamSubscription<List<int>>? _sub;
-  IOSink? _log;
+  // RandomAccessFile, not IOSink: every write is synchronous, so the
+  // trim needs no await — a future chain here never drains inside the
+  // FakeAsync zone of widget tests, and in production it made the trim
+  // depend on unawaited flush ordering.
+  RandomAccessFile? _log;
   String? _error;
   bool _connected = false;
   bool _follow = true;
+
+  /// On-disk cap for serial.log: the in-memory scrollback is bounded
+  /// but the persisted file would otherwise grow forever — invisible
+  /// from the UI, which only ever renders the tail. Four scrollbacks
+  /// keep a few sessions of history without unbounded growth.
+  static const _logCap = 4 * 512 * 1024;
+  int _logBytes = 0;
+  bool _trimInFlight = false;
+  final List<List<int>> _pendingLogWrites = [];
 
   @override
   void initState() {
@@ -47,7 +61,13 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
     final logFile = File(serialLogPath(widget.vmDir));
     try {
       if (logFile.existsSync()) {
-        final len = logFile.lengthSync();
+        var len = logFile.lengthSync();
+        if (len > _logCap) {
+          // Trim-on-open bounds the steady state even when every
+          // session under-fills the cap: rewrite to the tail before
+          // anyone appends again.
+          len = _rewriteLogToTail(logFile, len);
+        }
         final start = len > _back.maxBytes ? len - _back.maxBytes : 0;
         final raf = logFile.openSync();
         try {
@@ -56,8 +76,9 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
         } finally {
           raf.closeSync();
         }
+        _logBytes = len;
       }
-      _log = logFile.openWrite(mode: FileMode.append);
+      _log = logFile.openSync(mode: FileMode.append);
     } catch (_) {
       /* log is best-effort */
     }
@@ -109,7 +130,24 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
 
   void _ingest(String chunk) {
     _back.append(chunk);
-    _log?.write(chunk);
+    final bytes = utf8.encode(chunk);
+    if (_trimInFlight) {
+      // Chunks arriving mid-trim must not interleave with the rewrite
+      // — buffered in memory and flushed right after the reopen. With
+      // synchronous writes the trim cannot actually interleave, but
+      // the guard costs nothing against future refactors.
+      _pendingLogWrites.add(bytes);
+    } else {
+      try {
+        _log?.writeFromSync(bytes);
+      } catch (_) {
+        // A failing log must not take the console down — degrade to
+        // in-memory scrollback only.
+        _log = null;
+      }
+      _logBytes += bytes.length;
+      if (_logBytes > _logCap && _log != null) _trimLog();
+    }
     if (mounted) {
       setState(() {});
       if (_follow) {
@@ -119,6 +157,52 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
           }
         });
       }
+    }
+  }
+
+  /// Rewrites [logFile] keeping only its newest bytes (aligned to a
+  /// line boundary) and returns the new length. Sync IO like the rest
+  /// of the log path — drains under FakeAsync in widget tests.
+  int _rewriteLogToTail(File logFile, int len) {
+    final keep = _logCap * 3 ~/ 4;
+    final raf = logFile.openSync();
+    final List<int> tail;
+    try {
+      raf.setPositionSync(len - keep);
+      var bytes = raf.readSync(keep);
+      final nl = bytes.indexOf(0x0a);
+      if (nl >= 0 && nl < bytes.length - 1) bytes = bytes.sublist(nl + 1);
+      tail = bytes;
+    } finally {
+      raf.closeSync();
+    }
+    logFile.writeAsBytesSync(tail, flush: true);
+    return tail.length;
+  }
+
+  /// Mid-session trim: the cap accounting is in-memory, so a console
+  /// open for months cannot grow the file past it either. Everything
+  /// is synchronous — no future chain means the trim is deterministic
+  /// under FakeAsync and cannot depend on flush ordering in production.
+  void _trimLog() {
+    if (_trimInFlight) return;
+    _trimInFlight = true;
+    try {
+      _log?.closeSync();
+      final logFile = File(serialLogPath(widget.vmDir));
+      final len = logFile.existsSync() ? logFile.lengthSync() : 0;
+      var newLen = len > _logCap ? _rewriteLogToTail(logFile, len) : len;
+      _log = logFile.openSync(mode: FileMode.append);
+      for (final pending in _pendingLogWrites) {
+        _log!.writeFromSync(pending);
+        newLen += pending.length;
+      }
+      _logBytes = newLen;
+    } catch (_) {
+      /* log is best-effort */
+    } finally {
+      _pendingLogWrites.clear();
+      _trimInFlight = false;
     }
   }
 
@@ -138,7 +222,9 @@ class _VmSerialConsoleState extends State<VmSerialConsole> {
     // destroy() cannot rethrow a stored socket error the way
     // close() does.
     _socket?.destroy();
-    unawaited((_log?.close() ?? Future.value()).catchError((_) {}));
+    try {
+      _log?.closeSync();
+    } catch (_) {}
     _search.dispose();
     _input.dispose();
     _scroll.dispose();

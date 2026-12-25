@@ -63,16 +63,16 @@ class VideoEncoder {
       ]);
       if (r.exitCode != 0) return null;
       final file = File(out);
-      final bytes = file.existsSync() ? await file.readAsBytes() : null;
-      await dir.delete(recursive: true);
-      return bytes;
+      return file.existsSync() ? await file.readAsBytes() : null;
     } catch (_) {
-      // The try-block may already have deleted the dir — a second
-      // delete throwing must not escape the "null on failure" contract.
+      return null;
+    } finally {
+      // The PNG sequence is hundreds of MB per recording — every exit
+      // path (ffmpeg failure included) must reap the temp dir, or a
+      // host whose ffmpeg lacks the codec leaks it on every attempt.
       try {
         await dir.delete(recursive: true);
       } catch (_) {}
-      return null;
     }
   }
 }

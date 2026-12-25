@@ -56,4 +56,34 @@ void main() {
     );
     expect(await enc.encode(frames(2), format: 'mp4'), isNull);
   });
+
+  int stagingDirCount() => Directory.systemTemp
+      .listSync()
+      .whereType<Directory>()
+      .where((d) => d.path.contains('quickgui-rec-'))
+      .length;
+
+  test('a failing ffmpeg reaps the PNG staging dir', () async {
+    final before = stagingDirCount();
+    final enc = VideoEncoder(
+      runner: (e, a, {workingDirectory}) async =>
+          ProcessResult(0, 1, '', 'boom'),
+    );
+    expect(await enc.encode(frames(4), format: 'mp4'), isNull);
+    // The early return used to skip the delete — hundreds of MB of
+    // frames orphaned per failed encode, invisible from the UI.
+    expect(stagingDirCount(), before);
+  });
+
+  test('a successful encode reaps the PNG staging dir too', () async {
+    final before = stagingDirCount();
+    final enc = VideoEncoder(
+      runner: (e, a, {workingDirectory}) async {
+        File(a.last).writeAsBytesSync([1]);
+        return ProcessResult(0, 0, '', '');
+      },
+    );
+    expect(await enc.encode(frames(2), format: 'mp4'), isNotNull);
+    expect(stagingDirCount(), before);
+  });
 }
