@@ -8277,3 +8277,6 @@ msgstr ""
 
 msgid "TCG"
 msgstr ""
+
+msgid "Page the app opens on — switches now and at launch"
+msgstr ""

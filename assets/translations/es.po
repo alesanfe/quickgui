@@ -8286,3 +8286,6 @@ msgstr "Se escribe en las máquinas recién creadas — anular la elección por 
 
 msgid "TCG"
 msgstr "TCG"
+
+msgid "Page the app opens on — switches now and at launch"
+msgstr "Página que abre la app — cambia ahora y al arrancar"

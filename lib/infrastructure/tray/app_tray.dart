@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 class AppTray with TrayListener {
   AppTray({
     this.onRefresh,
+    this.onQuit,
     this.showLabel = 'Show QuickGUI',
     this.refreshLabel = 'Refresh',
     this.quitLabel = 'Quit',
@@ -18,6 +19,13 @@ class AppTray with TrayListener {
 
   /// Invoked when the user picks "Refresh" — refreshes VM state.
   final VoidCallback? onRefresh;
+
+  /// Invoked when the user picks "Quit". The shell wires this to the
+  /// full quit path — running-machines protection included — because
+  /// a bare `windowManager.destroy()` bypasses `onWindowClose` and
+  /// would quit with zero chance to suspend guests. Null only in
+  /// tests/embedded uses that own their quit path.
+  final Future<void> Function()? onQuit;
 
   /// Localized menu labels — the tray has no BuildContext of its own.
   final String showLabel;
@@ -68,7 +76,12 @@ class AppTray with TrayListener {
       case 'refresh':
         onRefresh?.call();
       case 'quit':
-        await windowManager.destroy();
+        final quit = onQuit;
+        if (quit != null) {
+          await quit();
+        } else {
+          await windowManager.destroy();
+        }
     }
   }
 

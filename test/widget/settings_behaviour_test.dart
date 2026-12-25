@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:quickgui/features/diagnostics/providers/diagnostics_providers.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/settings/presentation/settings_page.dart';
@@ -96,5 +98,66 @@ void main() {
       tester.element(find.byType(SettingsPage)),
     );
     expect(container.read(uiPreferencesProvider).initialView, 'machines');
+  });
+
+  testWidgets('initial-view change navigates immediately — the choice '
+      'applies now, not just at the next launch', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/settings',
+      routes: [
+        GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
+        GoRoute(
+          path: '/machines',
+          builder: (_, _) => const Scaffold(body: Text('MACHINES_SENTINEL')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backendProvider.overrideWithValue(
+            FakeVirtualizationBackend()..available = true,
+          ),
+          hostProbeProvider.overrideWithValue(FakeHostProbe()),
+          backendPreflightProbeProvider.overrideWithValue(
+            FakeBackendPreflightProbe(),
+          ),
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+        ],
+        child: MaterialApp.router(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('en'),
+          supportedLocales: const [Locale('en'), Locale('es')],
+          localizationsDelegates: const [
+            TestLocalizationsDelegate(),
+            ...GlobalMaterialLocalizations.delegates,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await scrollTo(tester, 'Initial view');
+    final tile = find.ancestor(
+      of: find.text('Initial view'),
+      matching: find.byType(ListTile),
+    );
+    final dropdown = find.descendant(
+      of: tile,
+      matching: find.byType(DropdownButton<String>),
+    );
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Machines').last);
+    await tester.pumpAndSettle();
+
+    expect(prefs.store['initialView'], 'machines');
+    // The shell navigated: the settings page is gone and the machines
+    // sentinel renders — the launch view is live immediately.
+    expect(find.text('MACHINES_SENTINEL'), findsOneWidget);
+    expect(router.routeInformationProvider.value.uri.path, '/machines');
   });
 }

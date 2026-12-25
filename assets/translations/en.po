@@ -8273,3 +8273,6 @@ msgstr "Written into newly created machines — overriding the per-OS choice can
 
 msgid "TCG"
 msgstr "TCG"
+
+msgid "Page the app opens on — switches now and at launch"
+msgstr "Page the app opens on — switches now and at launch"

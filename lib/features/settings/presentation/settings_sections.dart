@@ -939,7 +939,7 @@ extension on _SettingsPageState {
           ListTile(
             title: Text(context.t('Initial view')),
             subtitle: Text(
-              context.t('Page the app opens on — applies to the next launch'),
+              context.t('Page the app opens on — switches now and at launch'),
             ),
             trailing: DropdownButton<String>(
               value: prefs.initialView,
@@ -955,6 +955,12 @@ extension on _SettingsPageState {
               onChanged: (v) {
                 if (v == null) return;
                 prefsCtl.setInitialView(v);
+                // The choice applies immediately, not just at the next
+                // launch: the shell navigates to the picked view, which
+                // doubles as a preview of what every launch will open.
+                // Standalone presentations of this page (no shell
+                // router above) simply keep the persisted preference.
+                GoRouter.maybeOf(context)?.go('/$v');
               },
             ),
           ),

@@ -148,13 +148,19 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   /// honest quit/cancel alternatives.
   @override
   Future<void> onWindowClose() async {
+    // A tray Quit is a real quit even when close-to-tray is enabled —
+    // consume the intent first so a cancelled protection dialog never
+    // poisons later window closes.
+    final forceQuit = _forceQuit;
+    _forceQuit = false;
     // QGUI-P1-064 close behaviour: hide to the tray instead of
-    // quitting. The tray menu's Quit stays the real exit, and the
-    // running-machines dialog never applies — nothing is quitting.
-    // Without a working tray the preference degrades to the normal
-    // close rather than stranding the app invisible.
-    final closeToTray =
-        ref.read(uiPreferencesProvider).closeToTray && _trayReady;
+    // quitting. Without a working tray the preference degrades to the
+    // normal close rather than stranding the app invisible.
+    final closeToTray = shouldHideToTray(
+      preference: ref.read(uiPreferencesProvider).closeToTray,
+      trayReady: _trayReady,
+      forceQuit: forceQuit,
+    );
     if (closeToTray) {
       try {
         await windowManager.hide();
@@ -229,6 +235,39 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
       }
     }
     await windowManager.destroy();
+  }
+
+  /// Set when the tray's Quit entry requests a real exit — the next
+  /// window close must run the full protection flow instead of hiding
+  /// to the tray it came from.
+  bool _forceQuit = false;
+
+  /// Tray Quit means "quit the app", full stop — never a hide. With
+  /// machines running the protection dialog needs a visible window, so
+  /// it is shown and focused before the close request; with nothing
+  /// running the destroy is direct and the window never flashes.
+  Future<void> _requestQuitFromTray() async {
+    _forceQuit = true;
+    try {
+      final running = await _runningVms();
+      if (running.isEmpty) {
+        await windowManager.destroy();
+        return;
+      }
+      try {
+        await windowManager.show();
+        await windowManager.focus();
+      } catch (_) {
+        // A window that cannot be shown still deserves the close
+        // attempt — the alternative is trapping the user in a quit
+        // they asked for.
+      }
+      await windowManager.close();
+    } catch (_) {
+      // A failed quit request must not wedge the flag: clear it so a
+      // later window close behaves normally.
+      _forceQuit = false;
+    }
   }
 
   /// Conf paths of VMs with a live pidfile under any library pool
@@ -390,6 +429,7 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
         ref.invalidate(vmLibraryProvider);
         ref.invalidate(backendInventoryProvider);
       },
+      onQuit: _requestQuitFromTray,
       showLabel: context.t('Show QuickGUI'),
       refreshLabel: context.t('Refresh'),
       quitLabel: context.t('Quit'),
@@ -526,6 +566,17 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
 /// Scans each pool dir for `<name>/<name>.pid` files whose pid is
 /// alive and returns the matching `<pool>/<name>.conf` paths. A dir
 /// without a sibling `.conf` is not a VM entry and is skipped.
+/// Quit-path decision shared by the window close handler and
+/// unit-tested directly: hide to the tray only when the user asked
+/// for it AND the tray exists AND this close is not a tray-initiated
+/// real quit. The force-quit case matters because a bare destroy
+/// would bypass the running-machines protection dialog entirely.
+bool shouldHideToTray({
+  required bool preference,
+  required bool trayReady,
+  required bool forceQuit,
+}) => preference && trayReady && !forceQuit;
+
 Future<List<String>> runningVmConfs(
   Iterable<String> poolDirs,
   HostProbe probe,
