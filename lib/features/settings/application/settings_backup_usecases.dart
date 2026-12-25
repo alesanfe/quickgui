@@ -98,7 +98,15 @@ Future<File> writeAutomaticSettingsBackup(
   // Sync IO, same as the library scanner: backups are KB-scale, and
   // real async file IO never drains inside the fake-async test zone —
   // an async write here would hang every widget test that restores.
-  file.writeAsStringSync(json, flush: true);
+  // tmp+rename — a crash mid-write must produce no backup at all,
+  // never a torn JSON the restore path later picks as "newest".
+  final tmp = File('${file.path}.quickgui-tmp');
+  try {
+    tmp.writeAsStringSync(json, flush: true);
+    tmp.renameSync(file.path);
+  } finally {
+    if (tmp.existsSync()) tmp.deleteSync();
+  }
   await _pruneSettingsBackups(backupsDir);
   return file;
 }

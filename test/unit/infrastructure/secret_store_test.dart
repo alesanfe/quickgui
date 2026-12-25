@@ -165,6 +165,21 @@ void main() {
       expect(FileStat.statSync('$vault/$keyName').modeString(), 'rw-------');
     });
 
+    test('no staging residue survives a seal cycle', () async {
+      // The openssl `-out` writes are staged into `<target>.quickgui-tmp`
+      // siblings and renamed into place — a leftover means either the
+      // rename never landed (torn vault risk) or cleanup regressed.
+      final f = FileSecretStore(vaultDir: vault);
+      await f.storeEntry('l', ['service', 't', 'vm', 'a'], 'x');
+      await f.storeEntry('l', ['service', 't', 'vm', 'a'], 'y');
+      final residue = Directory(vault)
+          .listSync()
+          .where((e) => e.path.contains('quickgui-tmp'))
+          .toList();
+      expect(residue, isEmpty);
+      expect(await f.lookupEntry(['service', 't', 'vm', 'a']), 'y');
+    });
+
     test(
       'concurrent first-time stores share one vault.key and round-trip',
       () async {

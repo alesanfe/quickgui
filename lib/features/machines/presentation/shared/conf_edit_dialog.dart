@@ -6,6 +6,8 @@ import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 
 import '../../domain/vm_config_value.dart';
 
+import 'package:quickgui/infrastructure/storage/vm_config.dart';
+
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
 import 'package:quickgui/shared/widgets/dispose_on_unmount.dart';
@@ -28,7 +30,10 @@ Future<void> showConfEditDialog(
   final file = File(confPath);
   final List<String> lines;
   try {
-    lines = file.existsSync() ? await file.readAsLines() : <String>[];
+    // Sync IO like the other conf paths in the store: confs are
+    // KB-scale, and real async file IO never drains inside the
+    // fake-async zone — an await here made the dialog untestable.
+    lines = file.existsSync() ? file.readAsLinesSync() : <String>[];
   } catch (e) {
     if (context.mounted) {
       showAppFailureSnackBar(context, e);
@@ -103,7 +108,11 @@ Future<void> showConfEditDialog(
     if (!replaced) lines.add('$key="$value"');
   }
   try {
-    await file.writeAsString('${lines.join('\n')}\n');
+    // The bare writeAsString this replaces could destroy the conf on a
+    // mid-write crash: the store's pipeline stages into a sibling temp
+    // file, verifies the round-trip and lands it with an atomic rename
+    // — the worst degraded outcome is a lost edit, never a torn conf.
+    VmConfigFileStore.unawaitedWrite(confPath, '${lines.join('\n')}\n');
   } catch (e) {
     if (context.mounted) {
       showAppFailureSnackBar(context, e);
