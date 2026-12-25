@@ -108,21 +108,68 @@ class VmEventLog {
       }
     }
 
+    // When the VM dir does not exist yet (hand-placed/imported conf,
+    // never launched), the journal watch cannot arm — and dart:io
+    // reports a missing watched path asynchronously, never through
+    // try/catch. Instead of a polling timer (a perpetual 2 s wakeup
+    // for every open stream, and a pending-timer invariant violation
+    // in widget tests), watch the POOL dir — it always exists because
+    // the machine's conf lives in it — for the moment the VM dir
+    // appears, then arm the real watch. No timers, no polling.
+    StreamSubscription<FileSystemEvent>? poolSub;
+
     controller = StreamController<VmEvent>(
       onListen: () {
         unawaited(drain());
-        try {
-          // Any change inside the VM dir re-drains — comparing e.path
-          // is brittle across separators/casing, and drain() is a
-          // no-op when the journal size did not change.
-          sub = File(filePath).parent
-              .watch(events: FileSystemEvent.modify | FileSystemEvent.create)
-              .listen((_) => unawaited(drain()), onError: (_) {});
-        } catch (_) {
-          // Journal dir missing (VM never launched): replay-only stream.
+
+        void tryArm() {
+          if (sub != null || controller.isClosed) return;
+          if (!File(filePath).parent.existsSync()) return;
+          try {
+            // Any change inside the VM dir re-drains — comparing
+            // e.path is brittle across separators/casing, and
+            // drain() is a no-op when the journal size did not
+            // change.
+            sub = File(filePath).parent
+                .watch(events: FileSystemEvent.modify | FileSystemEvent.create)
+                .listen(
+                  (_) => unawaited(drain()),
+                  onError: (_) {
+                    final dead = sub;
+                    sub = null;
+                    unawaited(dead?.cancel() ?? Future<void>.value());
+                  },
+                );
+            unawaited(poolSub?.cancel() ?? Future<void>.value());
+            poolSub = null;
+            // Arming is not enough on its own: anything written into
+            // the journal between listen and this moment produced no
+            // watch event. Drain once so the handoff is seamless —
+            // the watch covers what comes after, this covers what
+            // came before.
+            unawaited(drain());
+          } catch (_) {
+            // Raced a deletion between existsSync and watch — the
+            // pool watcher below will trigger another attempt.
+          }
+        }
+
+        tryArm();
+        if (sub == null) {
+          try {
+            poolSub = File(filePath).parent.parent
+                .watch(events: FileSystemEvent.create)
+                .listen((_) => tryArm(), onError: (_) {});
+          } catch (_) {
+            // Even the pool is unwatchable — replay-only stream, the
+            // degradation the original design always had.
+          }
         }
       },
-      onCancel: () => sub?.cancel(),
+      onCancel: () {
+        unawaited(poolSub?.cancel() ?? Future<void>.value());
+        return sub?.cancel();
+      },
     );
     return controller.stream;
   }

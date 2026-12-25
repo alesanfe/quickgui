@@ -58,6 +58,33 @@ void main() {
     });
   });
 
+  group('late-appearing journal', () {
+    test('a VM dir created after listen still streams its events', () async {
+      // Regression: hand-placed/imported confs have no state dir at
+      // listen time — the dir watch could not arm and the stream
+      // stayed replay-only forever, so a first boot's events never
+      // reached the UI.
+      final vmDir = Directory('${dir.path}/latevm');
+      final lateJournal = File('${vmDir.path}/latevm.events.jsonl');
+      final log = VmEventLog(lateJournal.path);
+      final received = <VmEvent>[];
+      final sub = log.watch().listen(received.add);
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // First boot: the dir and journal appear only now.
+      vmDir.createSync();
+      lateJournal.writeAsStringSync('${ev(1, 'vm.started')}\n');
+
+      // The re-arm poll runs every 2 s — allow it generous time.
+      final deadline = DateTime.now().add(const Duration(seconds: 6));
+      while (received.isEmpty && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(received.map((e) => e.seq), contains(1));
+    });
+  });
+
   group('live tail', () {
     test('appended events stream in order', () async {
       journal.writeAsStringSync('${ev(1, 'vm.started')}\n');
