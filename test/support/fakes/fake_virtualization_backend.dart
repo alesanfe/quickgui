@@ -10,6 +10,8 @@ import 'package:quickgui/features/machines/application/ports/virtualization_back
 
 import 'fake_process.dart';
 
+import 'package:quickgui/features/machines/domain/port_registry.dart';
+
 /// Test double for VirtualizationBackend. Tests configure the fields
 /// they need; unused members throw UnimplementedError.
 class FakeVirtualizationBackend implements VirtualizationBackend {
@@ -26,6 +28,11 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   List<Map<String, dynamic>> snapshots = const [];
   List<String> downloadOutput = const [];
   FakeProcess? downloadProcess;
+
+  /// Per-spawn processes consumed in order — takes precedence over
+  /// [downloadProcess] when non-empty, so concurrency tests can drive
+  /// each download independently.
+  List<FakeProcess> downloadProcesses = [];
   Error? downloadError;
   final List<List<String>> downloadCalls = [];
 
@@ -62,8 +69,13 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   Future<BackendCapabilities?> getCapabilities() async =>
       capabilities == null ? null : BackendCapabilities(capabilities!);
 
+  int catalogCalls = 0;
+
   @override
-  Future<List<List<String>>> listOperatingSystems() async => catalog;
+  Future<List<List<String>>> listOperatingSystems() async {
+    catalogCalls++;
+    return catalog;
+  }
 
   /// QGU-005/006 refresh-timer tests: controllable inventory and
   /// listVms — call counters, an optional gate every call awaits, a
@@ -134,6 +146,7 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
     downloadCalls.add([os, release, option, ...flags]);
     lastDownloadDirectory = workingDirectory;
     if (downloadError != null) throw downloadError!;
+    if (downloadProcesses.isNotEmpty) return downloadProcesses.removeAt(0);
     final process = downloadProcess;
     if (process == null) throw UnimplementedError('no downloadProcess set');
     return process;
@@ -702,4 +715,19 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
 
   @override
   Future<List<String>> listPlugins() async => plugins;
+
+  /// Registry surface (QGUI-P1-044) — tests set the state the tool
+  /// would have reported; default is a supported-but-empty registry.
+  PortRegistryState portRegistry = const PortRegistryState(supported: true);
+  final List<(int, int)> findFreePortCalls = [];
+  int? nextFreePort;
+
+  @override
+  Future<PortRegistryState> listPortReservations() async => portRegistry;
+
+  @override
+  Future<int?> findFreeRegistryPort({required int lo, required int hi}) async {
+    findFreePortCalls.add((lo, hi));
+    return nextFreePort;
+  }
 }

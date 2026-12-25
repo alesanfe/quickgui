@@ -26,6 +26,7 @@ void main() {
     WidgetTester tester,
     SettingsState initial, {
     List<Override> extraOverrides = const [],
+    FakePreferencesRepository? prefs,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -38,7 +39,7 @@ void main() {
             FakeVirtualizationBackend()..vms = ['vm1'],
           ),
           preferencesRepositoryProvider.overrideWithValue(
-            FakePreferencesRepository(),
+            prefs ?? FakePreferencesRepository(),
           ),
           initialSettingsProvider.overrideWithValue(initial),
           ...extraOverrides,
@@ -63,6 +64,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Manager), findsOneWidget);
     expect(find.byType(NavigationRail), findsOneWidget);
+  });
+
+  testWidgets('navigation persists the session route', (tester) async {
+    final prefs = FakePreferencesRepository();
+    await pumpApp(tester, const SettingsState(), prefs: prefs);
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(App));
+    final container = ProviderScope.containerOf(context);
+    container.read(appRouterProvider).go('/machines');
+    await tester.pumpAndSettle();
+    expect(prefs.store['lastRoute'], 'machines');
+    container.read(appRouterProvider).go('/activity');
+    await tester.pumpAndSettle();
+    expect(prefs.store['lastRoute'], 'activity');
   });
 
   testWidgets('the initial-view preference drives the first route', (

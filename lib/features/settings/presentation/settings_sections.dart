@@ -8,9 +8,38 @@ extension on _SettingsPageState {
   (String, List<(String, Widget)>) _appearanceSection() {
     final settings = ref.watch(settingsProvider);
     final settingsCtl = ref.read(settingsProvider.notifier);
+    final prefs = ref.watch(uiPreferencesProvider);
+    final prefsCtl = ref.read(uiPreferencesProvider.notifier);
     return (
       context.t('Appearance'),
       [
+        (
+          'density compact comfortable spacing layout',
+          ListTile(
+            title: Text(context.t('Density')),
+            subtitle: Text(
+              context.t(
+                'Compact fits more rows per screen; comfortable keeps airier spacing',
+              ),
+            ),
+            trailing: DropdownButton<String>(
+              value: prefs.density,
+              items: [
+                DropdownMenuItem(
+                  value: 'comfortable',
+                  child: _boundedText(context.t('Comfortable')),
+                ),
+                DropdownMenuItem(
+                  value: 'compact',
+                  child: _boundedText(context.t('Compact')),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setDensity(v);
+              },
+            ),
+          ),
+        ),
         (
           'theme dark mode appearance',
           Column(
@@ -304,6 +333,270 @@ extension on _SettingsPageState {
               ],
               onChanged: (v) {
                 if (v != null) prefsCtl.setMaxRunningVms(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'maximum simultaneous downloads concurrent queue',
+          ListTile(
+            title: Text(context.t('Maximum simultaneous downloads')),
+            subtitle: Text(
+              context.t(
+                'Downloads beyond the limit queue in the activity centre and start as slots free',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.maxConcurrentDownloads,
+              items: [
+                for (final n in const [1, 2, 3, 4, 8])
+                  DropdownMenuItem(value: n, child: Text('$n')),
+                DropdownMenuItem(value: 0, child: Text(context.t('No limit'))),
+                if (!const {
+                  1,
+                  2,
+                  3,
+                  4,
+                  8,
+                  0,
+                }.contains(prefs.maxConcurrentDownloads))
+                  DropdownMenuItem(
+                    value: prefs.maxConcurrentDownloads,
+                    child: Text('${prefs.maxConcurrentDownloads}'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setMaxConcurrentDownloads(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'maximum simultaneous conversions qemu-img disk queue',
+          ListTile(
+            title: Text(context.t('Maximum simultaneous conversions')),
+            subtitle: Text(
+              context.t(
+                'Disk conversions are CPU and IO heavy — extras queue instead of thrashing the disk',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.maxConcurrentConversions,
+              items: [
+                for (final n in const [1, 2, 4])
+                  DropdownMenuItem(value: n, child: Text('$n')),
+                DropdownMenuItem(value: 0, child: Text(context.t('No limit'))),
+                if (!const {
+                  1,
+                  2,
+                  4,
+                  0,
+                }.contains(prefs.maxConcurrentConversions))
+                  DropdownMenuItem(
+                    value: prefs.maxConcurrentConversions,
+                    child: Text('${prefs.maxConcurrentConversions}'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setMaxConcurrentConversions(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'automatic retry failed operations attempts network',
+          SwitchListTile(
+            title: Text(context.t('Automatically retry failures')),
+            subtitle: Text(
+              context.t(
+                'Retries operations whose failure is safe to repeat — downloads, starts, stops. Destructive operations never retry automatically',
+              ),
+            ),
+            value: prefs.autoRetryEnabled,
+            onChanged: prefsCtl.setAutoRetryEnabled,
+          ),
+        ),
+        (
+          'retry attempts how many times budget',
+          ListTile(
+            title: Text(context.t('Retry attempts')),
+            subtitle: Text(
+              context.t(
+                'Total attempts per operation including the original run',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.autoRetryAttempts,
+              items: [
+                for (final n in const [1, 2, 3, 5])
+                  DropdownMenuItem(value: n, child: Text('$n')),
+                if (!const {1, 2, 3, 5}.contains(prefs.autoRetryAttempts))
+                  DropdownMenuItem(
+                    value: prefs.autoRetryAttempts,
+                    child: Text('${prefs.autoRetryAttempts}'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setAutoRetryAttempts(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'catalogue refresh policy update operating systems list',
+          ListTile(
+            title: Text(context.t('Catalogue updates')),
+            subtitle: Text(
+              context.t(
+                'The operating system list is baked into quickget — refreshing picks up an updated quickget without restarting',
+              ),
+            ),
+            trailing: DropdownButton<String>(
+              value: prefs.catalogRefreshPolicy,
+              items: [
+                DropdownMenuItem(
+                  value: 'startup',
+                  child: _boundedText(context.t('At startup')),
+                ),
+                DropdownMenuItem(
+                  value: 'daily',
+                  child: _boundedText(context.t('Daily')),
+                ),
+                DropdownMenuItem(
+                  value: 'manual',
+                  child: _boundedText(context.t('Manual')),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setCatalogRefreshPolicy(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'partial downloads cleanup temporary files cache space',
+          ListTile(
+            title: Text(context.t('Partial download cleanup')),
+            subtitle: Text(
+              context.t(
+                'Stale removes abandoned partial downloads untouched for a week at startup; keep preserves them for resuming',
+              ),
+            ),
+            trailing: DropdownButton<String>(
+              value: prefs.partialDownloadCleanup,
+              items: [
+                DropdownMenuItem(
+                  value: 'keep',
+                  child: _boundedText(context.t('Keep')),
+                ),
+                DropdownMenuItem(
+                  value: 'stale',
+                  child: _boundedText(context.t('Clean stale')),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setPartialDownloadCleanup(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'boot verification timeout default minutes',
+          ListTile(
+            title: Text(context.t('Boot verification timeout')),
+            subtitle: Text(
+              context.t(
+                'Default observation window for verification boots — each run can still override it',
+              ),
+            ),
+            trailing: DropdownButton<int>(
+              value: prefs.bootVerificationTimeoutMinutes,
+              items: [
+                for (final m in const [1, 2, 5, 10])
+                  DropdownMenuItem(
+                    value: m,
+                    child: Text(context.t('{0} minutes', args: ['$m'])),
+                  ),
+                if (!const {
+                  1,
+                  2,
+                  5,
+                  10,
+                }.contains(prefs.bootVerificationTimeoutMinutes))
+                  DropdownMenuItem(
+                    value: prefs.bootVerificationTimeoutMinutes,
+                    child: Text(
+                      context.t(
+                        '{0} minutes',
+                        args: ['${prefs.bootVerificationTimeoutMinutes}'],
+                      ),
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setBootVerificationTimeoutMinutes(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'default firmware efi uefi legacy bios new machines',
+          ListTile(
+            title: Text(context.t('Default firmware')),
+            subtitle: Text(
+              context.t(
+                'Written into newly created machines — overriding the per-OS choice can produce machines that do not boot',
+              ),
+            ),
+            trailing: DropdownButton<String>(
+              value: prefs.defaultFirmware,
+              items: [
+                DropdownMenuItem(
+                  value: 'auto',
+                  child: _boundedText(context.t('Automatic')),
+                ),
+                DropdownMenuItem(
+                  value: 'efi',
+                  child: _boundedText(context.t('EFI (UEFI)')),
+                ),
+                DropdownMenuItem(
+                  value: 'legacy',
+                  child: _boundedText(context.t('Legacy BIOS')),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setDefaultFirmware(v);
+              },
+            ),
+          ),
+        ),
+        (
+          'default acceleration kvm tcg emulation new machines',
+          ListTile(
+            title: Text(context.t('Default acceleration')),
+            subtitle: Text(
+              context.t(
+                'Written into newly created machines — kvm is fast where supported; tcg always works but is much slower',
+              ),
+            ),
+            trailing: DropdownButton<String>(
+              value: prefs.defaultAcceleration,
+              items: [
+                DropdownMenuItem(
+                  value: 'auto',
+                  child: _boundedText(context.t('Automatic')),
+                ),
+                DropdownMenuItem(
+                  value: 'kvm',
+                  child: _boundedText(context.t('KVM')),
+                ),
+                DropdownMenuItem(
+                  value: 'tcg',
+                  child: _boundedText(context.t('TCG')),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) prefsCtl.setDefaultAcceleration(v);
               },
             ),
           ),
@@ -626,6 +919,19 @@ extension on _SettingsPageState {
             ),
             value: prefs.closeToTray,
             onChanged: prefsCtl.setCloseToTray,
+          ),
+        ),
+        (
+          'restore session reopen last page where left off',
+          SwitchListTile(
+            title: Text(context.t('Restore session')),
+            subtitle: Text(
+              context.t(
+                'Reopen the page that was open when the app closed — overrides the initial view',
+              ),
+            ),
+            value: prefs.restoreSession,
+            onChanged: prefsCtl.setRestoreSession,
           ),
         ),
         (

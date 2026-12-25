@@ -64,6 +64,11 @@ class _BootVerificationDialogState
     if (boot != null && !boot.toLowerCase().contains('efi')) {
       _firmware = VerificationFirmware.bios;
     }
+    // QGUI-P1-065: the configured default seeds the timeout — still a
+    // per-run choice below, the preference only changes where it starts.
+    _duration = Duration(
+      minutes: ref.read(uiPreferencesProvider).bootVerificationTimeoutMinutes,
+    );
   }
 
   @override
@@ -234,7 +239,13 @@ class _BootVerificationDialogState
           initialValue: _duration,
           decoration: InputDecoration(labelText: context.t('Maximum duration')),
           items: [
-            for (final minutes in [1, 2, 5, 10])
+            for (final minutes in {
+              1,
+              2,
+              5,
+              10,
+              _duration.inMinutes,
+            }.toList()..sort())
               DropdownMenuItem(
                 value: Duration(minutes: minutes),
                 child: Text(context.t('{0} minutes', args: ['$minutes'])),

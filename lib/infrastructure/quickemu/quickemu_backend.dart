@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
+import 'package:quickgui/features/machines/domain/port_registry.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/infrastructure/process/process_runner.dart';
 import 'package:quickgui/infrastructure/process/process_termination.dart';
@@ -289,6 +290,127 @@ class QuickemuBackend
     final items = response.dataMap?['plugins'] ?? response.data;
     if (items is List) return items.map((e) => '$e').toList();
     return const [];
+  }
+
+  String? _registryDir;
+
+  /// Resolves the registry directory exactly as quickemu-launch does:
+  /// `QE_PORT_REGISTRY` wins, otherwise `<tmpdir>/quickemu-<uid>/ports`.
+  /// The uid probe runs once per backend instance.
+  Future<String?> _resolveRegistryDir() async {
+    if (_registryDir != null) {
+      return _registryDir!.isEmpty ? null : _registryDir;
+    }
+    try {
+      final env = Platform.environment['QE_PORT_REGISTRY'];
+      if (env != null && env.isNotEmpty) {
+        _registryDir = env;
+        return env;
+      }
+      final uidResult = await _runner.run('id', [
+        '-u',
+      ], timeout: const Duration(seconds: 5));
+      if (uidResult.exitCode != 0) {
+        _registryDir = '';
+        return null;
+      }
+      // The launcher uses os.TempDir() — /tmp on every Linux host
+      // quickemu supports; TMPDIR is honoured when set.
+      final tmp = Platform.environment['TMPDIR'] ?? '/tmp';
+      return _registryDir = p.join(
+        tmp,
+        'quickemu-${(uidResult.stdout as String).trim()}',
+        'ports',
+      );
+    } catch (_) {
+      _registryDir = '';
+      return null;
+    }
+  }
+
+  @override
+  Future<PortRegistryState> listPortReservations() async {
+    try {
+      final reg = await _resolveRegistryDir();
+      if (reg == null) return const PortRegistryState(supported: false);
+      final r = await _process.quickemuPorts(['list', '--registry', reg]);
+      // dart:io's ProcessResult types stdout as dynamic — pin it.
+      final stdout = r.stdout as String;
+      if (r.exitCode != 0) {
+        // Spawn failure (pre-v2 backend without the tool) or a locked
+        // registry — both degrade to feature-absent, never an error.
+        return const PortRegistryState(supported: false);
+      }
+      final decoded = jsonDecode(stdout);
+      if (decoded is! Map) {
+        return const PortRegistryState(supported: false);
+      }
+      final data = decoded['data'];
+      if (data is! Map) {
+        return const PortRegistryState(supported: true);
+      }
+      final reservations = <PortReservation>[];
+      for (final row in (data['reservations'] as List?) ?? const []) {
+        if (row is! Map) continue;
+        final port = int.tryParse('${row['port']}');
+        if (port == null) continue;
+        // Owner record: `<pid> <timestamp> <instance> [lease]`. Best-
+        // effort parse — a partial record still surfaces the port.
+        final ownerFields = '${row['owner'] ?? ''}'.split(RegExp(r'\s+'));
+        reservations.add(
+          PortReservation(
+            port: port,
+            pid: int.tryParse(ownerFields.first),
+            instance: ownerFields.length > 2 ? ownerFields[2] : '',
+          ),
+        );
+      }
+      final ranges = <PortRangeReservation>[];
+      for (final row in (data['ranges'] as List?) ?? const []) {
+        if (row is! Map) continue;
+        final lo = int.tryParse('${row['lo']}');
+        final hi = int.tryParse('${row['hi']}');
+        if (lo == null || hi == null) continue;
+        ranges.add(
+          PortRangeReservation(
+            lo: lo,
+            hi: hi,
+            owner: '${row['owner'] ?? ''}',
+            note: '${row['note'] ?? ''}',
+          ),
+        );
+      }
+      return PortRegistryState(
+        supported: true,
+        reservations: reservations,
+        ranges: ranges,
+      );
+    } catch (_) {
+      return const PortRegistryState(supported: false);
+    }
+  }
+
+  @override
+  Future<int?> findFreeRegistryPort({required int lo, required int hi}) async {
+    try {
+      final reg = await _resolveRegistryDir();
+      if (reg == null) return null;
+      final r = await _process.quickemuPorts([
+        'find',
+        '--registry',
+        reg,
+        '--lo',
+        '$lo',
+        '--hi',
+        '$hi',
+      ]);
+      if (r.exitCode != 0) return null;
+      // `find` is the one registry subcommand that prints a bare
+      // integer instead of the v1 envelope — the port is the output.
+      return int.tryParse((r.stdout as String).trim());
+    } catch (_) {
+      return null;
+    }
   }
 }
 

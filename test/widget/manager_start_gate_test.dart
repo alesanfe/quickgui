@@ -118,6 +118,52 @@ void main() {
       expect(startReachedBackend(), isFalse);
     });
 
+    testWidgets(
+      'a port conflict offers reassignment — accepting rewrites the conf and retries',
+      (tester) async {
+        writeConf('linux-test', sshPort: 22222);
+        host.occupiedTcpPorts = {22222};
+        backend.nextFreePort = 22245;
+        await open(tester);
+        await tapStart(tester);
+        expect(find.text('Cannot start the machine'), findsOneWidget);
+        expect(startReachedBackend(), isFalse);
+
+        // The reassign action is the conflict-specific offer.
+        await tester.tap(find.text('Assign free ports'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        // The conf now carries the registry-assigned port and the
+        // retried start passed the gate into the backend.
+        final conf = File(
+          '${directory.path}${Platform.pathSeparator}linux-test.conf',
+        ).readAsStringSync();
+        expect(conf, contains('ssh_port="22245"'));
+        expect(startReachedBackend(), isTrue);
+      },
+    );
+
+    testWidgets(
+      'an exhausted range reports the failure without touching the conf',
+      (tester) async {
+        writeConf('linux-test', sshPort: 22222);
+        host.occupiedTcpPorts = {22222};
+        backend.nextFreePort = null; // range exhausted
+        await open(tester);
+        await tapStart(tester);
+        expect(find.text('Cannot start the machine'), findsOneWidget);
+        await tester.tap(find.text('Assign free ports'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final conf = File(
+          '${directory.path}${Platform.pathSeparator}linux-test.conf',
+        ).readAsStringSync();
+        expect(conf, contains('ssh_port="22222"'));
+        expect(startReachedBackend(), isFalse);
+      },
+    );
+
     testWidgets('the memory preflight refuses a guest that cannot fit', (
       tester,
     ) async {

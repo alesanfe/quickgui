@@ -218,6 +218,43 @@ void main() {
       expect(c.read(uiPreferencesProvider).initialView, 'activity');
     });
 
+    test('execution and session preferences round-trip validated', () async {
+      final c = container();
+      addTearDown(c.dispose);
+      final ctrl = c.read(uiPreferencesProvider.notifier);
+      await pumpEventQueue();
+      await ctrl.setDensity('compact');
+      await ctrl.setRestoreSession(true);
+      await ctrl.setBootVerificationTimeoutMinutes(5);
+      await ctrl.setDefaultFirmware('efi');
+      await ctrl.setDefaultAcceleration('tcg');
+      final s = c.read(uiPreferencesProvider);
+      expect(s.density, 'compact');
+      expect(s.restoreSession, isTrue);
+      expect(s.bootVerificationTimeoutMinutes, 5);
+      expect(s.defaultFirmware, 'efi');
+      expect(s.defaultAcceleration, 'tcg');
+      expect(prefs.store[prefDensity], 'compact');
+      expect(prefs.store[prefBootVerificationTimeoutMinutes], 5);
+    });
+
+    test('corrupt execution preferences degrade to safe defaults', () async {
+      prefs.store[prefDensity] = 'ultra-wide';
+      prefs.store[prefDefaultFirmware] = 'quantum';
+      prefs.store[prefDefaultAcceleration] = 'warp';
+      prefs.store[prefBootVerificationTimeoutMinutes] = 9000;
+      final c = container();
+      addTearDown(c.dispose);
+      c.read(uiPreferencesProvider);
+      await pumpEventQueue();
+      final s = c.read(uiPreferencesProvider);
+      expect(s.density, 'comfortable');
+      expect(s.defaultFirmware, 'auto');
+      expect(s.defaultAcceleration, 'auto');
+      // Out-of-range clamps into the dialog-representable window.
+      expect(s.bootVerificationTimeoutMinutes, 60);
+    });
+
     test('setters update state and persist', () async {
       final c = container();
       addTearDown(c.dispose);

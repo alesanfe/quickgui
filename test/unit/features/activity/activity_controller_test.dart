@@ -804,8 +804,7 @@ void main() {
       // would freeze the app exactly when activity is heaviest.
       final now = DateTime.now();
       final entries = [
-        for (var i = 0; i < 10000; i++)
-          histEntry(age: Duration(minutes: i)),
+        for (var i = 0; i < 10000; i++) histEntry(age: Duration(minutes: i)),
       ];
       final sw = Stopwatch()..start();
       final kept = applyActivityRetention(

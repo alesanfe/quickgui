@@ -80,8 +80,9 @@ void main() {
     expect(backend.downloadCalls, [
       ['ubuntu', '24.04', ''],
     ]);
-    // The op stays queued until the first output chunk marks it running.
-    expect(op.state, isA<OperationQueued<Object?>>());
+    // Dispatch transitions the op to running immediately — a spawn
+    // stalled on a slow mirror must never look unstarted.
+    expect(op.state, isA<OperationRunning<Object?>>());
 
     process.emitErr(' 42.5% more\n');
     await drain(1);
@@ -116,6 +117,224 @@ void main() {
         .readAsStringSync();
     expect(written, contains('ram="8G"'));
     expect(written, contains('cpu_cores="4"'));
+  });
+
+  test(
+    'firmware and acceleration preferences are written into new machines',
+    () async {
+      // QGUI-P1-065: the preference wins over quickget's generated
+      // default — that is precisely what "preferred" means.
+      preferences.store[prefDefaultFirmware] = 'legacy';
+      preferences.store[prefDefaultAcceleration] = 'tcg';
+      File('${directory.path}/ubuntu-24.04.conf')
+          .writeAsStringSync('guest_os="linux"\nboot="efi"\n');
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.finish(0);
+      await drain();
+
+      final written = File('${directory.path}/ubuntu-24.04.conf')
+          .readAsStringSync();
+      expect(written, contains('boot="legacy"'));
+      expect(written, contains('qemu_accel="tcg"'));
+    },
+  );
+
+  test('explicit configuration wins over firmware preferences', () async {
+    // The per-download configuration is the user's direct intent for
+    // this machine — preferences never override it.
+    preferences.store[prefDefaultFirmware] = 'legacy';
+    File('${directory.path}/ubuntu-24.04.conf')
+        .writeAsStringSync('guest_os="linux"\n');
+    container
+        .read(downloadTasksProvider)
+        .start(os: 'ubuntu', release: '24.04', configuration: {'boot': 'efi'});
+    await drain();
+    process.finish(0);
+    await drain();
+
+    final written = File('${directory.path}/ubuntu-24.04.conf')
+        .readAsStringSync();
+    expect(written, contains('boot="efi"'));
+    expect(written, isNot(contains('boot="legacy"')));
+  });
+
+  test(
+    'auto firmware/acceleration leave the generated conf untouched',
+    () async {
+      File('${directory.path}/ubuntu-24.04.conf')
+          .writeAsStringSync('guest_os="linux"\nboot="efi"\n');
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.finish(0);
+      await drain();
+
+      final written = File('${directory.path}/ubuntu-24.04.conf')
+          .readAsStringSync();
+      expect(written, contains('boot="efi"'));
+      expect(written, isNot(contains('qemu_accel')));
+    },
+  );
+
+  group('download queue (QGUI-P1-065)', () {
+    test('downloads beyond the cap stay queued until a slot frees', () async {
+      preferences.store[prefMaxConcurrentDownloads] = 1;
+      // Two independent fake processes — the backend hands one per spawn.
+      final second = FakeProcess();
+      backend.downloadProcesses = [process, second];
+      File('${directory.path}/ubuntu-24.04.conf')
+          .writeAsStringSync('guest_os="linux"\n');
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      final op2 = container
+          .read(downloadTasksProvider)
+          .start(os: 'debian', release: '12');
+      await drain();
+
+      // First is running, second never spawned — still queued.
+      expect(backend.downloadCalls, hasLength(1));
+      expect(op2.state, isA<OperationQueued<Object?>>());
+
+      // Finish the first — the slot frees and the second spawns.
+      process.finish(0);
+      await untilHistory(
+        container,
+        (e) => e.target == 'ubuntu-24.04' && e.status.name == 'succeeded',
+      );
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+
+      second.finish(1); // failure is irrelevant — the dispatch is the point
+      await drain();
+    });
+
+    test('cancelling a queued download dequeues it immediately', () async {
+      preferences.store[prefMaxConcurrentDownloads] = 1;
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      final op2 = container
+          .read(downloadTasksProvider)
+          .start(os: 'debian', release: '12');
+      await drain();
+      expect(backend.downloadCalls, hasLength(1));
+
+      await container.read(activityProvider.notifier).cancel(op2);
+      await drain();
+      expect(op2.state, isA<OperationCancelled<Object?>>());
+
+      // Freeing the first slot must not resurrect the cancelled one.
+      process.finish(0);
+      await drain();
+      await drain();
+      expect(backend.downloadCalls, hasLength(1));
+    });
+
+    test('cap zero means unlimited — everything spawns at once', () async {
+      preferences.store[prefMaxConcurrentDownloads] = 0;
+      final second = FakeProcess();
+      backend.downloadProcesses = [process, second];
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      container.read(downloadTasksProvider).start(os: 'debian', release: '12');
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+      process.finish(1);
+      second.finish(1);
+      await drain();
+    });
+  });
+
+  group('auto-retry (QGUI-P1-065)', () {
+    test(
+      'a retryable failure re-dispatches automatically within budget',
+      () async {
+        preferences.store[prefAutoRetryEnabled] = true;
+        preferences.store[prefAutoRetryAttempts] = 2;
+        container.read(activityProvider.notifier).autoRetryDelay =
+            const Duration(milliseconds: 60);
+        final retryProc = FakeProcess();
+        backend.downloadProcesses = [process, retryProc];
+
+        container
+            .read(downloadTasksProvider)
+            .start(os: 'ubuntu', release: '24.04');
+        await drain();
+        process.emitErr('dial tcp: lookup example.com: no such host\n');
+        process.finish(6);
+        // One short drain — enough to record the failure, well short
+        // of the 60 ms backoff.
+        await drain(1);
+
+        // The original failure is recorded as retryable — no second
+        // spawn yet, the backoff has not elapsed.
+        final entry = container
+            .read(activityProvider)
+            .history
+            .firstWhere((e) => e.kind == OperationKind.download);
+        expect(entry.retryable, isTrue);
+        expect(backend.downloadCalls, hasLength(1));
+
+        // Past the backoff, the retry dispatches by itself.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await drain();
+        expect(backend.downloadCalls, hasLength(2));
+
+        retryProc.finish(6);
+        await drain();
+      },
+    );
+
+    test('auto-retry off by default — failures wait for the user', () async {
+      final retryProc = FakeProcess();
+      backend.downloadProcesses = [process, retryProc];
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.emitErr('dial tcp: lookup example.com: no such host\n');
+      process.finish(6);
+      await drain();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await drain();
+      expect(backend.downloadCalls, hasLength(1));
+    });
+
+    test('the attempts budget is honoured — no infinite retry loop', () async {
+      preferences.store[prefAutoRetryEnabled] = true;
+      preferences.store[prefAutoRetryAttempts] = 2;
+      container.read(activityProvider.notifier).autoRetryDelay = const Duration(
+        milliseconds: 40,
+      );
+      final second = FakeProcess();
+      final third = FakeProcess();
+      backend.downloadProcesses = [process, second, third];
+
+      container
+          .read(downloadTasksProvider)
+          .start(os: 'ubuntu', release: '24.04');
+      await drain();
+      process.emitErr('dial tcp: no such host\n');
+      process.finish(6);
+      await drain();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+
+      // The retry fails too — budget (2 total) is now exhausted.
+      second.emitErr('dial tcp: no such host\n');
+      second.finish(6);
+      await drain();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await drain();
+      expect(backend.downloadCalls, hasLength(2));
+    });
   });
 
   test('operation target carries the edition slug', () async {

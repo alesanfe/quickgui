@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import 'package:quickgui/app/app.dart';
 import 'package:quickgui/app/app_version.dart';
 import 'package:quickgui/app/router/app_router.dart';
 import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/core/extensions/preferences_repository_x.dart';
+import 'package:quickgui/features/downloads/application/download_cache_cleanup.dart';
 import 'package:quickgui/features/settings/domain/ui_preferences.dart';
 import 'package:quickgui/app/localization/supported_locales.dart';
 import 'package:quickgui/features/catalog/providers/catalog_providers.dart';
@@ -111,8 +114,26 @@ Future<void> bootstrap() async {
   };
   // QGUI-P1-064: the initial view is read once here — the router
   // needs it synchronously, and a changed preference applies to the
-  // next launch, which the settings tile says honestly.
-  final initialView = normalizeInitialView(await prefs.get(prefInitialView));
+  // next launch, which the settings tile says honestly. Session
+  // restore wins over the static initial view when enabled — that is
+  // precisely what the user asked it to do.
+  // QGUI-P1-065 temp cleanup: stale partial downloads are pruned at
+  // startup when the policy asks for it. Fire-and-forget — the scan
+  // is small (cache entries are few) and startup must not wait on it.
+  if ((await prefs.get(prefPartialDownloadCleanup)) == 'stale') {
+    unawaited(
+      Future(
+        () => DownloadCacheCleanup.cleanStale(
+          staleAfter: const Duration(days: 7),
+        ),
+      ),
+    );
+  }
+
+  var initialView = normalizeInitialView(await prefs.get(prefInitialView));
+  if ((await prefs.getAs<bool>(prefRestoreSession)) ?? false) {
+    initialView = normalizeInitialView(await prefs.get(prefLastRoute));
+  }
   runApp(
     ProviderScope(
       overrides: [
@@ -122,7 +143,7 @@ Future<void> bootstrap() async {
             workingDirectory: () => ref.read(workingDirectoryProvider),
           ),
         ),
-        osCatalogueProvider.overrideWithValue(osCatalogue),
+        catalogueSeedProvider.overrideWithValue(osCatalogue),
         osIconsProvider.overrideWithValue(osIcons),
         preferencesRepositoryProvider.overrideWithValue(prefs),
         initialViewProvider.overrideWithValue(initialView),

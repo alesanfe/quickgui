@@ -6,6 +6,7 @@ import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/infrastructure/quickemu/api/quickemu_api_client.dart';
+import 'package:quickgui/features/machines/domain/port_registry.dart';
 
 /// The backend the UI should prefer: CLI implementation upgraded with
 /// the quickemu API for the calls the daemon covers (QG-020). When the
@@ -380,6 +381,14 @@ class ApiRoutingBackend implements VirtualizationBackend {
       _cli.startWithProfile(target, profile);
   @override
   Future<List<String>> listPlugins() => _cli.listPlugins();
+
+  @override
+  Future<PortRegistryState> listPortReservations() =>
+      _cli.listPortReservations();
+
+  @override
+  Future<int?> findFreeRegistryPort({required int lo, required int hi}) =>
+      _cli.findFreeRegistryPort(lo: lo, hi: hi);
   @override
   Future<ProcResult> probeSsh({
     required String user,

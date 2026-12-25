@@ -125,6 +125,7 @@ import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 import 'package:quickgui/shared/components/atoms/destructive_button.dart';
 import 'package:quickgui/shared/components/molecules/dense_menu_item.dart';
 import 'package:quickgui/features/machines/presentation/shared/pool_manager_dialog.dart';
+import 'package:quickgui/features/machines/application/reassign_vm_ports.dart';
 
 /// VM manager page.
 

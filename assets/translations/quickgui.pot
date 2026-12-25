@@ -8154,3 +8154,126 @@ msgstr ""
 
 msgid "Page the app opens on — applies to the next launch"
 msgstr ""
+
+msgid "Assign free ports"
+msgstr ""
+
+msgid "At startup"
+msgstr ""
+
+msgid "Automatically retry failures"
+msgstr ""
+
+msgid "Boot verification timeout"
+msgstr ""
+
+msgid "Catalogue updates"
+msgstr ""
+
+msgid "Clean stale"
+msgstr ""
+
+msgid "Comfortable"
+msgstr ""
+
+msgid "Compact"
+msgstr ""
+
+msgid "Compact fits more rows per screen; comfortable keeps airier spacing"
+msgstr ""
+
+msgid "Default acceleration"
+msgstr ""
+
+msgid "Default firmware"
+msgstr ""
+
+msgid "Default observation window for verification boots — each run can still override it"
+msgstr ""
+
+msgid "Density"
+msgstr ""
+
+msgid "Disk conversions are CPU and IO heavy — extras queue instead of thrashing the disk"
+msgstr ""
+
+msgid "Downloads beyond the limit queue in the activity centre and start as slots free"
+msgstr ""
+
+msgid "EFI (UEFI)"
+msgstr ""
+
+msgid "Held by pid {0}"
+msgstr ""
+
+msgid "Held by {0} (pid {1})"
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
+msgid "Maximum simultaneous conversions"
+msgstr ""
+
+msgid "Maximum simultaneous downloads"
+msgstr ""
+
+msgid "No free port could be assigned — the ranges are exhausted. Choose ports manually in the machine settings."
+msgstr ""
+
+msgid "No ports reserved"
+msgstr ""
+
+msgid "Partial download cleanup"
+msgstr ""
+
+msgid "Port registry"
+msgstr ""
+
+msgid "Port {0}"
+msgstr ""
+
+msgid "Ports are reserved while machines run and freed when they stop"
+msgstr ""
+
+msgid "Ports reassigned: {0}"
+msgstr ""
+
+msgid "Ports reassigned: {0}. Still unresolved: {1}"
+msgstr ""
+
+msgid "Ports {0}–{1}"
+msgstr ""
+
+msgid "Refresh catalogue"
+msgstr ""
+
+msgid "Reopen the page that was open when the app closed — overrides the initial view"
+msgstr ""
+
+msgid "Restore session"
+msgstr ""
+
+msgid "Retries operations whose failure is safe to repeat — downloads, starts, stops. Destructive operations never retry automatically"
+msgstr ""
+
+msgid "Retry attempts"
+msgstr ""
+
+msgid "Stale removes abandoned partial downloads untouched for a week at startup; keep preserves them for resuming"
+msgstr ""
+
+msgid "The operating system list is baked into quickget — refreshing picks up an updated quickget without restarting"
+msgstr ""
+
+msgid "Total attempts per operation including the original run"
+msgstr ""
+
+msgid "Written into newly created machines — kvm is fast where supported; tcg always works but is much slower"
+msgstr ""
+
+msgid "Written into newly created machines — overriding the per-OS choice can produce machines that do not boot"
+msgstr ""
+
+msgid "TCG"
+msgstr ""

@@ -36,6 +36,14 @@ class QuickemuProcess {
   Future<ProcessResult> quickreport() =>
       _runner.run(quickreportBinary, [], timeout: defaultTimeout);
 
+  /// Port-registry query — short bound: the tool is a filesystem
+  /// read with a mkdir spin-lock, never a long runner.
+  Future<ProcessResult> quickemuPorts(List<String> arguments) => _runner.run(
+    quickemuPortsBinary,
+    arguments,
+    timeout: const Duration(seconds: 10),
+  );
+
   Future<ProcessResult> chunkcheck(String isoPath) => _runner.run(
     quickgetBinary,
     [...chunkcheckSubcommand, isoPath],

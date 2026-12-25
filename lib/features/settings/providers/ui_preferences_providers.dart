@@ -55,6 +55,31 @@ class UiPreferencesController extends Notifier<UiPreferences> {
           .clamp(0, 1 << 20),
       closeToTray: await prefs.getAs<bool>(prefCloseToTray) ?? false,
       initialView: normalizeInitialView(await prefs.get(prefInitialView)),
+      density: normalizeDensity(await prefs.get(prefDensity)),
+      restoreSession: await prefs.getAs<bool>(prefRestoreSession) ?? false,
+      bootVerificationTimeoutMinutes: normalizeBootTimeoutMinutes(
+        await prefs.get(prefBootVerificationTimeoutMinutes),
+      ),
+      defaultFirmware: normalizeFirmware(await prefs.get(prefDefaultFirmware)),
+      defaultAcceleration: normalizeAcceleration(
+        await prefs.get(prefDefaultAcceleration),
+      ),
+      maxConcurrentDownloads: normalizeMaxConcurrentDownloads(
+        await prefs.get(prefMaxConcurrentDownloads),
+      ),
+      maxConcurrentConversions: normalizeMaxConcurrentConversions(
+        await prefs.get(prefMaxConcurrentConversions),
+      ),
+      catalogRefreshPolicy: normalizeCatalogRefreshPolicy(
+        await prefs.get(prefCatalogRefreshPolicy),
+      ),
+      autoRetryEnabled: await prefs.getAs<bool>(prefAutoRetryEnabled) ?? false,
+      autoRetryAttempts: normalizeAutoRetryAttempts(
+        await prefs.get(prefAutoRetryAttempts),
+      ),
+      partialDownloadCleanup: normalizePartialDownloadCleanup(
+        await prefs.get(prefPartialDownloadCleanup),
+      ),
     );
   }
 
@@ -138,6 +163,55 @@ class UiPreferencesController extends Notifier<UiPreferences> {
   Future<void> setInitialView(String view) =>
       _mutate((s) => s.copyWith(initialView: normalizeInitialView(view)));
 
+  Future<void> setDensity(String value) =>
+      _mutate((s) => s.copyWith(density: normalizeDensity(value)));
+
+  Future<void> setRestoreSession(bool enabled) =>
+      _mutate((s) => s.copyWith(restoreSession: enabled));
+
+  Future<void> setBootVerificationTimeoutMinutes(int minutes) => _mutate(
+    (s) => s.copyWith(
+      bootVerificationTimeoutMinutes: normalizeBootTimeoutMinutes(minutes),
+    ),
+  );
+
+  Future<void> setDefaultFirmware(String value) =>
+      _mutate((s) => s.copyWith(defaultFirmware: normalizeFirmware(value)));
+
+  Future<void> setDefaultAcceleration(String value) => _mutate(
+    (s) => s.copyWith(defaultAcceleration: normalizeAcceleration(value)),
+  );
+
+  Future<void> setMaxConcurrentDownloads(int value) => _mutate(
+    (s) => s.copyWith(
+      maxConcurrentDownloads: normalizeMaxConcurrentDownloads(value),
+    ),
+  );
+
+  Future<void> setCatalogRefreshPolicy(String value) => _mutate(
+    (s) =>
+        s.copyWith(catalogRefreshPolicy: normalizeCatalogRefreshPolicy(value)),
+  );
+
+  Future<void> setMaxConcurrentConversions(int value) => _mutate(
+    (s) => s.copyWith(
+      maxConcurrentConversions: normalizeMaxConcurrentConversions(value),
+    ),
+  );
+
+  Future<void> setAutoRetryEnabled(bool enabled) =>
+      _mutate((s) => s.copyWith(autoRetryEnabled: enabled));
+
+  Future<void> setAutoRetryAttempts(int value) => _mutate(
+    (s) => s.copyWith(autoRetryAttempts: normalizeAutoRetryAttempts(value)),
+  );
+
+  Future<void> setPartialDownloadCleanup(String value) => _mutate(
+    (s) => s.copyWith(
+      partialDownloadCleanup: normalizePartialDownloadCleanup(value),
+    ),
+  );
+
   Future<void> _save(UiPreferences next) async {
     state = next;
     final prefs = ref.read(preferencesRepositoryProvider);
@@ -159,6 +233,23 @@ class UiPreferencesController extends Notifier<UiPreferences> {
     await prefs.set(prefHostRamReserveMb, next.hostRamReserveMb);
     await prefs.set(prefCloseToTray, next.closeToTray);
     await prefs.set(prefInitialView, next.initialView);
+    await prefs.set(prefDensity, next.density);
+    await prefs.set(prefRestoreSession, next.restoreSession);
+    await prefs.set(
+      prefBootVerificationTimeoutMinutes,
+      next.bootVerificationTimeoutMinutes,
+    );
+    await prefs.set(prefDefaultFirmware, next.defaultFirmware);
+    await prefs.set(prefDefaultAcceleration, next.defaultAcceleration);
+    await prefs.set(prefMaxConcurrentDownloads, next.maxConcurrentDownloads);
+    await prefs.set(
+      prefMaxConcurrentConversions,
+      next.maxConcurrentConversions,
+    );
+    await prefs.set(prefCatalogRefreshPolicy, next.catalogRefreshPolicy);
+    await prefs.set(prefAutoRetryEnabled, next.autoRetryEnabled);
+    await prefs.set(prefAutoRetryAttempts, next.autoRetryAttempts);
+    await prefs.set(prefPartialDownloadCleanup, next.partialDownloadCleanup);
   }
 }
 

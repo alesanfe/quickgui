@@ -2,6 +2,7 @@ import 'package:quickgui/features/machines/application/ports/proc.dart';
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
 import 'package:quickgui/features/machines/application/ports/virtualization_backend.dart';
+import 'package:quickgui/features/machines/domain/port_registry.dart';
 
 /// Base class for [VirtualizationBackend] decorators: forwards every
 /// call to [inner], so wrappers only override the methods where they
@@ -274,4 +275,12 @@ abstract class ForwardingVirtualizationBackend
       inner.startWithProfile(target, profile);
   @override
   Future<List<String>> listPlugins() => inner.listPlugins();
+
+  @override
+  Future<PortRegistryState> listPortReservations() =>
+      inner.listPortReservations();
+
+  @override
+  Future<int?> findFreeRegistryPort({required int lo, required int hi}) =>
+      inner.findFreeRegistryPort(lo: lo, hi: hi);
 }

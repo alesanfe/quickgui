@@ -23,12 +23,26 @@ class App extends ConsumerWidget {
     final uiPrefs = ref.watch(uiPreferencesProvider);
     return MaterialApp.router(
       routerConfig: ref.watch(appRouterProvider),
-      theme: uiPrefs.highContrast
-          ? AppTheme.highContrast(dark: false)
-          : AppTheme.light(),
-      darkTheme: uiPrefs.highContrast
-          ? AppTheme.highContrast(dark: true)
-          : AppTheme.dark(),
+      // QGUI-P1-064 density: applied here rather than inside AppTheme
+      // so the high-contrast variants inherit it unchanged.
+      theme:
+          (uiPrefs.highContrast
+                  ? AppTheme.highContrast(dark: false)
+                  : AppTheme.light())
+              .copyWith(
+                visualDensity: uiPrefs.density == 'compact'
+                    ? VisualDensity.compact
+                    : VisualDensity.standard,
+              ),
+      darkTheme:
+          (uiPrefs.highContrast
+                  ? AppTheme.highContrast(dark: true)
+                  : AppTheme.dark())
+              .copyWith(
+                visualDensity: uiPrefs.density == 'compact'
+                    ? VisualDensity.compact
+                    : VisualDensity.standard,
+              ),
       themeMode: ThemeMode.values[settings.themeMode.index],
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)

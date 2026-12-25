@@ -8076,7 +8076,7 @@ msgid "Backup and restore"
 msgstr "Copia de seguridad y restauración"
 
 msgid "Backup written {0} by QuickGUI {1}. Settings absent from the backup are left untouched — restoring never deletes."
-msgstr ""
+msgstr "Copia escrita el {0} por QuickGUI {1}. Los ajustes ausentes de la copia no se tocan — restaurar nunca borra."
 "Copia escrita el {0} por QuickGUI {1}. Los ajustes ausentes de la copia no"
 "se tocan — restaurar nunca borra."
 
@@ -8096,7 +8096,7 @@ msgid "Import settings"
 msgstr "Importar configuración"
 
 msgid "No automatic backups yet — one is written before every settings restore."
-msgstr ""
+msgstr "Aún no hay copias automáticas — se escribe una antes de cada restauración de ajustes."
 "Aún no hay copias automáticas — se escribe una antes de cada restauración."
 
 msgid "Restore settings"
@@ -8109,12 +8109,12 @@ msgid "Restore {0} settings"
 msgstr "Restaurar {0} ajustes"
 
 msgid "Restored {0} settings — the previous configuration is in the automatic backups"
-msgstr ""
+msgstr "{0} ajustes restaurados — la configuración anterior está en las copias automáticas"
 "Se restauraron {0} ajustes — la configuración anterior está en las copias"
 "automáticas"
 
 msgid "Restores a backup file — you pick which settings apply, and the current configuration is snapshotted first"
-msgstr ""
+msgstr "Restaura un archivo de copia — eliges qué ajustes se aplican y la configuración actual se preserva antes"
 "Restaura un archivo de copia — tú eliges qué ajustes se aplican, y antes se"
 "guarda una instantánea de la configuración actual"
 
@@ -8131,12 +8131,12 @@ msgid "Snapshots taken before every restore"
 msgstr "Instantáneas tomadas antes de cada restauración"
 
 msgid "The newest {0} snapshots are kept; older ones are pruned automatically."
-msgstr ""
+msgstr "Se conservan las {0} instantáneas más recientes; las antiguas se podan automáticamente."
 "Se conservan las {0} instantáneas más recientes; las antiguas se eliminan"
 "automáticamente."
 
 msgid "Writes your configuration to a file you can carry to another machine — credentials and histories are never included"
-msgstr ""
+msgstr "Escribe tu configuración en un archivo portable — las credenciales y los historiales nunca se incluyen"
 "Escribe tu configuración en un archivo que puedes llevar a otra máquina —"
 "las credenciales y los historiales nunca se incluyen"
 
@@ -8153,7 +8153,7 @@ msgid "Close to the system tray"
 msgstr "Cerrar a la bandeja del sistema"
 
 msgid "Closing the window hides it instead of quitting — the tray menu Quit remains the real exit. Applies only when a tray is available"
-msgstr ""
+msgstr "Cerrar la ventana la oculta en vez de salir — el Quit del menú de bandeja sigue siendo la salida real. Solo aplica cuando hay bandeja disponible"
 "Cerrar la ventana la oculta en vez de salir — la opción Salir del menú de la"
 "bandeja sigue siendo la salida real. Solo se aplica cuando hay una bandeja"
 "disponible"
@@ -8163,3 +8163,126 @@ msgstr "Vista inicial"
 
 msgid "Page the app opens on — applies to the next launch"
 msgstr "Página que abre la aplicación — se aplica en el próximo arranque"
+
+msgid "Assign free ports"
+msgstr "Asignar puertos libres"
+
+msgid "At startup"
+msgstr "Al arrancar"
+
+msgid "Automatically retry failures"
+msgstr "Reintentar fallos automáticamente"
+
+msgid "Boot verification timeout"
+msgstr "Tiempo de verificación de arranque"
+
+msgid "Catalogue updates"
+msgstr "Actualizaciones del catálogo"
+
+msgid "Clean stale"
+msgstr "Limpiar antiguas"
+
+msgid "Comfortable"
+msgstr "Cómoda"
+
+msgid "Compact"
+msgstr "Compacta"
+
+msgid "Compact fits more rows per screen; comfortable keeps airier spacing"
+msgstr "Compacta mete más filas por pantalla; cómoda mantiene un espaciado más aireado"
+
+msgid "Default acceleration"
+msgstr "Aceleración por defecto"
+
+msgid "Default firmware"
+msgstr "Firmware por defecto"
+
+msgid "Default observation window for verification boots — each run can still override it"
+msgstr "Ventana de observación por defecto para arranques de verificación — cada ejecución puede anularla"
+
+msgid "Density"
+msgstr "Densidad"
+
+msgid "Disk conversions are CPU and IO heavy — extras queue instead of thrashing the disk"
+msgstr "Las conversiones de disco cargan CPU y E/S — el exceso espera en vez de saturar el disco"
+
+msgid "Downloads beyond the limit queue in the activity centre and start as slots free"
+msgstr "Las descargas que superan el límite esperan en el centro de actividad y arrancan al liberarse huecos"
+
+msgid "EFI (UEFI)"
+msgstr "EFI (UEFI)"
+
+msgid "Held by pid {0}"
+msgstr "Ocupado por el pid {0}"
+
+msgid "Held by {0} (pid {1})"
+msgstr "Ocupado por {0} (pid {1})"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Maximum simultaneous conversions"
+msgstr "Conversiones simultáneas máximas"
+
+msgid "Maximum simultaneous downloads"
+msgstr "Descargas simultáneas máximas"
+
+msgid "No free port could be assigned — the ranges are exhausted. Choose ports manually in the machine settings."
+msgstr "No se pudo asignar ningún puerto libre — los rangos están agotados. Elige puertos manualmente en los ajustes de la máquina."
+
+msgid "No ports reserved"
+msgstr "Sin puertos reservados"
+
+msgid "Partial download cleanup"
+msgstr "Limpieza de descargas parciales"
+
+msgid "Port registry"
+msgstr "Registro de puertos"
+
+msgid "Port {0}"
+msgstr "Puerto {0}"
+
+msgid "Ports are reserved while machines run and freed when they stop"
+msgstr "Los puertos se reservan mientras las máquinas corren y se liberan al parar"
+
+msgid "Ports reassigned: {0}"
+msgstr "Puertos reasignados: {0}"
+
+msgid "Ports reassigned: {0}. Still unresolved: {1}"
+msgstr "Puertos reasignados: {0}. Sin resolver aún: {1}"
+
+msgid "Ports {0}–{1}"
+msgstr "Puertos {0}–{1}"
+
+msgid "Refresh catalogue"
+msgstr "Refresh catalogue"
+
+msgid "Reopen the page that was open when the app closed — overrides the initial view"
+msgstr "Reabrir la página abierta al cerrar la app — anula la vista inicial"
+
+msgid "Restore session"
+msgstr "Restaurar sesión"
+
+msgid "Retries operations whose failure is safe to repeat — downloads, starts, stops. Destructive operations never retry automatically"
+msgstr "Reintenta operaciones cuyo fallo es seguro repetir — descargas, arranques, paradas. Las destructivas nunca se reintentan automáticamente"
+
+msgid "Retry attempts"
+msgstr "Intentos de reintento"
+
+msgid "Stale removes abandoned partial downloads untouched for a week at startup; keep preserves them for resuming"
+msgstr "Limpiar antiguas borra al arrancar las descargas parciales abandonadas una semana; conservar las mantiene para reanudar"
+
+msgid "The operating system list is baked into quickget — refreshing picks up an updated quickget without restarting"
+msgstr "La lista de sistemas operativos va dentro de quickget — refrescar recoge un quickget actualizado sin reiniciar"
+
+msgid "Total attempts per operation including the original run"
+msgstr "Intentos totales por operación incluyendo la ejecución original"
+
+msgid "Written into newly created machines — kvm is fast where supported; tcg always works but is much slower"
+msgstr "Se escribe en las máquinas recién creadas — kvm es rápido donde se soporta; tcg siempre funciona pero es mucho más lento"
+
+msgid "Written into newly created machines — overriding the per-OS choice can produce machines that do not boot"
+msgstr "Se escribe en las máquinas recién creadas — anular la elección por sistema puede producir máquinas que no arrancan"
+
+msgid "TCG"
+msgstr "TCG"

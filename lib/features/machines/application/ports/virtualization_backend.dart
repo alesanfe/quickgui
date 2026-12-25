@@ -1,5 +1,6 @@
 import 'package:quickgui/features/machines/domain/backend_envelopes.dart';
 import 'package:quickgui/features/machines/domain/guest_ip.dart';
+import 'package:quickgui/features/machines/domain/port_registry.dart';
 
 import 'proc.dart';
 
@@ -382,4 +383,14 @@ abstract class VirtualizationBackend {
 
   /// quickemu-plugin-* on PATH (`--plugins`).
   Future<List<String>> listPlugins();
+
+  /// QGUI-P1-044: the cross-instance port registry snapshot. Backends
+  /// without the registry tool report `supported: false` — never an
+  /// error, since absence of the feature must not break diagnostics.
+  Future<PortRegistryState> listPortReservations();
+
+  /// Finds an unreserved port in `[lo, hi]` consulting the global
+  /// registry (and the host's bound sockets where the backend checks
+  /// them). Null when the range is exhausted or the tool is absent.
+  Future<int?> findFreeRegistryPort({required int lo, required int hi});
 }

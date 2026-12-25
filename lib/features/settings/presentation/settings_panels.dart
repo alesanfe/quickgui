@@ -244,6 +244,92 @@ extension on _SettingsPageState {
           prefs.initialView,
           () => prefsCtl.setInitialView(defaults.initialView),
         ),
+      if (prefs.restoreSession != defaults.restoreSession)
+        (
+          _SettingsScope.behaviour,
+          context.t('Restore session'),
+          context.t('Enabled'),
+          () => prefsCtl.setRestoreSession(defaults.restoreSession),
+        ),
+      if (prefs.bootVerificationTimeoutMinutes !=
+          defaults.bootVerificationTimeoutMinutes)
+        (
+          _SettingsScope.behaviour,
+          context.t('Boot verification timeout'),
+          '${prefs.bootVerificationTimeoutMinutes}',
+          () => prefsCtl.setBootVerificationTimeoutMinutes(
+            defaults.bootVerificationTimeoutMinutes,
+          ),
+        ),
+      if (prefs.defaultFirmware != defaults.defaultFirmware)
+        (
+          _SettingsScope.vms,
+          context.t('Default firmware'),
+          prefs.defaultFirmware,
+          () => prefsCtl.setDefaultFirmware(defaults.defaultFirmware),
+        ),
+      if (prefs.defaultAcceleration != defaults.defaultAcceleration)
+        (
+          _SettingsScope.vms,
+          context.t('Default acceleration'),
+          prefs.defaultAcceleration,
+          () => prefsCtl.setDefaultAcceleration(defaults.defaultAcceleration),
+        ),
+      if (prefs.maxConcurrentDownloads != defaults.maxConcurrentDownloads)
+        (
+          _SettingsScope.behaviour,
+          context.t('Maximum simultaneous downloads'),
+          '${prefs.maxConcurrentDownloads}',
+          () => prefsCtl.setMaxConcurrentDownloads(
+            defaults.maxConcurrentDownloads,
+          ),
+        ),
+      if (prefs.maxConcurrentConversions != defaults.maxConcurrentConversions)
+        (
+          _SettingsScope.behaviour,
+          context.t('Maximum simultaneous conversions'),
+          '${prefs.maxConcurrentConversions}',
+          () => prefsCtl.setMaxConcurrentConversions(
+            defaults.maxConcurrentConversions,
+          ),
+        ),
+      if (prefs.autoRetryEnabled != defaults.autoRetryEnabled)
+        (
+          _SettingsScope.behaviour,
+          context.t('Automatically retry failures'),
+          context.t('Enabled'),
+          () => prefsCtl.setAutoRetryEnabled(defaults.autoRetryEnabled),
+        ),
+      if (prefs.autoRetryAttempts != defaults.autoRetryAttempts)
+        (
+          _SettingsScope.behaviour,
+          context.t('Retry attempts'),
+          '${prefs.autoRetryAttempts}',
+          () => prefsCtl.setAutoRetryAttempts(defaults.autoRetryAttempts),
+        ),
+      if (prefs.partialDownloadCleanup != defaults.partialDownloadCleanup)
+        (
+          _SettingsScope.behaviour,
+          context.t('Partial download cleanup'),
+          prefs.partialDownloadCleanup,
+          () => prefsCtl.setPartialDownloadCleanup(
+            defaults.partialDownloadCleanup,
+          ),
+        ),
+      if (prefs.catalogRefreshPolicy != defaults.catalogRefreshPolicy)
+        (
+          _SettingsScope.behaviour,
+          context.t('Catalogue updates'),
+          prefs.catalogRefreshPolicy,
+          () => prefsCtl.setCatalogRefreshPolicy(defaults.catalogRefreshPolicy),
+        ),
+      if (prefs.density != defaults.density)
+        (
+          _SettingsScope.appearance,
+          context.t('Density'),
+          prefs.density,
+          () => prefsCtl.setDensity(defaults.density),
+        ),
       if (!prefs.notifyOnDownloadEnd)
         (
           _SettingsScope.behaviour,

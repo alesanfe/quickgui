@@ -11,7 +11,8 @@ extension on _ManagerState {
   /// on every unknown (unprobeable memory, unparseable conf ram):
   /// the gate exists to refuse starts that are *obviously* wrong,
   /// never to invent a refusal of its own.
-  Future<String?> _startGateBlockReason(String currentVm) async {
+  Future<({String message, List<StartPortConflict> conflicts})?>
+  _startGateBlockReason(String currentVm) async {
     // Limits come from uiPreferences — the same validated, clamped
     // values the settings page edits — never re-read raw here. The
     // hydration barrier matters: a user-configured cap of 8 read as
@@ -52,7 +53,10 @@ extension on _ManagerState {
       portConflicts: portConflicts,
     );
     if (decision.allowed || !mounted) return null;
-    return switch (decision.reason) {
+    final conflicts = decision.reason == StartBlockReason.portConflict
+        ? (decision.conflicts ?? const <StartPortConflict>[])
+        : const <StartPortConflict>[];
+    final message = switch (decision.reason) {
       StartBlockReason.cap => context.t(
         'The host already runs {0} virtual machines (the configured maximum). Stop one first, or raise the limit in Settings.',
         args: ['${_activeVms.length}'],
@@ -78,6 +82,8 @@ extension on _ManagerState {
       ),
       null => null,
     };
+    if (message == null) return null;
+    return (message: message, conflicts: conflicts);
   }
 
   /// Display override for the launch: the conf `display` key wins,
@@ -91,6 +97,51 @@ extension on _ManagerState {
       return confDisplay == 'none' ? null : confDisplay;
     }
     return _spicy ? 'spice' : null;
+  }
+
+  /// QGUI-P1-044: rewrites the conflicting ports through the global
+  /// registry and retries the start. The retry re-runs the whole
+  /// gate — reassignment is a best-effort assist, not a bypass.
+  Future<void> _reassignPortsAndStart(
+    String currentVm,
+    List<StartPortConflict> conflicts,
+  ) async {
+    final confPath = _vmConfFiles[currentVm] ?? '$currentVm.conf';
+    final result = await reassignVmPorts(
+      ref.read(vmConfigStoreProvider),
+      ref.read(backendProvider),
+      confPath,
+      conflicts,
+    );
+    if (!mounted) return;
+    if (result.applied.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.t(
+              'No free port could be assigned — the ranges are exhausted. Choose ports manually in the machine settings.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    final changes = result.applied
+        .map((r) => '${r.key} ${r.oldPort} → ${r.newPort}')
+        .join(', ');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.unresolved.isEmpty
+              ? context.t('Ports reassigned: {0}', args: [changes])
+              : context.t(
+                  'Ports reassigned: {0}. Still unresolved: {1}',
+                  args: [changes, result.unresolved.join(', ')],
+                ),
+        ),
+      ),
+    );
+    await _startVm(currentVm);
   }
 
   Future<void> _startVm(String currentVm) async {
@@ -108,12 +159,20 @@ extension on _ManagerState {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(dialogContext.t('Cannot start the machine')),
-          content: Text(gateBlock),
+          content: Text(gateBlock.message),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: Text(dialogContext.t('Cancel')),
             ),
+            if (gateBlock.conflicts.isNotEmpty)
+              FilledButton.tonal(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop(false);
+                  _reassignPortsAndStart(currentVm, gateBlock.conflicts);
+                },
+                child: Text(dialogContext.t('Assign free ports')),
+              ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(dialogContext.t('Wait in queue')),

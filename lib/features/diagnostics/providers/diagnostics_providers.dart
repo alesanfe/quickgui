@@ -11,6 +11,7 @@ import 'package:quickgui/features/diagnostics/domain/backend_preflight.dart';
 import 'package:quickgui/features/diagnostics/domain/diagnostics_report.dart';
 import 'package:quickgui/features/diagnostics/infrastructure/system_backend_preflight.dart';
 import 'package:quickgui/features/diagnostics/infrastructure/system_host_probe.dart';
+import 'package:quickgui/features/machines/domain/port_registry.dart';
 
 /// Host probe; overridden with a fake in tests.
 final Provider<HostProbe> hostProbeProvider = Provider<HostProbe>(
@@ -54,6 +55,14 @@ final FutureProvider<CapabilityManifest?> capabilityManifestProvider =
     });
 
 /// Diagnostics report; `ref.invalidate(diagnosticsProvider)` refreshes it.
+/// QGUI-P1-044: the cross-instance port registry snapshot — which
+/// host ports other quickemu/quickgui instances hold right now. The
+/// panel reads live: every rebuild re-queries the tool.
+final FutureProvider<PortRegistryState> portRegistryProvider =
+    FutureProvider<PortRegistryState>(
+      (ref) => ref.read(backendProvider).listPortReservations(),
+    );
+
 final FutureProvider<DiagnosticsReport> diagnosticsProvider =
     FutureProvider<DiagnosticsReport>((ref) async {
       // REL-003: the manifest is a nicety, not a prerequisite — a stuck

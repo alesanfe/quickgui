@@ -142,3 +142,71 @@ const String prefCloseToTray = 'closeToTray';
 /// `initialViewChoices` (domain/ui_preferences.dart). Read once at
 /// startup; unknown values fall back to the dashboard.
 const String prefInitialView = 'initialView';
+
+/// QGUI-P1-064: interface density — 'comfortable' (default) or
+/// 'compact'. Applied as the theme's VisualDensity.
+const String prefDensity = 'density';
+
+/// QGUI-P1-064: catalogue refresh policy — 'startup' (default: query
+/// quickget once per launch), 'daily' (re-query when the snapshot is
+/// older than a day), 'manual' (only when the user asks). The
+/// catalogue is baked into the quickget binary, so refreshes matter
+/// when the binary was updated under a running session.
+const String prefCatalogRefreshPolicy = 'catalogRefreshPolicy';
+
+/// Timestamp (ms since epoch) of the last successful catalogue load —
+/// the daily policy's staleness input.
+const String prefCatalogLoadedAt = 'catalogLoadedAt';
+
+/// QGUI-P1-064: reopen the page that was open when the app closed,
+/// instead of the configured initial view.
+const String prefRestoreSession = 'restoreSession';
+
+/// QGUI-P1-064: the last top-level branch the user navigated to —
+/// written by the shell on every navigation, read once at startup
+/// when [prefRestoreSession] is on.
+const String prefLastRoute = 'lastRoute';
+
+/// QGUI-P1-065: default boot-verification timeout in minutes —
+/// seeds the per-run dialog, which stays free to override it.
+const String prefBootVerificationTimeoutMinutes =
+    'bootVerificationTimeoutMinutes';
+
+/// QGUI-P1-065: firmware written into newly created machines —
+/// 'auto' (backend decides), 'efi' or 'legacy'. Overriding the
+/// backend's per-OS choice can produce machines that do not boot;
+/// the tile copy says so.
+const String prefDefaultFirmware = 'defaultFirmware';
+
+/// QGUI-P1-065: acceleration written into newly created machines —
+/// 'auto' (backend detects), 'kvm' or 'tcg'. Forcing tcg is the
+/// slow-but-always-works fallback; forcing kvm on a host without it
+/// fails at launch.
+const String prefDefaultAcceleration = 'defaultAcceleration';
+
+/// QGUI-P1-065: maximum simultaneous downloads — additional requests
+/// queue in the activity centre and dispatch as slots free
+/// (0 = unlimited, the pre-queue behaviour).
+const String prefMaxConcurrentDownloads = 'maxConcurrentDownloads';
+
+/// QGUI-P1-065: maximum simultaneous disk conversions — qemu-img is
+/// CPU- and IO-heavy, so extras queue (0 = unlimited).
+const String prefMaxConcurrentConversions = 'maxConcurrentConversions';
+
+/// QGUI-P1-065: automatically retry operations that failed with a
+/// retryable cause — network drops, transient backend errors. Off by
+/// default: unattended retries of destructive-adjacent work are the
+/// wrong surprise, so this is an explicit opt-in.
+const String prefAutoRetryEnabled = 'autoRetryEnabled';
+
+/// QGUI-P1-065: attempts per operation when auto-retry is on,
+/// including the original run (clamped 1..5).
+const String prefAutoRetryAttempts = 'autoRetryAttempts';
+
+/// QGUI-P1-065: automatic cleanup of quickget's partial-download
+/// staging cache — 'keep' (never touch it, the default) or 'stale'
+/// (delete `.part` files untouched for a week at startup: an actively
+/// downloading file is written continuously, so age means abandoned).
+/// Per-download association is impossible by design — cache keys are
+/// sha256(url) — so cancellation never triggers cleanup, only age.
+const String prefPartialDownloadCleanup = 'partialDownloadCleanup';

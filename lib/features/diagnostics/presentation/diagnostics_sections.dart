@@ -106,6 +106,68 @@ class _InventorySection extends ConsumerWidget {
 
 /// quickemu-plugin-* found on PATH — each row can dispatch the plugin
 /// with optional arguments (`--plugin <name> [args]`).
+/// QGUI-P1-044: which host ports the cross-instance registry reports
+/// as reserved. This is the global view the per-VM conflict check
+/// cannot give — a port held by another quickgui instance on this
+/// host explains conflicts the machine list alone never surfaces.
+class _PortRegistrySection extends ConsumerWidget {
+  const _PortRegistrySection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final registry = ref.watch(portRegistryProvider);
+    return registry.when(
+      data: (state) {
+        if (!state.supported) return const SizedBox.shrink();
+        if (state.reservations.isEmpty && state.ranges.isEmpty) {
+          return SectionCard(context.t('Port registry'), [
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.lan_outlined),
+              title: Text(context.t('No ports reserved')),
+              subtitle: Text(
+                context.t(
+                  'Ports are reserved while machines run and freed when they stop',
+                ),
+              ),
+            ),
+          ]);
+        }
+        return SectionCard(context.t('Port registry'), [
+          for (final r in state.reservations)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.lan),
+              title: Text(context.t('Port {0}', args: ['${r.port}'])),
+              subtitle: Text(
+                r.instance.isNotEmpty
+                    ? context.t(
+                        'Held by {0} (pid {1})',
+                        args: [r.instance, '${r.pid ?? '?'}'],
+                      )
+                    : context.t('Held by pid {0}', args: ['${r.pid ?? '?'}']),
+              ),
+            ),
+          for (final range in state.ranges)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.linear_scale),
+              title: Text(
+                context.t(
+                  'Ports {0}–{1}',
+                  args: ['${range.lo}', '${range.hi}'],
+                ),
+              ),
+              subtitle: Text(range.note.isNotEmpty ? range.note : range.owner),
+            ),
+        ]);
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
 class _PluginsSection extends ConsumerWidget {
   const _PluginsSection();
 

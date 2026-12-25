@@ -40,6 +40,14 @@ class _OperatingSystemSelectionState
   void initState() {
     focusNode.requestFocus();
     super.initState();
+    // QGUI-P1-064: the daily refresh policy evaluates when the
+    // catalogue UI opens — opening the catalogue is the one moment a
+    // stale snapshot actually costs the user anything.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(osCatalogueControllerProvider.notifier).refreshIfPolicyDue();
+      }
+    });
   }
 
   @override
@@ -95,6 +103,18 @@ class _OperatingSystemSelectionState
     return Scaffold(
       appBar: AppBar(
         title: Text(context.t('Select operating system')),
+        actions: [
+          IconButton(
+            tooltip: context.t('Refresh catalogue'),
+            icon: Icon(
+              Icons.refresh,
+              semanticLabel: context.t('Refresh catalogue'),
+            ),
+            onPressed: () {
+              ref.read(osCatalogueControllerProvider.notifier).refresh();
+            },
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(kToolbarHeight),
           child: AutocompleteSearchBar(

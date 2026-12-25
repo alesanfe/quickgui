@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gettext_i18n/gettext_i18n.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:quickgui/features/create/application/conversion_slots.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/features/activity/domain/app_operation.dart';
 import 'package:quickgui/features/activity/providers/activity_providers.dart';
 import 'package:quickgui/features/create/domain/os_detect.dart';
@@ -119,9 +121,17 @@ Future<void> importImageFile(
         .start(OperationKind.convert, vmName);
     ProcResult conv;
     try {
-      conv = await ref
-          .read(backendProvider)
-          .convertDiskImage(imagePath, output);
+      // QGUI-P1-065: conversions admit through the shared semaphore —
+      // simultaneous qemu-img runs thrash the disk both compete for.
+      await ref.read(uiPreferencesProvider.notifier).ensureLoaded();
+      final cap = ref.read(uiPreferencesProvider).maxConcurrentConversions;
+      conv = await ref.read(conversionSlotsProvider).run(cap, () {
+        // Admitted — the operation leaves the queued state now.
+        ref
+            .read(activityProvider.notifier)
+            .update(op, const OperationState.running());
+        return ref.read(backendProvider).convertDiskImage(imagePath, output);
+      });
     } catch (e) {
       conv = ProcResult(1, '', '$e');
     }

@@ -8150,3 +8150,126 @@ msgstr "Initial view"
 
 msgid "Page the app opens on — applies to the next launch"
 msgstr "Page the app opens on — applies to the next launch"
+
+msgid "Assign free ports"
+msgstr "Assign free ports"
+
+msgid "At startup"
+msgstr "At startup"
+
+msgid "Automatically retry failures"
+msgstr "Automatically retry failures"
+
+msgid "Boot verification timeout"
+msgstr "Boot verification timeout"
+
+msgid "Catalogue updates"
+msgstr "Catalogue updates"
+
+msgid "Clean stale"
+msgstr "Clean stale"
+
+msgid "Comfortable"
+msgstr "Comfortable"
+
+msgid "Compact"
+msgstr "Compact"
+
+msgid "Compact fits more rows per screen; comfortable keeps airier spacing"
+msgstr "Compact fits more rows per screen; comfortable keeps airier spacing"
+
+msgid "Default acceleration"
+msgstr "Default acceleration"
+
+msgid "Default firmware"
+msgstr "Default firmware"
+
+msgid "Default observation window for verification boots — each run can still override it"
+msgstr "Default observation window for verification boots — each run can still override it"
+
+msgid "Density"
+msgstr "Density"
+
+msgid "Disk conversions are CPU and IO heavy — extras queue instead of thrashing the disk"
+msgstr "Disk conversions are CPU and IO heavy — extras queue instead of thrashing the disk"
+
+msgid "Downloads beyond the limit queue in the activity centre and start as slots free"
+msgstr "Downloads beyond the limit queue in the activity centre and start as slots free"
+
+msgid "EFI (UEFI)"
+msgstr "EFI (UEFI)"
+
+msgid "Held by pid {0}"
+msgstr "Held by pid {0}"
+
+msgid "Held by {0} (pid {1})"
+msgstr "Held by {0} (pid {1})"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Maximum simultaneous conversions"
+msgstr "Maximum simultaneous conversions"
+
+msgid "Maximum simultaneous downloads"
+msgstr "Maximum simultaneous downloads"
+
+msgid "No free port could be assigned — the ranges are exhausted. Choose ports manually in the machine settings."
+msgstr "No free port could be assigned — the ranges are exhausted. Choose ports manually in the machine settings."
+
+msgid "No ports reserved"
+msgstr "No ports reserved"
+
+msgid "Partial download cleanup"
+msgstr "Partial download cleanup"
+
+msgid "Port registry"
+msgstr "Port registry"
+
+msgid "Port {0}"
+msgstr "Port {0}"
+
+msgid "Ports are reserved while machines run and freed when they stop"
+msgstr "Ports are reserved while machines run and freed when they stop"
+
+msgid "Ports reassigned: {0}"
+msgstr "Ports reassigned: {0}"
+
+msgid "Ports reassigned: {0}. Still unresolved: {1}"
+msgstr "Ports reassigned: {0}. Still unresolved: {1}"
+
+msgid "Ports {0}–{1}"
+msgstr "Ports {0}–{1}"
+
+msgid "Refresh catalogue"
+msgstr "Refresh catalogue"
+
+msgid "Reopen the page that was open when the app closed — overrides the initial view"
+msgstr "Reopen the page that was open when the app closed — overrides the initial view"
+
+msgid "Restore session"
+msgstr "Restore session"
+
+msgid "Retries operations whose failure is safe to repeat — downloads, starts, stops. Destructive operations never retry automatically"
+msgstr "Retries operations whose failure is safe to repeat — downloads, starts, stops. Destructive operations never retry automatically"
+
+msgid "Retry attempts"
+msgstr "Retry attempts"
+
+msgid "Stale removes abandoned partial downloads untouched for a week at startup; keep preserves them for resuming"
+msgstr "Stale removes abandoned partial downloads untouched for a week at startup; keep preserves them for resuming"
+
+msgid "The operating system list is baked into quickget — refreshing picks up an updated quickget without restarting"
+msgstr "The operating system list is baked into quickget — refreshing picks up an updated quickget without restarting"
+
+msgid "Total attempts per operation including the original run"
+msgstr "Total attempts per operation including the original run"
+
+msgid "Written into newly created machines — kvm is fast where supported; tcg always works but is much slower"
+msgstr "Written into newly created machines — kvm is fast where supported; tcg always works but is much slower"
+
+msgid "Written into newly created machines — overriding the per-OS choice can produce machines that do not boot"
+msgstr "Written into newly created machines — overriding the per-OS choice can produce machines that do not boot"
+
+msgid "TCG"
+msgstr "TCG"

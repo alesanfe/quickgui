@@ -20,6 +20,17 @@ class UiPreferences {
     this.hostRamReserveMb = 2048,
     this.closeToTray = false,
     this.initialView = 'home',
+    this.density = 'comfortable',
+    this.restoreSession = false,
+    this.bootVerificationTimeoutMinutes = 2,
+    this.defaultFirmware = 'auto',
+    this.defaultAcceleration = 'auto',
+    this.maxConcurrentDownloads = 2,
+    this.maxConcurrentConversions = 1,
+    this.catalogRefreshPolicy = 'startup',
+    this.autoRetryEnabled = false,
+    this.autoRetryAttempts = 2,
+    this.partialDownloadCleanup = 'keep',
   });
 
   /// Machines list refresh period (seconds).
@@ -85,6 +96,41 @@ class UiPreferences {
   /// read once at startup, so changes apply to the next launch.
   final String initialView;
 
+  /// QGUI-P1-064: interface density — 'comfortable' or 'compact'.
+  final String density;
+
+  /// QGUI-P1-064: reopen the last-open page instead of [initialView].
+  final bool restoreSession;
+
+  /// QGUI-P1-065: boot-verification timeout seed (minutes, 1..60).
+  final int bootVerificationTimeoutMinutes;
+
+  /// QGUI-P1-065: firmware for newly created machines — 'auto',
+  /// 'efi' or 'legacy'.
+  final String defaultFirmware;
+
+  /// QGUI-P1-065: acceleration for newly created machines — 'auto',
+  /// 'kvm' or 'tcg'.
+  final String defaultAcceleration;
+
+  /// QGUI-P1-065: maximum simultaneous downloads (0 = unlimited).
+  final int maxConcurrentDownloads;
+
+  /// QGUI-P1-065: maximum simultaneous conversions (0 = unlimited).
+  final int maxConcurrentConversions;
+
+  /// QGUI-P1-064: 'startup' | 'daily' | 'manual'.
+  final String catalogRefreshPolicy;
+
+  /// QGUI-P1-065: automatically retry retryable failures.
+  final bool autoRetryEnabled;
+
+  /// QGUI-P1-065: total attempts per operation under auto-retry.
+  final int autoRetryAttempts;
+
+  /// QGUI-P1-065: `.part` handling on cancel — 'keep' or 'delete'.
+  final String partialDownloadCleanup;
+
   UiPreferences copyWith({
     int? refreshIntervalSeconds,
     String? preferredViewer,
@@ -104,6 +150,17 @@ class UiPreferences {
     int? hostRamReserveMb,
     bool? closeToTray,
     String? initialView,
+    String? density,
+    bool? restoreSession,
+    int? bootVerificationTimeoutMinutes,
+    String? defaultFirmware,
+    String? defaultAcceleration,
+    int? maxConcurrentDownloads,
+    int? maxConcurrentConversions,
+    String? catalogRefreshPolicy,
+    bool? autoRetryEnabled,
+    int? autoRetryAttempts,
+    String? partialDownloadCleanup,
   }) => UiPreferences(
     refreshIntervalSeconds:
         refreshIntervalSeconds ?? this.refreshIntervalSeconds,
@@ -124,6 +181,21 @@ class UiPreferences {
     hostRamReserveMb: hostRamReserveMb ?? this.hostRamReserveMb,
     closeToTray: closeToTray ?? this.closeToTray,
     initialView: initialView ?? this.initialView,
+    density: density ?? this.density,
+    restoreSession: restoreSession ?? this.restoreSession,
+    bootVerificationTimeoutMinutes:
+        bootVerificationTimeoutMinutes ?? this.bootVerificationTimeoutMinutes,
+    defaultFirmware: defaultFirmware ?? this.defaultFirmware,
+    defaultAcceleration: defaultAcceleration ?? this.defaultAcceleration,
+    maxConcurrentDownloads:
+        maxConcurrentDownloads ?? this.maxConcurrentDownloads,
+    maxConcurrentConversions:
+        maxConcurrentConversions ?? this.maxConcurrentConversions,
+    catalogRefreshPolicy: catalogRefreshPolicy ?? this.catalogRefreshPolicy,
+    autoRetryEnabled: autoRetryEnabled ?? this.autoRetryEnabled,
+    autoRetryAttempts: autoRetryAttempts ?? this.autoRetryAttempts,
+    partialDownloadCleanup:
+        partialDownloadCleanup ?? this.partialDownloadCleanup,
   );
 }
 
@@ -137,3 +209,56 @@ const initialViewChoices = ['home', 'machines', 'create', 'activity'];
 /// requirement).
 String normalizeInitialView(Object? raw) =>
     raw is String && initialViewChoices.contains(raw) ? raw : 'home';
+
+/// Validated density — anything unknown is comfortable, the
+/// least-surprise default.
+String normalizeDensity(Object? raw) =>
+    raw == 'compact' ? 'compact' : 'comfortable';
+
+/// Validated firmware preference — the three honest states; anything
+/// else means "let the backend decide", which is always safe.
+String normalizeFirmware(Object? raw) =>
+    raw is String && (raw == 'efi' || raw == 'legacy') ? raw : 'auto';
+
+/// Validated acceleration preference — same contract as firmware.
+String normalizeAcceleration(Object? raw) =>
+    raw is String && (raw == 'kvm' || raw == 'tcg') ? raw : 'auto';
+
+/// Validated boot timeout in minutes, clamped into the range the
+/// per-run dialog can represent sensibly.
+int normalizeBootTimeoutMinutes(Object? raw) {
+  final v = raw is int ? raw : 2;
+  return v < 1 ? 1 : (v > 60 ? 60 : v);
+}
+
+/// Validated download cap — 1..8 or 0 for unlimited; corrupt values
+/// fall back to the default of two.
+int normalizeMaxConcurrentDownloads(Object? raw) {
+  if (raw is! int) return 2;
+  if (raw == 0) return 0;
+  return raw < 1 ? 1 : (raw > 8 ? 8 : raw);
+}
+
+/// Validated auto-retry attempts, clamped 1..5.
+int normalizeAutoRetryAttempts(Object? raw) {
+  final v = raw is int ? raw : 2;
+  return v < 1 ? 1 : (v > 5 ? 5 : v);
+}
+
+/// Validated partial-download cleanup policy.
+String normalizePartialDownloadCleanup(Object? raw) =>
+    raw == 'stale' ? 'stale' : 'keep';
+
+/// Validated conversion cap — 1..4 or 0 for unlimited; corrupt values
+/// fall back to one-at-a-time, the disk-friendly default.
+int normalizeMaxConcurrentConversions(Object? raw) {
+  if (raw is! int) return 1;
+  if (raw == 0) return 0;
+  return raw < 1 ? 1 : (raw > 4 ? 4 : raw);
+}
+
+/// Validated catalogue policy — anything unknown is startup.
+String normalizeCatalogRefreshPolicy(Object? raw) {
+  const valid = {'startup', 'daily', 'manual'};
+  return raw is String && valid.contains(raw) ? raw : 'startup';
+}

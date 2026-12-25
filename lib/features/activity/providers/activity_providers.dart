@@ -19,6 +19,7 @@ import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:path/path.dart' as p;
 import 'package:quickgui/shared/providers/preferences_providers.dart';
+import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 part 'activity_providers_history.dart';
 part 'activity_providers_watch.dart';
 
@@ -123,6 +124,10 @@ class ActivityController extends Notifier<ActivityState> {
       timer.cancel();
     }
     _watchRetryTimers.clear();
+    for (final timer in _autoRetryTimers.values) {
+      timer.cancel();
+    }
+    _autoRetryTimers.clear();
     _watchAttempts.clear();
   }
 
@@ -425,6 +430,21 @@ class ActivityController extends Notifier<ActivityState> {
   /// the ops themselves, which still complete via their futures.
   final Map<String, StreamSubscription<OperationEntry>> _watchSubs = {};
   final Map<String, Timer> _watchRetryTimers = {};
+
+  /// QGUI-P1-065 auto-retry: per-kind re-dispatchers registered by the
+  /// flows that own them (downloads re-enter their own funnel). Kinds
+  /// without a dispatcher fall back to the central VM-action [retry].
+  final _retryDispatchers =
+      <OperationKind, void Function(OperationHistoryEntry)>{};
+  final Map<String, Timer> _autoRetryTimers = {};
+
+  /// Registers the re-entry point auto-retry uses for [kind]. Flows
+  /// with structured retry parameters (downloads) must re-enter their
+  /// own funnel — the generic VM-action path cannot rebuild them.
+  void registerRetryDispatcher(
+    OperationKind kind,
+    void Function(OperationHistoryEntry) dispatcher,
+  ) => _retryDispatchers[kind] = dispatcher;
   final Map<String, int> _watchAttempts = {};
 
   /// Display-target → conf stem for ops whose [AppOperation.target]
@@ -435,6 +455,16 @@ class ActivityController extends Notifier<ActivityState> {
   /// Retry backoff base (× attempt number). Public so tests can shrink
   /// it — production keeps the 2s default.
   Duration watchRetryDelay = const Duration(seconds: 2);
+
+  /// Auto-retry backoff base (× attempt number) — same test-seam
+  /// contract as [watchRetryDelay].
+  Duration autoRetryDelay = const Duration(seconds: 5);
+
+  /// Live backend op-watch subscriptions — the app-owned subscription
+  /// surface the P1-074 metrics report. Framework-internal listener
+  /// counts are not exposed by Riverpod; these are the subscriptions
+  /// quickgui itself creates and is therefore responsible for.
+  int get activeWatchCount => _watchSubs.length;
 
   bool _hasActiveOpsFor(String target) =>
       state.active.any((op) => op.target == target);
@@ -532,6 +562,10 @@ class ActivityController extends Notifier<ActivityState> {
           );
         }
       }
+      // QGUI-P1-065: auto-retry evaluation happens once the entry is
+      // in history — the policy reads preferences and chain depth, so
+      // it must run after the state mutation, never before.
+      if (next is OperationFailed) _maybeAutoRetry(newEntry);
       _maybeTeardownWatch(op.target);
       unawaitedLogged(_persist(), AppLog.preferences, 'persist activity');
     } else {
@@ -638,6 +672,66 @@ class ActivityController extends Notifier<ActivityState> {
   /// determine the real result.
   void markInterrupted(AppOperation op) {
     update(op, const OperationState.interrupted());
+  }
+
+  /// QGUI-P1-065: schedules an automatic retry when the policy allows
+  /// it. The gate is deliberately strict, in order:
+  /// - the user opted in (off by default — unattended retries are an
+  ///   explicit choice, never a surprise);
+  /// - the failure is retryable and its spec declares `idempotent`:
+  ///   repeating must never add harm, so deletes, clones, resizes and
+  ///   snapshot work never qualify regardless of the setting;
+  /// - the chain is within the attempts budget;
+  /// - no retry is already in flight for the same target.
+  void _maybeAutoRetry(OperationHistoryEntry entry) {
+    try {
+      final spec = entry.retrySpec;
+      if (!entry.retryable || spec == null) return;
+      if (!spec.idempotent || spec.regeneratesPlan) return;
+      if (entry.status != OperationStatus.failed) return;
+      final prefs = ref.read(uiPreferencesProvider);
+      if (!prefs.autoRetryEnabled) return;
+      if (attemptNumber(entry) >= prefs.autoRetryAttempts) return;
+      if (retryInFlight(entry)) return;
+      // Linear backoff — attempt 1 retries after 5 s, attempt 2 after
+      // 10 s. The timer revalidates everything on firing: the user may
+      // have acknowledged, ignored or manually retried in between.
+      // Entries restored from old journals can lack an id — they
+      // cannot be scheduled, which is correct: auto-retry applies to
+      // fresh failures, never to resurrected history.
+      final entryId = entry.id;
+      if (entryId == null) return;
+      final delay = autoRetryDelay * attemptNumber(entry);
+      _autoRetryTimers[entryId]?.cancel();
+      _autoRetryTimers[entryId] = Timer(
+        delay,
+        () => _dispatchAutoRetry(entryId),
+      );
+    } catch (_) {
+      // Auto-retry is a best-effort convenience over the manual path —
+      // a policy evaluation failure must never break the failure
+      // recording it hooks into.
+    }
+  }
+
+  void _dispatchAutoRetry(String entryId) {
+    _autoRetryTimers.remove(entryId);
+    try {
+      final entry = state.history.where((e) => e.id == entryId).firstOrNull;
+      if (entry == null) return;
+      if (!entry.retryable || entry.status != OperationStatus.failed) return;
+      // The user acted on the failure meanwhile — acknowledge, ignore
+      // and manual retry all move it out of requiresAction, and all of
+      // them mean "stop retrying automatically".
+      if (entry.lifecycle != OperationLifecycle.requiresAction) return;
+      if (retryInFlight(entry)) return;
+      final dispatcher = _retryDispatchers[entry.kind];
+      if (dispatcher != null) {
+        dispatcher(entry);
+      } else {
+        unawaited(retry(entry));
+      }
+    } catch (_) {}
   }
 
   /// Re-dispatches a failed operation from its typed [RetrySpec],

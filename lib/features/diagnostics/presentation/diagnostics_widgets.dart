@@ -156,6 +156,7 @@ class _ReportView extends StatelessWidget {
           ]),
         if (r.backendAvailable) const _VfioScanSection(),
         if (r.backendAvailable) const _InventorySection(),
+        if (r.backendAvailable) const _PortRegistrySection(),
         if (r.backendAvailable) const _PluginsSection(),
       ],
     );

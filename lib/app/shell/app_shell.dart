@@ -22,6 +22,11 @@ import 'package:quickgui/features/machines/application/structured_action.dart';
 import 'package:quickgui/features/machines/providers/backend_providers.dart';
 import 'package:quickgui/features/machines/providers/vm_library_providers.dart';
 import 'package:quickgui/features/notifications/providers/notification_providers.dart';
+import 'package:quickgui/app/router/app_router.dart';
+import 'package:quickgui/core/constants/preference_keys.dart';
+import 'package:quickgui/app/telemetry/metrics_sampler.dart';
+import 'package:quickgui/features/settings/domain/ui_preferences.dart';
+import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/features/settings/providers/ui_preferences_providers.dart';
 import 'package:quickgui/infrastructure/quickemu/vm_event_log.dart';
 import 'package:quickgui/infrastructure/tray/app_tray.dart';
@@ -67,6 +72,39 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
       windowManager.addListener(this);
       unawaited(_setPreventClose(true));
     }
+    // QGUI-P1-064 session restore: track the top-level branch so a
+    // later launch can reopen where the user was. The router delegate
+    // notifies on every navigation — rail taps, in-page context.go
+    // calls and deep links alike.
+    _routerDelegate = ref.read(appRouterProvider).routerDelegate;
+    _routerDelegate?.addListener(_persistRoute);
+    // QGUI-P1-074: diagnostic metrics sampling — opt-in and zero-cost
+    // when QUICKGUI_PERF is unset, so the call is unconditional.
+    MetricsSampler.install(ref);
+  }
+
+  /// Saved at initState because dispose() cannot touch ref — the
+  /// listener must detach with the same object it attached to.
+  GoRouterDelegate? _routerDelegate;
+
+  /// Writes the current top-level branch as the session route.
+  /// Skips branches that are not meaningful restore targets (settings,
+  /// diagnostics) and never throws — a failed pref write must not
+  /// disturb navigation.
+  void _persistRoute() {
+    try {
+      final uri = ref
+          .read(appRouterProvider)
+          .routeInformationProvider
+          .value
+          .uri;
+      final segs = uri.pathSegments;
+      if (segs.isEmpty) return;
+      if (!initialViewChoices.contains(segs.first)) return;
+      unawaited(
+        ref.read(preferencesRepositoryProvider).set(prefLastRoute, segs.first),
+      );
+    } catch (_) {}
   }
 
   /// MissingPluginException in tests — the plugin is absent there.
@@ -79,6 +117,7 @@ class _AppShellState extends ConsumerState<AppShell> with WindowListener {
 
   @override
   void dispose() {
+    _routerDelegate?.removeListener(_persistRoute);
     if (Platform.isLinux || Platform.isMacOS || Platform.isWindows) {
       windowManager.removeListener(this);
       unawaited(_setPreventClose(false));
