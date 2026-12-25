@@ -94,6 +94,12 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
+// glib < 2.74 (Ubuntu 22.04 LTS) lacks the G_APPLICATION_DEFAULT_FLAGS
+// alias — upstream defines it as exactly G_APPLICATION_FLAGS_NONE.
+#ifndef G_APPLICATION_DEFAULT_FLAGS
+#define G_APPLICATION_DEFAULT_FLAGS G_APPLICATION_FLAGS_NONE
+#endif
+
 static void my_application_init(MyApplication* self) {}
 
 MyApplication* my_application_new() {
