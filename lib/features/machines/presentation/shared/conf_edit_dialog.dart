@@ -7,6 +7,7 @@ import 'package:quickgui/shared/widgets/scroll_dialog.dart';
 import '../../domain/vm_config_value.dart';
 
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
+import 'package:quickgui/infrastructure/storage/conf_document.dart';
 
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 import 'package:quickgui/shared/widgets/app_failure_snackbar.dart';
@@ -94,25 +95,21 @@ Future<void> showConfEditDialog(
     ],
   );
   if (result != true) return;
-  for (final key in keys.keys) {
-    final value = encodeVmValue(controllers[key]!.text);
-    final re = RegExp('^${RegExp.escape(key)}="');
-    var replaced = false;
-    for (var i = 0; i < lines.length; i++) {
-      if (re.hasMatch(lines[i])) {
-        lines[i] = '$key="$value"';
-        replaced = true;
-        break;
-      }
-    }
-    if (!replaced) lines.add('$key="$value"');
-  }
+  // ConfDocument.applyEdits — not a hand-rolled line loop: bash
+  // `source` semantics are last-wins, so the edit must rewrite the
+  // LAST occurrence of a duplicated key or the surviving duplicate
+  // keeps winning and the edit silently never applies. applyEdits
+  // encodes the values itself.
+  final doc = ConfDocument.parse(lines.isEmpty ? '' : '${lines.join('\n')}\n');
+  final edited = doc.applyEdits({
+    for (final key in keys.keys) key: controllers[key]!.text,
+  });
   try {
-    // The bare writeAsString this replaces could destroy the conf on a
-    // mid-write crash: the store's pipeline stages into a sibling temp
-    // file, verifies the round-trip and lands it with an atomic rename
-    // — the worst degraded outcome is a lost edit, never a torn conf.
-    VmConfigFileStore.unawaitedWrite(confPath, '${lines.join('\n')}\n');
+    // writeAtomic, not the bare staging pipeline: the flock in
+    // _mutate serializes against concurrent quickgui-cli edits, and
+    // the staged+verified rename means the worst degraded outcome is
+    // a lost edit, never a torn conf.
+    await VmConfigFileStore.writeAtomic(confPath, edited.serialize());
   } catch (e) {
     if (context.mounted) {
       showAppFailureSnackBar(context, e);

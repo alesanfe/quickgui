@@ -175,20 +175,17 @@ extension on _ManagerState {
     // releases the controllers, and the conflict-reopen path below
     // may run long after that.
     final values = {for (final k in keys.keys) k: controllers[k]!.text};
-    for (final key in keys.keys) {
-      final value = encodeVmValue(values[key]!);
-      final re = RegExp('^${RegExp.escape(key)}="');
-      var replaced = false;
-      for (var i = 0; i < lines.length; i++) {
-        if (re.hasMatch(lines[i])) {
-          lines[i] = '$key="$value"';
-          replaced = true;
-          break;
-        }
-      }
-      if (!replaced) lines.add('$key="$value"');
-    }
-    var content = '${lines.join('\n')}\n';
+    // ConfDocument.applyEdits, same as the small editor: bash
+    // `source` semantics are last-wins, so the edit must rewrite the
+    // LAST occurrence of a duplicated key — replacing only the first
+    // leaves the surviving duplicate winning and the edit silently
+    // never applies.
+    final doc = ConfDocument.parse(
+      lines.isEmpty ? '' : '${lines.join('\n')}\n',
+    );
+    var content = doc.applyEdits({
+      for (final key in keys.keys) key: values[key]!,
+    }).serialize();
     // QGUI-X-004: the .conf may have been modified by Quickemu, another
     // editor or an external operation while this dialog was open. Never
     // overwrite silently — resolve via the shared 3-way merge dialog,

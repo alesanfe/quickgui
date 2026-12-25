@@ -113,6 +113,7 @@ import 'package:quickgui/features/machines/domain/guest_offline.dart';
 import 'package:quickgui/features/machines/domain/guest_windows.dart';
 import 'package:quickgui/features/machines/domain/library_pool.dart';
 import 'package:quickgui/features/machines/domain/vm_config_value.dart';
+import 'package:quickgui/infrastructure/storage/conf_document.dart';
 import 'package:quickgui/infrastructure/storage/vm_config.dart';
 import 'package:quickgui/features/machines/domain/forms/vm_inputs.dart';
 import 'package:quickgui/features/machines/presentation/shared/vm_input_messages.dart';
