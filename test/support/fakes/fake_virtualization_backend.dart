@@ -466,11 +466,19 @@ class FakeVirtualizationBackend implements VirtualizationBackend {
   }) async =>
       probeSshResult?.call() ?? lastActionResult ?? const ProcResult(0, '', '');
 
+  /// Rules received by the last reconcilePortForwards call — the
+  /// NET-06 regression pin: the menu once split the raw array payload
+  /// on whitespace and the monitor received `("h:g` garbage tokens.
+  List<String>? lastReconcileRules;
+
   @override
   Future<ProcResult> reconcilePortForwards(
     String target,
     List<String> rules,
-  ) async => lastActionResult ?? const ProcResult(0, '', '');
+  ) async {
+    lastReconcileRules = rules;
+    return lastActionResult ?? const ProcResult(0, '', '');
+  }
 
   @override
   Future<ProcResult> diagnosticsReport() async =>

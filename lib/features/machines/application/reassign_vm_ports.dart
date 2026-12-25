@@ -59,12 +59,7 @@ reassignVmPorts(
   }
   final forwardsRaw0 = store.read(confPath, 'port_forwards');
   if (forwardsRaw0 != null) {
-    final rules0 = forwardsRaw0.trim().startsWith('(')
-        ? parseVmArray(forwardsRaw0)
-        : forwardsRaw0
-              .split(RegExp(r'[\s,]+'))
-              .where((part) => part.trim().isNotEmpty)
-              .toList();
+    final rules0 = parseVmPortForwards(forwardsRaw0);
     for (final rule in rules0) {
       final parts = rule.trim().split(':');
       final hostPort = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
@@ -119,12 +114,7 @@ reassignVmPorts(
   if (forwardConflicts.isNotEmpty) {
     final raw = store.read(confPath, 'port_forwards');
     if (raw != null) {
-      final rules = raw.trim().startsWith('(')
-          ? parseVmArray(raw)
-          : raw
-                .split(RegExp(r'[\s,]+'))
-                .where((part) => part.trim().isNotEmpty)
-                .toList();
+      final rules = parseVmPortForwards(raw);
       final rewritten = <String>[];
       var dirty = false;
       for (final rule in rules) {

@@ -392,7 +392,7 @@ extension on _ManagerState {
     final raw =
         ref.read(vmConfigStoreProvider).read(_confOf(vm), 'port_forwards') ??
         '';
-    final rules = raw.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    final rules = parseVmPortForwards(raw);
     // monitorCommand derives `<target>.conf` — stripping the suffix
     // keeps pooled (absolute) conf paths working.
     final target = _confOf(vm).replaceAll(RegExp(r'\.conf$'), '');

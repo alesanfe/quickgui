@@ -43,12 +43,7 @@ Future<List<StartPortConflict>> probeStartPortConflicts(
   // confs — both spellings split into host:guest rules the same way.
   final forwardsRaw = confValues['port_forwards'];
   if (forwardsRaw != null) {
-    final rules = forwardsRaw.trim().startsWith('(')
-        ? parseVmArray(forwardsRaw)
-        : forwardsRaw
-              .split(RegExp(r'[\s,]+'))
-              .where((part) => part.trim().isNotEmpty)
-              .toList();
+    final rules = parseVmPortForwards(forwardsRaw);
     for (final rule in rules) {
       final parts = rule.trim().split(':');
       if (parts.length != 2) continue;

@@ -1841,6 +1841,30 @@ void main() {
       anyElement(equals(['rm', '-rf', '/tool'])),
     );
   });
+
+  // NET-06 regression: the conf's port_forwards is an ARRAY key
+  // (`port_forwards=("h:g" "h:g")`); the live-apply menu once split
+  // the raw payload on whitespace, passing `("2222:22`-shaped garbage
+  // tokens to the monitor — the backend regex dropped every token, so
+  // nothing applied AND the empty wanted-set removed every active
+  // forward pair as stale. The rules reaching the backend must be
+  // clean host:guest tokens.
+  testWidgets('Apply port forwards sends clean array-parsed rules', (
+    tester,
+  ) async {
+    File('${directory.path}${Platform.pathSeparator}linux-test.conf')
+        .writeAsStringSync(
+          'guest_os="linux"\nport_forwards=("2222:22" "8080:80")\n',
+        );
+    backend.states['linux-test'] = {'state': 'running'};
+    final screen = await open(tester);
+    await screen.chooseAction('Apply port forwards');
+    expect(backend.lastReconcileRules, isNotNull);
+    expect(backend.lastReconcileRules, ['2222:22', '8080:80']);
+    for (final rule in backend.lastReconcileRules!) {
+      expect(RegExp(r'^\d+:\d+$').hasMatch(rule), isTrue);
+    }
+  });
 }
 
 /// hasTool that throws — exercises the startup probe path where a
