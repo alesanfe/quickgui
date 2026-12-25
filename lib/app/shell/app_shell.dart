@@ -624,7 +624,10 @@ Future<List<String>> runningVmConfs(
       } on FileSystemException {
         continue;
       }
-      if (pid == null || !await probe.isPidAlive(pid)) continue;
+      // Identity, not just liveness: a recycled pid running someone
+      // else's process must not hold the close-protection dialog
+      // hostage for a VM that is long dead.
+      if (pid == null || !await probe.isVmProcess(pid, name)) continue;
       final conf = p.join(dir, '$name.conf');
       if (File(conf).existsSync()) out.add(conf);
     }

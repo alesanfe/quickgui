@@ -34,6 +34,15 @@ abstract class HostProbe {
   /// through the host runner so it also works from inside Flatpak.
   Future<bool> isPidAlive(int pid);
 
+  /// Whether [pid] is alive AND looks like [vmName]'s qemu — pid reuse
+  /// is real on a busy desktop (a crashed VM's pid is recycled within
+  /// minutes), and bare liveness then marks a dead machine as running:
+  /// the close-protection dialog fires for a phantom, and the library
+  /// shows state nothing can act on. Implementations read the process
+  /// command line and degrade to plain liveness where it cannot be
+  /// had (Windows, hidden cmdline) — never worse than [isPidAlive].
+  Future<bool> isVmProcess(int pid, String vmName);
+
   /// Whether an SSH banner is served on localhost:[port] — used to tell a
   /// running VM's forwarded ssh port from an unresponsive one.
   Future<bool> isSshAlive(int port);

@@ -44,6 +44,16 @@ void main() {
     },
   );
 
+  test('a recycled pid running a foreign process is not the VM', () async {
+    // Regression: pid reuse on a busy desktop — the crashed VM's pid
+    // now belongs to a browser — must not count the machine as
+    // running, or the close-protection flow defends a phantom.
+    vmEntry(primary, 'vm-main', 111);
+    probe.foreignPids = {111};
+
+    expect(await runningVmConfs([primary.path], probe), isEmpty);
+  });
+
   test('dead pids and conf-less dirs are skipped', () async {
     vmEntry(primary, 'vm-main', 999); // not in alivePids
     final orphan = Directory(p.join(primary.path, 'vm-orphan'))..createSync();

@@ -188,7 +188,11 @@ final vmLibraryProvider = FutureProvider<List<LibraryMachine>>((ref) async {
     int? vmPid = status.pid;
     if (pidFile.existsSync()) {
       vmPid ??= int.tryParse(pidFile.readAsStringSync().trim());
-      if (vmPid != null && !await probe.isPidAlive(vmPid)) {
+      // Identity-aware liveness: bare isPidAlive trusts pid reuse —
+      // a crashed VM's recycled pid (a browser, a shell) would keep
+      // the machine looking 'running' forever, and every action on
+      // it then fails or, worse, the close flow protects a phantom.
+      if (vmPid != null && !await probe.isVmProcess(vmPid, name)) {
         state = 'stale';
       }
     }

@@ -71,6 +71,16 @@ class FakeHostProbe implements HostProbe {
 
   @override
   Future<bool> isPidAlive(int pid) async => alivePids.contains(pid);
+
+  /// Pids that belong to something other than the VM they are
+  /// attributed to — the pid-reuse fixture: alive, but a foreign
+  /// process. Anything not listed here and alive counts as the VM's
+  /// own qemu, mirroring the real probe's heuristic match.
+  Set<int> foreignPids = const {};
+
+  @override
+  Future<bool> isVmProcess(int pid, String vmName) async =>
+      alivePids.contains(pid) && !foreignPids.contains(pid);
   @override
   Future<bool> isSshAlive(int port) async => sshPorts.contains(port);
 

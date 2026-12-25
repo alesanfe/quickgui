@@ -152,6 +152,35 @@ class SystemHostProbe implements HostProbe {
       (await _run('kill', ['-0', '$pid'])).exitCode == 0;
 
   @override
+  Future<bool> isVmProcess(int pid, String vmName) async {
+    if (Platform.isWindows) {
+      // No cheap cmdline probe on Windows — plain liveness, exactly
+      // the behaviour callers had before this check existed.
+      return isPidAlive(pid);
+    }
+    // `ps` runs through the host runner, so the Flatpak sandbox does
+    // not blind the probe (its own /proc shows only the sandbox).
+    // A dead pid is a non-zero exit — one spawn answers liveness AND
+    // identity. `command=` prints the full argv with no header on
+    // both procps (Linux) and BSD ps (macOS).
+    final r = await _run('ps', ['-p', '$pid', '-o', 'command=']);
+    if (r.exitCode != 0) return false;
+    final cmdline = '${r.stdout}';
+    if (cmdline.trim().isEmpty) {
+      // The command line is hidden (kernel thread, permissions) —
+      // fall back to liveness rather than invent a negative.
+      return true;
+    }
+    // quickemu's qemu always carries the machine's state dir in argv
+    // (monitor/serial sockets, the pidfile) or a process=<vm> name —
+    // the same invariant the kill path relies on. A live process
+    // whose argv matches neither is a recycled pid, not this VM.
+    return cmdline.contains('/$vmName/') ||
+        cmdline.contains('process=$vmName,') ||
+        cmdline.trim().endsWith('process=$vmName');
+  }
+
+  @override
   Future<bool> isTcpPortOccupied(int port) async {
     Socket? socket;
     try {
