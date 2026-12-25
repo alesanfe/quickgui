@@ -323,26 +323,29 @@ void main() {
       expect(vms.single.state, 'stale');
     });
 
-    test('marks stale a VM whose pid was recycled by a foreign process', () async {
-      // Regression: pid reuse — qemu is gone but the pid now belongs
-      // to something else. Bare liveness kept the machine 'running'.
-      File('${dir.path}/gone.conf').writeAsStringSync('guest_os="linux"\n');
-      Directory('${dir.path}/gone').createSync();
-      File('${dir.path}/gone/gone.pid').writeAsStringSync('999');
-      backend.states = {
-        p.join(dir.path, 'gone'): {
-          'name': 'gone',
-          'state': 'running',
-          'pid': 999,
-        },
-      };
-      host.alivePids = const {999}; // alive — but not the VM's qemu
-      host.foreignPids = const {999};
-      final c = container();
-      addTearDown(c.dispose);
-      final vms = await c.read(vmLibraryProvider.future);
-      expect(vms.single.state, 'stale');
-    });
+    test(
+      'marks stale a VM whose pid was recycled by a foreign process',
+      () async {
+        // Regression: pid reuse — qemu is gone but the pid now belongs
+        // to something else. Bare liveness kept the machine 'running'.
+        File('${dir.path}/gone.conf').writeAsStringSync('guest_os="linux"\n');
+        Directory('${dir.path}/gone').createSync();
+        File('${dir.path}/gone/gone.pid').writeAsStringSync('999');
+        backend.states = {
+          p.join(dir.path, 'gone'): {
+            'name': 'gone',
+            'state': 'running',
+            'pid': 999,
+          },
+        };
+        host.alivePids = const {999}; // alive — but not the VM's qemu
+        host.foreignPids = const {999};
+        final c = container();
+        addTearDown(c.dispose);
+        final vms = await c.read(vmLibraryProvider.future);
+        expect(vms.single.state, 'stale');
+      },
+    );
 
     test('empty directory yields an empty library', () async {
       final c = container();

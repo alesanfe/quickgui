@@ -59,6 +59,32 @@ void main() {
   });
 
   group('late-appearing journal', () {
+    test('same-instant dir creation and journal write lose nothing', () async {
+      // Hardware-validated race (WSL harness, real inotify): the
+      // first boot creates the dir and writes the journal in adjacent
+      // syscalls — the pool event may fire before content exists, so
+      // only the post-arm drain can pick those first entries up.
+      final vmDir = Directory('${dir.path}/racevm');
+      final raceJournal = File('${vmDir.path}/racevm.events.jsonl');
+      final log = VmEventLog(raceJournal.path);
+      final received = <VmEvent>[];
+      final sub = log.watch().listen(received.add);
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // Adjacent syscalls — no yielding between creation and write.
+      vmDir.createSync();
+      raceJournal.writeAsStringSync(
+        '${ev(1, 'vm.started')}\n${ev(2, 'vm.transition')}\n',
+      );
+
+      final deadline = DateTime.now().add(const Duration(seconds: 6));
+      while (received.length < 2 && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(received.map((e) => e.seq), containsAll([1, 2]));
+    });
+
     test('a VM dir created after listen still streams its events', () async {
       // Regression: hand-placed/imported confs have no state dir at
       // listen time — the dir watch could not arm and the stream
