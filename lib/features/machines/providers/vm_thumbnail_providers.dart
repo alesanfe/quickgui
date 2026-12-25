@@ -71,7 +71,7 @@ final vmThumbnailProvider = StreamProvider.autoDispose
         try {
           // 256 px cap: rows render at 48×32 — decoding the native
           // framebuffer would cache a multi-MB texture per VM.
-          return await decodePpm(await f.readAsBytes(), maxDimension: 256);
+          return await decodePpm(f.readAsBytesSync(), maxDimension: 256);
         } catch (_) {
           return null; // corrupt capture — placeholder instead of a crash
         }
@@ -88,7 +88,7 @@ final vmThumbnailProvider = StreamProvider.autoDispose
               // targetWidth downsamples during decode — a 4K custom
               // image doesn't pin a full-res texture for a row avatar.
               final codec = await ui.instantiateImageCodec(
-                await e.readAsBytes(),
+                e.readAsBytesSync(),
                 targetWidth: 256,
               );
               images.add((await codec.getNextFrame()).image);

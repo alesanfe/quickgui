@@ -232,6 +232,16 @@ and the app crashes on startup.
   pid: util-linux `/usr/bin/kill` without `--` kills the caller itself;
   the bash builtin accepts the wrong form and hides the bug in
   interactive testing.
+- Small-file IO in feature code (presentation/application/providers)
+  MUST use the sync `File` variants — enforced by
+  `test/architecture/no_async_small_file_io_test.dart` with an
+  `asyncfile:deliberate` opt-out for genuine exceptions (the
+  async-only file_picker XFile reads). Async small-file IO never
+  drains inside FakeAsync, which makes the path a widget-test dead
+  zone — untestable by construction, which is exactly where defects
+  hide. Atomic user-data writes go through
+  `lib/core/io/atomic_file_io.dart` (stage-verify-rename) — never a
+  bare write to the final path for confs, vaults, backups or evidence.
 - Real async IO streams never drain inside `testWidgets`/FakeAsync —
   `await for` over `Directory.list()` in a provider scan path leaves
   the provider in perpetual loading, and every `pumpAndSettle` in a

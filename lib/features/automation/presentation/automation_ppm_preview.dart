@@ -7,7 +7,9 @@ part of 'automation_page.dart';
 Future<void> showPpmPreview(BuildContext context, String path) async {
   final Uint8List bytes;
   try {
-    bytes = await File(path).readAsBytes();
+    // Screenshots are single-digit MB at most — sync IO keeps this
+    // path testable; async file IO never drains under FakeAsync.
+    bytes = File(path).readAsBytesSync();
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

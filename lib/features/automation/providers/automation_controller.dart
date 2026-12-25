@@ -70,7 +70,9 @@ class AutomationController extends Notifier<AutomationUiState> {
     await dir.create(recursive: true);
     final path = p.join(dir.path, '${profile.slug}.toml');
     final raw = state.rawToml;
-    await File(path).writeAsString(
+    // User-authored profile — atomic write, never a torn TOML.
+    writeStringAtomicSync(
+      path,
       raw != null && state.rawTomlModified ? raw : profile.toToml(),
     );
     // ONB-02: credentials reference the keyring (password_env), but

@@ -100,7 +100,10 @@ Future<void> showSshConnectDialog(
     }
     final path = p.join(p.dirname(confPath), '.ssh-askpass-$vm.sh');
     try {
-      await File(path).writeAsString(await secretStore.sshAskpassScriptFor(vm));
+      File(path).writeAsStringSync(
+        await secretStore.sshAskpassScriptFor(vm),
+        flush: true,
+      );
       await runHost('chmod', ['700', path]);
       return path;
     } on FileSystemException {

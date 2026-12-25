@@ -452,9 +452,10 @@ Future<Set<String>> _hostCpuFlags() async {
       }
     } else {
       flags.addAll(
-        (await File(
-          '/proc/cpuinfo',
-        ).readAsString()).toLowerCase().split(RegExp(r'\s+')),
+        File('/proc/cpuinfo')
+            .readAsStringSync()
+            .toLowerCase()
+            .split(RegExp(r'\s+')),
       );
     }
   } catch (_) {

@@ -40,6 +40,7 @@ import 'package:quickgui/shared/components/molecules/inline_note.dart';
 import 'package:quickgui/shared/components/atoms/labeled_icon_button.dart';
 import 'package:quickgui/shared/components/atoms/dialog_cancel_button.dart';
 import 'package:quickgui/shared/dialogs/confirm_dialog.dart';
+import 'package:quickgui/core/io/atomic_file_io.dart';
 part 'automation_cards.dart';
 part 'automation_cards_run.dart';
 part 'automation_cards_run_sections.dart';

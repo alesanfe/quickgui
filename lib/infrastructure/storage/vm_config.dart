@@ -502,7 +502,7 @@ class VmConfigFileStore implements VmConfigStore {
   @override
   Future<String> loadRaw(String confPath) async {
     final file = File(_abs(confPath));
-    return file.existsSync() ? _decodeLossy(await file.readAsBytes()) : '';
+    return file.existsSync() ? _decodeLossy(file.readAsBytesSync()) : '';
   }
 
   /// `.conf` files are bash-sourced assignments: a non-empty, non-comment

@@ -266,7 +266,7 @@ extension on _VmConsolePageState {
           .monitorCommand(widget.vm, 'screendump $_tmpShot');
       if (!mounted) return;
       if (result.exitCode == 0 && File(_tmpShot).existsSync()) {
-        final bytes = await File(_tmpShot).readAsBytes();
+        final bytes = File(_tmpShot).readAsBytesSync();
         final image = await decodePpm(bytes);
         if (!mounted) {
           image?.dispose();

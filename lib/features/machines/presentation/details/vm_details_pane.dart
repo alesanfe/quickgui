@@ -410,7 +410,7 @@ class _VmScreenshotState extends State<_VmScreenshot> {
         return;
       }
       final path = shots.last;
-      final bytes = await File(path).readAsBytes();
+      final bytes = File(path).readAsBytesSync();
       ui.Image? image;
       if (path.endsWith('.ppm')) {
         image = await decodePpm(bytes);

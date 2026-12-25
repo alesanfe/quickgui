@@ -336,7 +336,7 @@ final vmProbeReportProvider = FutureProvider.family<VomProbeReport?, String>((
   final file = File(p.join(vmDir, '.vom-probe.json'));
   if (!file.existsSync()) return null;
   try {
-    final decoded = jsonDecode(await file.readAsString());
+    final decoded = jsonDecode(file.readAsStringSync());
     if (decoded is! Map<String, dynamic>) return null;
     return vomProbeReportFromMap(decoded);
   } catch (_) {

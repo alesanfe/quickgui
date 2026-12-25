@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
 import 'package:quickgui/features/settings/domain/settings_backup.dart';
+import 'package:quickgui/core/io/atomic_file_io.dart';
 
 /// QGUI-P1-063 use cases: export the app configuration to a portable
 /// document, snapshot it automatically before a restore, and keep the
@@ -98,15 +99,9 @@ Future<File> writeAutomaticSettingsBackup(
   // Sync IO, same as the library scanner: backups are KB-scale, and
   // real async file IO never drains inside the fake-async test zone —
   // an async write here would hang every widget test that restores.
-  // tmp+rename — a crash mid-write must produce no backup at all,
+  // Atomic write — a crash mid-write must produce no backup at all,
   // never a torn JSON the restore path later picks as "newest".
-  final tmp = File('${file.path}.quickgui-tmp');
-  try {
-    tmp.writeAsStringSync(json, flush: true);
-    tmp.renameSync(file.path);
-  } finally {
-    if (tmp.existsSync()) tmp.deleteSync();
-  }
+  writeStringAtomicSync(file.path, json);
   await _pruneSettingsBackups(backupsDir);
   return file;
 }

@@ -26,6 +26,7 @@ import 'package:quickgui/infrastructure/secrets/secret_store.dart';
 import 'package:quickgui/shared/models/operation_state.dart';
 import 'package:quickgui/shared/providers/preferences_providers.dart';
 import 'package:quickgui/shared/providers/working_directory_provider.dart';
+import 'package:quickgui/core/io/atomic_file_io.dart';
 part 'automation_controller.dart';
 part 'automation_controller_discovery.dart';
 part 'automation_controller_watcher.dart';

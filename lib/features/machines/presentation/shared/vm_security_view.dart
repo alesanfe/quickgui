@@ -338,7 +338,7 @@ class VmSecurityView extends ConsumerWidget {
         );
         return;
       }
-      final key = await File(keyPath).readAsString();
+      final key = File(keyPath).readAsStringSync();
       final ok = await store.storeEntry(
         'Quickgui LUKS key for $vmName',
         SecretStore.luksAttrs(confPath),
@@ -385,7 +385,7 @@ class VmSecurityView extends ConsumerWidget {
         );
         return;
       }
-      await File(keyPath).writeAsString('$key\n');
+      File(keyPath).writeAsStringSync('$key\n', flush: true);
       await runHost('chmod', ['600', keyPath]);
       if (!context.mounted) return;
       messenger.showSnackBar(

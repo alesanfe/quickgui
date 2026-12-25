@@ -48,7 +48,9 @@ extension on _ManagerState {
     final existedAtOpen = file.existsSync();
     final String originalContent;
     try {
-      originalContent = existedAtOpen ? await file.readAsString() : '';
+      // Sync IO like every other conf path: KB-scale files, and real
+      // async file IO never drains inside the fake-async test zone.
+      originalContent = existedAtOpen ? file.readAsStringSync() : '';
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -196,7 +198,7 @@ extension on _ManagerState {
           ? VmConfigFileStore.fingerprint(confPath) != originalFingerprint
           : existedAtOpen; // deleted while editing is a conflict too
       if (changedExternally) {
-        final disk = file.existsSync() ? await file.readAsString() : '';
+        final disk = file.existsSync() ? file.readAsStringSync() : '';
         if (!mounted) return;
         final conflict = await showConfConflictDialog(
           context,

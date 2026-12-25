@@ -226,7 +226,7 @@ extension on _VmConsolePageState {
           .split('.')
           .first;
       final target = p.join(recDir.path, '${widget.vm}-console-$stamp.$ext');
-      await File(target).writeAsBytes(bytes);
+      File(target).writeAsBytesSync(bytes, flush: true);
       final pruned = rotateRecordings(recDir, ext, keep: _recordingsKeep);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

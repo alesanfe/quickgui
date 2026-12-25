@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 
 import 'package:quickgui/core/logging/app_logging.dart';
 import 'package:quickgui/features/settings/application/ports/preferences_repository.dart';
+import 'package:quickgui/core/io/atomic_file_io.dart';
 
 /// File-backed [PreferencesRepository] using the same
 /// `shared_preferences.json` layout the desktop plugin writes
@@ -24,7 +25,10 @@ class JsonFilePreferencesRepository implements PreferencesRepository {
   Future<Map<String, Object?>> _read() async {
     final String raw;
     try {
-      raw = await _file.readAsString();
+      // Sync IO: the prefs file is KB-scale and read on the UI
+      // thread at bootstrap anyway — async here only made
+      // the real implementation untestable under FakeAsync.
+      raw = _file.readAsStringSync();
     } catch (_) {
       // Missing or unreadable file — the normal first-run case.
       return <String, Object?>{};
@@ -54,7 +58,7 @@ class JsonFilePreferencesRepository implements PreferencesRepository {
   Future<void> _quarantineCorrupt(String raw) async {
     try {
       final stamp = clock.now().toUtc().toIso8601String().replaceAll(':', '-');
-      await _file.rename('${_file.path}.corrupt-$stamp');
+      _file.renameSync('${_file.path}.corrupt-$stamp');
       AppLog.preferences.warning(
         'preferences file was corrupt (${raw.length} bytes) — quarantined '
         'to ${_file.path}.corrupt-$stamp; starting with fresh settings',
@@ -63,10 +67,8 @@ class JsonFilePreferencesRepository implements PreferencesRepository {
   }
 
   Future<void> _write(Map<String, Object?> prefs) async {
-    await _file.parent.create(recursive: true);
-    final tmp = File('${_file.path}.quickgui-tmp');
-    await tmp.writeAsString(jsonEncode(prefs), flush: true);
-    await tmp.rename(_file.path);
+    _file.parent.createSync(recursive: true);
+    writeStringAtomicSync(_file.path, jsonEncode(prefs));
   }
 
   @override

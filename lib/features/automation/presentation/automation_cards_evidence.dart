@@ -387,7 +387,7 @@ class _ManualReviewActionState extends State<_ManualReviewAction> {
     final f = File('${widget.artifactsDir}/manual-reviews.json');
     var rows = <Map<String, Object?>>[];
     try {
-      rows = (jsonDecode(await f.readAsString()) as List)
+      rows = (jsonDecode(f.readAsStringSync()) as List)
           .cast<Map<String, Object?>>();
     } catch (_) {}
     rows.add({
@@ -396,7 +396,12 @@ class _ManualReviewActionState extends State<_ManualReviewAction> {
       'at': DateTime.now().toUtc().toIso8601String(),
     });
     try {
-      await f.writeAsString(const JsonEncoder.withIndent('  ').convert(rows));
+      // Verdicts are user-generated evidence — atomic write, never a torn
+      // JSON the next review session fails to parse.
+      writeStringAtomicSync(
+        f.path,
+        const JsonEncoder.withIndent('  ').convert(rows),
+      );
     } catch (_) {
       return; // unwritable artifacts dir — the verdict stays unsaved.
     }

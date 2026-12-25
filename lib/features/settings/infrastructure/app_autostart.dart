@@ -29,8 +29,8 @@ class AppAutostart {
   /// binary. `X-GNOME-Autostart-enabled` honours every mainstream DE.
   Future<void> enable() async {
     final f = _file;
-    await f.parent.create(recursive: true);
-    await f.writeAsString(
+    f.parent.createSync(recursive: true);
+    f.writeAsStringSync(
       '[Desktop Entry]\n'
       'Type=Application\n'
       'Name=Quickgui\n'
@@ -44,7 +44,7 @@ class AppAutostart {
 
   Future<void> disable() async {
     final f = _file;
-    if (f.existsSync()) await f.delete();
+    if (f.existsSync()) f.deleteSync();
   }
 
   Future<void> setEnabled(bool value) => value ? enable() : disable();

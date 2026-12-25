@@ -111,6 +111,9 @@ extension on _SettingsPageState {
     }
     List<int>? bytes;
     try {
+      // asyncfile:deliberate — XFile (file_picker) exposes only async
+      // reads, and the picker platform channel already makes this
+      // flow undrivable in widget tests regardless of IO style.
       bytes = await file.readAsBytes();
     } on FileSystemException {
       bytes = null;
